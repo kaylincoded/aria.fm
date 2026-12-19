@@ -224,3 +224,8 @@ func advance(tt *ui.Tester, d time.Duration) {
 	}
 	tt.Advance(d - frame)
 }
+
+// advanceTo moves the tester's clock on to at, where a test measures from
+// an instant: 1.0's every step moves the clock 16 ms, which v0.11's frames
+// did not, so a span counted from the steps runs long (aria.fm-gt8g).
+func advanceTo(tt *ui.Tester, at time.Time) { advance(tt, at.Sub(ttNow(tt))) }

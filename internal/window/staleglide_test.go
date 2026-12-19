@@ -79,8 +79,13 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 
 	// Recovery: the line runs on from where it froze.
 	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: ttNow(tt).UnixMilli()}))
-	settle(tt)
-	if got := s.st.positionMs(ttNow(tt)); got != pos {
+	// Read in the frame the event landed in: each step after moves 1.0's
+	// clock 16ms, which the line, running again, rightly follows.
+	landUpdate(<-testUpdates)
+	tt.Frame()
+	// Within the one 16ms frame the line has run since it was handed the
+	// event: v0.11's frames did not move the clock (aria.fm-gt8g).
+	if got := s.st.positionMs(ttNow(tt)); got < pos || got > pos+16 {
 		t.Errorf("recovering moved the position %d → %d before any poll", pos, got)
 	}
 	tt.Advance(10 * time.Second)

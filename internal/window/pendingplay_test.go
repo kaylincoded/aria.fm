@@ -96,9 +96,9 @@ func TestPendingPlayEvictsAfterThreeSeconds(t *testing.T) {
 	drain(calls)
 	uri := fixtureSongs[0].URI
 	edit(s, tt, func() { s.playURI(uri, func() error { return nil }) })
+	played := ttNow(tt) // the frame the play was handled in
 	settle(tt)
-	tt.Advance(2900 * time.Millisecond)
-	settle(tt)
+	advanceTo(tt, played.Add(2900*time.Millisecond))
 	if s.pendingPlayURI != uri {
 		t.Errorf("2.9s in, pending is %q: evicted before the TSX's 3s", s.pendingPlayURI)
 	}

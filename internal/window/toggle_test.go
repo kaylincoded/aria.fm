@@ -48,9 +48,9 @@ func TestToggleKnobSlides(t *testing.T) {
 			if err := tt.Click("Toggle"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Frame()
-			tt.Advance(60 * time.Millisecond)
-			tt.Frame()
+			// 60ms after the click's frame in all: 1.0's steps each move
+			// the clock 16ms (aria.fm-gt8g).
+			advance(tt, 60*time.Millisecond)
 			mid, midFill := knob(), fill()
 			tt.Advance(time.Second)
 			tt.Frame()

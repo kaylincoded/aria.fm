@@ -784,6 +784,9 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 	st := &nowPanel{}
 	song := &types.Track{ID: "between", URI: "track:between", Name: "Between"}
 	tt := ui.NewTester(func() {
+		// What the card's read hands to update lands in this window.
+		s.post = ui.Current().Post
+		testPost = s.post
 		// The card's border and padding round the lines' width.
 		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st, song) })
 	}, 900, 500)
