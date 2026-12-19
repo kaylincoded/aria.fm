@@ -10,6 +10,7 @@
   <a href="https://gitlab.com/cmdly/aria.fm/-/releases"><img alt="Latest release" src="https://img.shields.io/gitlab/v/release/cmdly%2Faria.fm?style=flat-square&label=release&color=1db954" /></a>
   <a href="https://gitlab.com/cmdly/aria.fm/-/pipelines"><img alt="Pipeline status" src="https://img.shields.io/gitlab/pipeline-status/cmdly%2Faria.fm?branch=main&style=flat-square" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-7c8da0?style=flat-square" /></a>
+  <a href="https://awesomemygo.dev/apps/aria-fm"><img alt="Listed on Awesome MyGo" src="https://awesomemygo.dev/badge.svg" height="20" /></a>
 </p>
 
 <p align="center">
