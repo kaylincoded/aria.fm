@@ -57,9 +57,10 @@ func animateBy(target func() float32, anim func(to float32) ui.Animation) *ui.An
 func animateFrom(from float32, target func() float32, anim func(to float32) ui.Animation) *ui.Animated {
 	first := ui.Untrack(func() ui.Animation { return anim(from) })
 	x := ui.NewAnimated(from, first)
-	still := reduceMotion()
+	// The desktop's setting as each move begins: switched on after the
+	// value was made, the next move snaps (aria.fm-gt8g).
 	ui.Watch(target, func(v, _ float32) {
-		if still {
+		if reduceMotion() {
 			x.Jump(v)
 			return
 		}

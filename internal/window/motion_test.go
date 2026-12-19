@@ -537,3 +537,27 @@ func TestEqBounce(t *testing.T) {
 		t.Errorf("the delayed bar is at %v where the first was %v", a, b)
 	}
 }
+
+// Reduced motion switched on after an animated value was made snaps its
+// next move: animateBy read the setting once, as the value was made, so
+// everything built on it went on animating (aria.fm-gt8g).
+func TestAnimateBySnapsOnceReducedMotionIsOn(t *testing.T) {
+	to := ui.NewSignal[float32](0)
+	var x *ui.Animated
+	tt, _ := newTesterNow(func() {
+		x = animateBy(to.Get, func(float32) ui.Animation { return ui.Animation{Duration: time.Second} })
+	}, 100, 100)
+	checksReactivity(t, tt)
+	to.Set(1)
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	if v := x.Peek(); v <= 0 || v >= 1 {
+		t.Fatalf("with motion, 116ms into a second's move the value is %v; want between", v)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	to.Set(0)
+	tt.Frame()
+	if v := x.Peek(); v != 0 {
+		t.Errorf("reduced motion switched on, the next move is at %v a frame in; want 0 at once", v)
+	}
+}
