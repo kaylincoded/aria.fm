@@ -472,7 +472,9 @@ func (s *Shell) prefsClose(key string) ui.Element {
 func (s *Shell) prefsPane(p *prefs, sm bool, tab func()) {
 	const px = 20
 	pane := ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.Padding(16, px, 16, px))
-	gutter := s.gutterWhileOverflowing("prefs-pane", pane)
+	// The gutter a tab's overflow brought is let go with the tab: another
+	// tab is other content in a pane of the same size (aria.fm-gt8g).
+	gutter := s.gutterWhileOverflowing("prefs-pane", pane, bind(s, func() any { return p.tab }))
 	pane.Style(style.PaddingEnd(func() float32 { return px + gutter() }))
 	// The pane's content width: as laid out, or before it is what the
 	// dialog's classes come to (max-w-[90vw] less its border, and from sm

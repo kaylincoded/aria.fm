@@ -362,17 +362,30 @@ func overflowGutter(el ui.Element, st *ui.ScrollState, release ...func() any) fu
 	var held bool
 	var heldAt ui.Size
 	var heldFor any
+	// fresh says the overflow read is of a layout since the release key
+	// last changed: as it changes, the scroller still reports the last
+	// frame's overflow, the old content's, which must not hold the gutter
+	// for the new (aria.fm-gt8g).
+	fresh, staleMax := true, float32(0)
 	return func() float32 {
 		sz := size.Get()
 		var key any
 		for _, r := range release {
 			key = r()
 		}
+		maxY := st.MaxY()
+		if key != heldFor {
+			fresh, staleMax = false, maxY
+		}
 		if sz != heldAt || key != heldFor {
 			held, heldAt, heldFor = false, sz, key
 		}
-		if st.MaxY() > 0.5 {
-			held = true
+		if !fresh && maxY != staleMax {
+			fresh = true
+		}
+		if maxY > 0.5 {
+			held = held || fresh
+			return scrollGutter
 		}
 		if held {
 			return scrollGutter

@@ -97,3 +97,41 @@ func TestTheOverflowGutterLetsGoOnItsReleaseKey(t *testing.T) {
 		t.Errorf("after the key changed, content that fits keeps a gutter of %v", got)
 	}
 }
+
+// Content that changes with its key, as a Preferences tab does, is judged
+// by its own overflow: the scroller still reports the old content's as the
+// key changes, and that must not hold the gutter for content that fits
+// (aria.fm-gt8g).
+func TestTheOverflowGutterJudgesNewContentByItsOwnOverflow(t *testing.T) {
+	var seen []float32
+	key := ui.NewSignal(1)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(200), style.Height(195)).Children(func() {
+			body := ui.ScrollView().Key("body")
+			g := overflowGutter(body, ui.NewScrollState(), func() any { return key.Get() })
+			body.Style(style.Width(200), style.Height(195), style.PaddingRight(func() float32 {
+				v := g()
+				seen = append(seen, v)
+				return v
+			}))
+			body.Children(func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(func() float32 {
+					if key.Get() == 1 {
+						return 400
+					}
+					return 100
+				}))
+			})
+		})
+	}, 300, 300)
+	checksReactivity(t, tt)
+	tt.Advance(time.Second)
+	if got := seen[len(seen)-1]; got != scrollGutter {
+		t.Fatalf("overflowing, the gutter is %v", got)
+	}
+	key.Set(2)
+	tt.Advance(time.Second)
+	if got := seen[len(seen)-1]; got != 0 {
+		t.Errorf("new content that fits keeps a gutter of %v: the old content's overflow held it", got)
+	}
+}
