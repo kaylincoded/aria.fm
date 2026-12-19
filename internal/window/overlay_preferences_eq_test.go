@@ -164,7 +164,7 @@ func TestSavingACurveLeavesNoStaleFaderWrite(t *testing.T) {
 	if p.eqDue.IsZero() {
 		t.Fatal("setup: the fader move is not waiting on its debounce")
 	}
-	s.saveCurve(p, "Quick")
+	handled(s, tt, func() { s.saveCurve(p, "Quick") })
 	tt.Advance(time.Second)
 	arrive(tt)
 	var got []string
@@ -186,13 +186,13 @@ func TestAFailedCurveSaveOrDeletePutsItBack(t *testing.T) {
 	p := s.prefs()
 	nudgeFader(t, s, tt)
 	s.b.(*fixture).failSet = true
-	s.saveCurve(p, "Warm")
+	handled(s, tt, func() { s.saveCurve(p, "Warm") })
 	arrive(tt)
 	if len(p.settings.Audio.EQCurves) != 0 || p.settings.Audio.EQ.Preset != "custom" || !tt.HasText("Couldn't save curve: nope") {
 		t.Errorf("after a failed save: %+v, %q", p.settings.Audio, tt.Texts())
 	}
 	s.b.(*fixture).failSet = false
-	s.saveCurve(p, "Warm")
+	handled(s, tt, func() { s.saveCurve(p, "Warm") })
 	arrive(tt)
 	s.b.(*fixture).failSet = true
 	tap(t, tt, "Delete")
@@ -212,9 +212,11 @@ func TestThePresetListStaysInTheWindowWithManyCurves(t *testing.T) {
 		f.settings.Audio.EQCurves = append(f.settings.Audio.EQCurves,
 			settings.EQCurve{Name: "Curve " + itoa(i+1), Gains: make([]float64, eq.BandCount)})
 	}
-	s.forget("settings")
-	s.preferencesOpen = true
-	s.prefs().tab = "playback"
+	handled(s, tt, func() {
+		s.forget("settings")
+		s.preferencesOpen = true
+		s.prefs().tab = "playback"
+	})
 	arrive(tt)
 	tap(t, tt, "EQ preset")
 	shot(t, tt, "eq-many-curves")
@@ -229,10 +231,14 @@ func TestThePresetListStaysInTheWindowWithManyCurves(t *testing.T) {
 		t.Errorf("the list runs from y=%v to the trigger at %v, taller than %v or off the window", top, trigger.Y, presetListMax)
 	}
 	// The rows past the tenth are there to scroll to, and none of those
-	// drawn leaves the list's box.
+	// drawn leaves the list's box. What shows of a row is its accessible
+	// bounds, cut by the scroller as paint cuts it: MyGo 1.0's Find gives
+	// the whole box of a row the scroller hides, where v0.11 found none
+	// (aria.fm-gt8g).
 	inBox := func() (shown, hidden int) {
 		for _, name := range eqChoicesNames(s)[1:] {
-			r, ok := tt.Find(name)
+			a, ok := tt.AccessNamed(name)
+			r := a.Bounds
 			switch {
 			case !ok || r.H == 0:
 				hidden++
@@ -248,10 +254,10 @@ func TestThePresetListStaysInTheWindowWithManyCurves(t *testing.T) {
 		t.Errorf("%d rows drawn and %d to scroll to, of 28 after the first", shown, hidden)
 	}
 	// The wheel brings the rest.
-	tt.Scroll(rock.X+20, rock.Y+60, 0, 2000)
+	tt.Scroll(ui.Point{X: rock.X + 20, Y: rock.Y + 60}, 0, 2000)
 	arrive(tt)
-	if r, ok := tt.Find("Curve 20"); !ok || r.H != 28 || r.Y+r.H > trigger.Y {
-		t.Errorf("scrolled to the end, Curve 20 is at %v", r)
+	if a, ok := tt.AccessNamed("Curve 20"); !ok || a.Bounds.H != 28 || a.Bounds.Y+a.Bounds.H > trigger.Y {
+		t.Errorf("scrolled to the end, Curve 20 is at %v", a.Bounds)
 	}
 	inBox()
 }

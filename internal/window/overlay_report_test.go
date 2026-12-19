@@ -20,7 +20,7 @@ func openReportForm(t *testing.T, w, h int) (*Shell, *ui.Tester, *fixture) {
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, h, false)
 	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
-	s.openReport("")
+	handled(s, tt, func() { s.openReport("") })
 	settle(tt)
 	return s, tt, s.b.(*fixture)
 }
@@ -36,7 +36,7 @@ func typeInto(t *testing.T, tt *ui.Tester, label, text string) {
 
 func TestAboutOpensTheReportForm(t *testing.T) {
 	s, tt, _ := openPrefs(t, 1280, 800)
-	s.prefs().tab = "about"
+	handled(s, tt, func() { s.prefs().tab = "about" })
 	settle(tt)
 	tap(t, tt, "Report a problem")
 	settle(tt)
@@ -129,7 +129,7 @@ func TestTheEmailGoesOnlyWhenTheListenerSaysSo(t *testing.T) {
 	}
 	// The contact choice sits below the attachments; at 800 tall the
 	// listener scrolls the form to reach it.
-	tt.Scroll(640, 400, 0, 600)
+	tt.Scroll(ui.Point{X: 640, Y: 400}, 0, 600)
 	settle(tt)
 	tap(t, tt, "You can email me about this report")
 	typeInto(t, tt, "Email address", "me@example.com")
@@ -253,7 +253,7 @@ func TestTheScreenshotIsTheWindowAsItWasAndGoesOnlyWhenSwitchedOn(t *testing.T) 
 		return shotPNG, nil
 	}
 	f := s.b.(*fixture)
-	s.openReport("")
+	handled(s, tt, func() { s.openReport("") })
 	settleUntil(tt, func() bool { return tt.HasText("Screenshot of this window") })
 	if len(formUpWhenTaken) != 1 || formUpWhenTaken[0] {
 		t.Fatalf("captures %v; want one, taken before the form was up", formUpWhenTaken)
@@ -269,7 +269,7 @@ func TestTheScreenshotIsTheWindowAsItWasAndGoesOnlyWhenSwitchedOn(t *testing.T) 
 		t.Errorf("a screenshot went with the switch off (%d bytes)", len(got))
 	}
 
-	s.openReport("")
+	handled(s, tt, func() { s.openReport("") })
 	settleUntil(tt, func() bool { return tt.HasText("Screenshot of this window") })
 	tap(t, tt, "Looks wrong")
 	typeInto(t, tt, "What happened?", "The lyrics card is half empty.")
@@ -285,7 +285,7 @@ func TestAFailedCaptureSaysSoAndCannotBeSent(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
 	s.captureWindow = func() ([]byte, error) { return nil, errors.New("window closed") }
-	s.openReport("")
+	handled(s, tt, func() { s.openReport("") })
 	settleUntil(tt, func() bool { return tt.HasText("Couldn't capture the window.") })
 	if tt.HasText("View the screenshot") {
 		t.Error("View offered with no screenshot")
@@ -308,10 +308,10 @@ func TestTheReceiptButtonsAnswerHover(t *testing.T) {
 		// The button's own box (its accessible label), inside its
 		// padding and clear of the text.
 		x, y := int(r.X)+5, int(r.Y+r.H/2)
-		tt.Move(20, 20)
+		tt.MoveTo(ui.Point{X: 20, Y: 20})
 		settle(tt)
 		rest := tt.Image().RGBAAt(x, y)
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		settle(tt)
 		shot(t, tt, "report-sent-hover-"+label)
 		hover := tt.Image().RGBAAt(x, y)
@@ -331,8 +331,20 @@ func TestTheReceiptButtonsAnswerHover(t *testing.T) {
 func TestTheFormTakesPreferencesPlaceWithNoBareFrame(t *testing.T) {
 	s, tt, _ := openPrefs(t, 1280, 800)
 	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
-	s.prefs().tab = "about"
+	handled(s, tt, func() { s.prefs().tab = "about" })
 	settle(tt)
+	// What the shell hands to update is posted to its window, as
+	// Window.Update posts it to the main loop, so the frame's drain
+	// (Tester.Frame) runs every one, those posted while draining too,
+	// before it lays out: testUpdates, drained by the test between
+	// frames, would leave an update posted by an update to the next one
+	// (aria.fm-gt8g).
+	s.update = func(fn func()) {
+		s.post(func() {
+			fn()
+			s.touch()
+		})
+	}
 	type seen struct{ prefs, form bool }
 	var atCapture []seen
 	s.captureWindow = func() ([]byte, error) {
@@ -349,7 +361,7 @@ func TestTheFormTakesPreferencesPlaceWithNoBareFrame(t *testing.T) {
 		for drained := false; !drained; {
 			select {
 			case fn := <-testUpdates:
-				fn()
+				landUpdate(fn)
 			default:
 				drained = true
 			}
@@ -374,7 +386,7 @@ func TestTheFormTakesPreferencesPlaceWithNoBareFrame(t *testing.T) {
 func TestTheFormDoesNotGrowWhenTheAttachmentsArrive(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
-	s.showReport("", tinyPNG(t), nil, nil)
+	s.post(s.act(func() { s.showReport("", tinyPNG(t), nil, nil) }))
 	tt.Frame() // GatherReport has not answered
 	if reportState(s).att != nil {
 		t.Fatal("the attachments were there before the first frame; nothing measured")

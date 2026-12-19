@@ -308,7 +308,7 @@ func rangePrefs(t *testing.T, w int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, 800, false)
 	s.b.(*fixture).stats.plays = statsWeek
-	s.preferencesOpen = true
+	handled(s, tt, func() { s.preferencesOpen = true })
 	settle(tt)
 	tap(t, tt, "History")
 	settle(tt)
@@ -468,7 +468,7 @@ func TestTheDeleteCalendarClosesAlone(t *testing.T) {
 	settle(tt)
 	for how, leave := range map[string]func(){
 		"Escape":          func() { tt.Key(0, ui.KeyEscape) },
-		"a press outside": func() { tt.ClickAt(30, 30) },
+		"a press outside": func() { tt.ClickAt(ui.Point{X: 30, Y: 30}) },
 	} {
 		tap(t, tt, "Choose dates")
 		settle(tt)
@@ -540,7 +540,7 @@ func TestTheDeleteRangeFits(t *testing.T) {
 			// Nor when the question takes a second line, as a range
 			// from another year's does.
 			p := s.prefs()
-			p.deleteFrom, p.deleteTo = ago(400), ago(1)
+			handled(s, tt, func() { p.deleteFrom, p.deleteTo = ago(400), ago(1) })
 			settle(tt)
 			ask := place(t, tt, "Delete the 7 plays from "+dayWords(ago(400), ago(0))+" to "+dayWords(ago(1), ago(0))+" from the listening history?")
 			if got := place(t, tt, "Cancel"); got.Y != all.Y || ask.H < 2*textXS.line {

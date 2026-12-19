@@ -13,7 +13,7 @@ import (
 func openPlayback(t *testing.T) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := openPrefs(t, 1280, 800)
-	s.prefs().tab = "playback"
+	handled(s, tt, func() { s.prefs().tab = "playback" })
 	settle(tt)
 	called(calls)
 	return s, tt, calls

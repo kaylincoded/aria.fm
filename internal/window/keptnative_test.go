@@ -33,7 +33,7 @@ func TestPreferencesChordWhileTyping(t *testing.T) {
 // runs under the dialog too and toggles playback.
 func TestSpaceUnderTheSignOutConfirm(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.confirmSignOut = true
+	handled(s, tt, func() { s.confirmSignOut = true })
 	settle(tt)
 	drain(calls)
 	tt.Key(0, ui.KeySpace)
@@ -48,10 +48,10 @@ func TestSpaceUnderTheSignOutConfirm(t *testing.T) {
 // modal and pops the page as well.
 func TestEscapeOnCreditsKeepsThePage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navAlbum("al-1")
+	handled(s, tt, func() { s.navAlbum("al-1") })
 	settle(tt)
 	tr := fixtureSongs[0]
-	s.creditsFor = &tr
+	handled(s, tt, func() { s.creditsFor = &tr })
 	settle(tt)
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
@@ -62,7 +62,7 @@ func TestEscapeOnCreditsKeepsThePage(t *testing.T) {
 		t.Errorf("Escape closed the credits modal and popped the page under it")
 	}
 	// The same over the sign-out confirm.
-	s.confirmSignOut = true
+	handled(s, tt, func() { s.confirmSignOut = true })
 	settle(tt)
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)

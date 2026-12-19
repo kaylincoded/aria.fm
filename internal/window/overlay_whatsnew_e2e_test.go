@@ -81,7 +81,7 @@ func TestWhatsNewLongReleaseScrolls(t *testing.T) {
 		t.Errorf("the bullets start at %v, under the close button at %v", first.Y, close.Y+close.H)
 	}
 	for range 20 {
-		tt.Scroll(first.X+20, first.Y+20, 0, 200)
+		tt.Scroll(ui.Point{X: first.X + 20, Y: first.Y + 20}, 0, 200)
 		settle(tt)
 	}
 	last, _ = tt.Find("Bullet number 12")
