@@ -221,6 +221,7 @@ func (s *Shell) drawMenu() {
 // menuOverlay is the open menu: the press catcher, its keys, the card and
 // the submenu.
 func (s *Shell) menuOverlay(size ui.Reader[ui.Size]) {
+	c := ui.Current()
 	m := &s.menu
 	// A press anywhere else or a right-click closes it.
 	catcher := ui.ButtonBase().Key("menu-catcher").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label("Close menu").
@@ -269,8 +270,11 @@ func (s *Shell) menuOverlay(size ui.Reader[ui.Size]) {
 			Style(style.Position(style.Absolute), style.Left(left), style.Top(top)).
 			Focusable().FocusRing(false).AutoFocus()
 		// trackPointer: the pointer's travel, sampled.
+		// On the window's clock, as v0.11 sampled it (c.Now): the wall clock
+		// is not the one the tester runs, so no sample ever came 60ms after
+		// the first and the travel stayed what it was (aria.fm-gt8g).
 		panel.OnPointerMove(func(px, _ float32) {
-			now := time.Now()
+			now := c.Now()
 			if now.Sub(m.ptrAt) < menuPtrSample {
 				return
 			}

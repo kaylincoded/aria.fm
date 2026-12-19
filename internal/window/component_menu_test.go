@@ -230,17 +230,39 @@ func TestMenuRestingPointerDoesNotPinTheActiveRow(t *testing.T) {
 	shot(t, tt, "menu-arrows-past-resting-pointer")
 }
 
-// glide moves the pointer from one point to another over 200ms in ten
-// steps, as a hand does: the menu samples the pointer's travel to tell where
-// it is heading, which one jump doesn't show.
-func glide(tt *ui.Tester, x0, y0, x1, y1 float32) {
+// glide moves the pointer from one point to another in ten steps, as a
+// hand does: the menu samples the pointer's travel to tell where it is
+// heading, which one jump doesn't show. It returns the clock at the first
+// step after which seen reports true (zero if none does).
+//
+// v0.11 spaced the steps 20ms apart over 200ms. Every step of a 1.0 Tester
+// is a 16ms frame and an Advance ends with one more, so the steps are the
+// moves alone, 16ms apart over 160ms: as near the hand's pace as the
+// tester's frames come, well inside the 60ms sample either way
+// (aria.fm-gt8g).
+func glide(tt *ui.Tester, x0, y0, x1, y1 float32, seen func() bool) time.Time {
 	const steps = 10
+	var at time.Time
 	for i := 1; i <= steps; i++ {
 		f := float32(i) / steps
-		tt.Advance(20 * time.Millisecond)
 		tt.MoveTo(ui.Point{X: x0 + (x1-x0)*f, Y: y0 + (y1-y0)*f})
+		if at.IsZero() && seen != nil && seen() {
+			at = testNow(tt)
+		}
 	}
 	settle(tt)
+	return at
+}
+
+// until runs the tester's clock on so that its last frame is d after t0:
+// a 1.0 Advance ends with a frame 16ms past what it is given, and each
+// input and settle moved the clock already, so a wait measured from an
+// event is measured from the clock at it, not added after the steps that
+// followed (aria.fm-gt8g).
+func until(tt *ui.Tester, t0 time.Time, d time.Duration) {
+	if r := t0.Add(d).Sub(testNow(tt)) - 16*time.Millisecond; r >= 0 {
+		tt.Advance(r)
+	}
 }
 
 // The submenu's hover timing: it opens 120ms after the pointer reaches its
@@ -257,16 +279,16 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 	hoverParent := func() {
 		t.Helper()
 		tt.MoveTo(ui.Point{X: x - 40, Y: y})
+		t0 := testNow(tt)
 		settle(tt)
 		if tt.HasText("+ New playlist") {
 			t.Fatal("the submenu opened the moment the pointer reached its row; the TSX waits 120ms")
 		}
-		tt.Advance(100 * time.Millisecond)
-		settle(tt)
+		until(tt, t0, 100*time.Millisecond)
 		if tt.HasText("+ New playlist") {
 			t.Fatal("the submenu opened before 120ms")
 		}
-		tt.Advance(40 * time.Millisecond)
+		until(tt, t0, 140*time.Millisecond)
 		settle(tt)
 		if !tt.HasText("+ New playlist") {
 			t.Fatalf("the submenu is not open 140ms after the pointer reached its row: %q", tt.Texts())
@@ -275,7 +297,7 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 
 	// Straight down to the next row: no travel toward the submenu.
 	hoverParent()
-	glide(tt, x-40, y, x-40, by)
+	glide(tt, x-40, y, x-40, by, nil)
 	if tt.HasText("+ New playlist") {
 		t.Error("a move straight down to another row left the submenu open")
 	}
@@ -283,15 +305,15 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 	// Toward the submenu, crossing the row below on the way: 70px right
 	// and one row down, which enters that row halfway.
 	hoverParent()
-	glide(tt, x-40, y, x+30, by)
-	if s.menu.active != menuRowIndex(t, s, "Add to queue") {
+	queue := menuRowIndex(t, s, "Add to queue")
+	crossed := glide(tt, x-40, y, x+30, by, func() bool { return s.menu.active == queue })
+	if s.menu.active != queue || crossed.IsZero() {
 		t.Fatalf("the pointer did not cross onto Add to queue: active %d", s.menu.active)
 	}
 	if !tt.HasText("+ New playlist") {
 		t.Fatal("crossing another row on the way to the submenu closed it at once; the TSX waits 220ms")
 	}
-	tt.Advance(80 * time.Millisecond) // about 180ms after the crossing
-	settle(tt)
+	until(tt, crossed, 180*time.Millisecond) // 180ms after the crossing
 	if !tt.HasText("+ New playlist") {
 		t.Error("the submenu closed before its 220ms grace was up")
 	}
@@ -309,13 +331,13 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 	// Out of the menu altogether, from the submenu: gone 220ms later, and
 	// not before.
 	tt.MoveTo(ui.Point{X: first.X + first.W + 200, Y: first.Y + first.H/2})
+	left := testNow(tt)
 	settle(tt)
-	tt.Advance(150 * time.Millisecond)
-	settle(tt)
+	until(tt, left, 150*time.Millisecond)
 	if !tt.HasText("+ New playlist") {
 		t.Error("the submenu closed less than 220ms after the pointer left it")
 	}
-	tt.Advance(100 * time.Millisecond)
+	until(tt, left, 250*time.Millisecond)
 	settle(tt)
 	if tt.HasText("+ New playlist") {
 		t.Error("the submenu is still open 250ms after the pointer left it")
