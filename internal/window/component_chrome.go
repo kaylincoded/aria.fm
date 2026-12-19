@@ -338,20 +338,43 @@ const scrollGutter = 10
 // comes to overflow and stops (style.PaddingEnd(func() float32 { return 8 +
 // g() })). el's scrolling is its own while it is mounted, from the top as a
 // mounted element starts; key names it, as it did when the state outlived
-// the element (aria.fm-gt8g).
-func (s *Shell) gutterWhileOverflowing(key string, el ui.Element) func() float32 {
+// the element (aria.fm-gt8g). release, if given, is overflowGutter's.
+func (s *Shell) gutterWhileOverflowing(key string, el ui.Element, release ...func() any) func() float32 {
 	_ = key
-	return overflowGutter(el, ui.NewScrollState())
+	return overflowGutter(el, ui.NewScrollState(), release...)
 }
 
 // overflowGutter is gutterWhileOverflowing for a scroller that keeps its
 // own ScrollState in st. Whether the content overflows is known once the
 // frame is laid out, so the gutter follows the content one frame late,
 // where Chromium lays the bar out with it.
-func overflowGutter(el ui.Element, st *ui.ScrollState) func() float32 {
+//
+// Once on, the gutter holds while the scroller's size stays, and while
+// release's value, if given, stays: content that overflows by less than
+// the gutter takes from it (a square cover that the gutter narrows, and so
+// shortens) fits once the gutter is there, and a gutter that went with the
+// overflow brought it back, flipping the two on every frame. Chromium
+// keeps the bar it laid out in that case. What the content shows (a song,
+// a page) is release's to say; its value must be comparable (aria.fm-gt8g).
+func overflowGutter(el ui.Element, st *ui.ScrollState, release ...func() any) func() float32 {
 	el.TrackScroll(st)
+	size := el.Size()
+	var held bool
+	var heldAt ui.Size
+	var heldFor any
 	return func() float32 {
+		sz := size.Get()
+		var key any
+		for _, r := range release {
+			key = r()
+		}
+		if sz != heldAt || key != heldFor {
+			held, heldAt, heldFor = false, sz, key
+		}
 		if st.MaxY() > 0.5 {
+			held = true
+		}
+		if held {
 			return scrollGutter
 		}
 		return 0
