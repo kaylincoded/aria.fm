@@ -120,7 +120,11 @@ func (z textSize) baseline() float32 {
 func (z textSize) setLines(text string, wrap float32, sp ui.Span) ui.Element {
 	c := ui.Current()
 	sp.Text, sp.Style = text, style.Of(sp.Style, style.FontSize(z.px))
-	base := style.FontSize(z.px)
+	// The base is the span's own font: a line's ascent is the larger of the
+	// base's and its runs', so a size alone, in the system font, made the
+	// rise too tall and set the lines 0.84 DIP high, a device pixel on a
+	// HiDPI Mac (aria.fm-gt8g.22).
+	base := sp.Style
 	type line struct {
 		sp   ui.Span
 		rise float32 // from the top of the line as MyGo draws it to its baseline
