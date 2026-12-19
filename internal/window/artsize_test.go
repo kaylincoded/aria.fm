@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -345,7 +346,8 @@ func TestArtStep(t *testing.T) {
 // size. In mygo 1.0 the binding that asks reads the box's size and runs
 // again when it has one (artsize.go's sized), so no box asks for a frame
 // at all: the assertion that two new boxes asked for exactly one is now
-// that they ask for none (aria.fm-gt8g).
+// that they ask for none (aria.fm-gt8g). That the size arriving does run
+// the binding again is TestCoverWhoseBoxIsSizedLateThenLoads, below.
 func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	updates := make(chan func(), 64)
 	a := newArtwork(func(fn func()) { updates <- fn })
@@ -388,6 +390,76 @@ func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	if got := coverSide(a, url); got != 100 {
 		t.Errorf("the cover is kept %d pixels a side for a square of 100", got)
 	}
+}
+
+// The shell's half of the above: a card's cover whose box has no size yet
+// starts no load, and when the box gets its size later, with no other
+// write to wake it, the cover loads for that size and is drawn. v0.11's
+// box asked for one more frame to come back with its size; in 1.0 the
+// binding that asks reads the box's size (cardCover), so the size arriving
+// is what runs it again (aria.fm-gt8g.21).
+func TestCoverWhoseBoxIsSizedLateThenLoads(t *testing.T) {
+	RegisterFonts()
+	newFlight()
+	updates := make(chan func(), 64)
+	s := newShell(newFixture(), func(fn func()) { updates <- fn })
+	src := servePicture(t, s.art, 640)
+	s.art.scale = 1
+	const url = "cover://late"
+	// The column the card sits in: no width at first, so the cover's
+	// square (the column's width, aspect 1) has no size either.
+	width := ui.NewSignal[float32](0)
+	var post func(func())
+	tt := ui.NewTester(func() {
+		post = ui.Current().Post
+		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Background(style.RGB(0, 0, 0)),
+			style.Width(func() float32 { return width.Get() })).Children(func() {
+			s.cardCover(url, "Late cover", 0, false, nil)
+		})
+	}, 400, 400)
+	// What the artwork hands to update lands in the window as a handler.
+	land := func(until func() bool) bool {
+		for deadline := time.Now().Add(5 * time.Second); !until(); {
+			select {
+			case fn := <-updates:
+				post(fn)
+				tt.Frame()
+			case <-time.After(10 * time.Millisecond):
+				tt.Frame()
+			}
+			if time.Now().After(deadline) {
+				return false
+			}
+		}
+		return true
+	}
+	for range 5 {
+		tt.Frame()
+	}
+	land(func() bool { return len(updates) == 0 })
+	if n := src.fetches(url); n != 0 || s.art.m[url] != nil {
+		t.Fatalf("a cover whose box has no size was fetched %d times", n)
+	}
+	// The box gets its size, and nothing else changes.
+	post(func() { width.Set(200) })
+	if !land(func() bool { return s.art.m[url] != nil }) {
+		t.Fatalf("the box has its size and the cover never loaded (%d fetches)", src.fetches(url))
+	}
+	land(func() bool { _, ok := tt.Find("Late cover"); return ok })
+	if got := coverSide(s.art, url); got != 200 {
+		t.Errorf("the cover is kept %d pixels a side for a square of 200", got)
+	}
+	if n := src.fetches(url); n != 1 {
+		t.Errorf("the cover was fetched %d times", n)
+	}
+	r, ok := tt.Find("Late cover")
+	if !ok {
+		t.Fatalf("the cover loaded and is not drawn: %q", tt.Texts())
+	}
+	if r.W < 199 || r.W > 201 {
+		t.Errorf("the cover is drawn %v wide in a square of 200", r.W)
+	}
+	shot(t, tt, "artsize-late-box")
 }
 
 // What the scaling keeps of a picture: a hard edge, an even gray where the
