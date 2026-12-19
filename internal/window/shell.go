@@ -137,6 +137,10 @@ func (s *Shell) do(name, failMsg string, fn func() error) {
 
 func (s *Shell) view() {
 	c := ui.Current()
+	s.post = c.Post
+	if viewMade != nil {
+		viewMade(s)
+	}
 	// The window's width is Shell state: what branches on it follows it
 	// through the revision (PORTING-1.0.md, aria.fm-gt8g).
 	size := c.Size()
@@ -252,6 +256,10 @@ func (s *Shell) signedInView() {
 	s.drawDates()
 	s.drawMenu()
 }
+
+// viewMade hears each Shell's root made; nil but in tests, whose harness
+// lands background work through the window's post.
+var viewMade func(s *Shell)
 
 // overToasts names the overlays drawn after the toasts.
 var overToasts = map[string]bool{"palette": true, "sign-out": true, "zoom-hud": true}

@@ -23,6 +23,9 @@ type shellServices struct {
 	// through update or act and read by every binding that shows the
 	// state (reactive.go, aria.fm-gt8g).
 	rev *ui.Signal[uint64]
+	// post runs a function on the window's main thread as a handler runs
+	// (the window's Context.Post), set when the root is made.
+	post func(func())
 	// rig is the rig log's probe, nil unless $ARIA_RIG_LOG is set (rig.go).
 	rig *rigProbe
 	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil

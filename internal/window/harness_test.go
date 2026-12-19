@@ -37,11 +37,41 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), idle)
+	// The window tests run on the wall clock's day, as the v0.11 tester
+	// did: the fixture's dates are relative to it (CI runs in UTC). The
+	// tester's clock then moves only with its frames.
+	start := time.Now()
+	tt := ui.NewTesterWith(s.view, float32(w), float32(h), ui.TesterOptions{Now: start})
+	s.post(func() {
+		loadFixture(s, start, idle)
+		s.touch()
+	})
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, calls
 }
+
+// checksReactivity fails t, when it ends, on what 1.0 reports as a view
+// that will not follow its state: a signal read once in a view body, an
+// effect that depends on nothing, a write a binding owns
+// (PORTING-1.0.md, aria.fm-gt8g).
+func checksReactivity(t testing.TB, tt *ui.Tester) {
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("untracked signal reads: %v", u)
+		}
+		if e := tt.StaticEffects(); len(e) > 0 {
+			t.Errorf("effects that depend on nothing: %v", e)
+		}
+		if w := tt.OwnedWrites(); len(w) > 0 {
+			t.Errorf("writes to owned signals: %v", w)
+		}
+	})
+}
+
+// testPost is the post of the Shell whose root was made last: what lands
+// the work its goroutines hand to update, as a handler, in its window.
+var testPost func(func())
 
 // testShell is the shell the last newTestShell made, which settle waits on.
 var testShell *Shell
@@ -92,6 +122,7 @@ var (
 )
 
 func init() {
+	viewMade = func(s *Shell) { testPost = s.post }
 	curFlight.Store(&flight{})
 	fixtureHold = holdOn
 	background = func(fn func()) {
@@ -226,7 +257,13 @@ func settle(tt *ui.Tester) {
 			"alive() runs the window for a set time to count it.", settleLimit, f.n.Load()))
 	}
 	land := func(fn func()) bool {
-		fn()
+		// Posted, it runs in the tester's window as a handler, on its
+		// next frame.
+		if testPost != nil {
+			testPost(fn)
+		} else {
+			fn()
+		}
 		tt.Frame()
 		if time.Now().After(deadline) {
 			stuck()
@@ -272,7 +309,9 @@ func settle(tt *ui.Tester) {
 			return
 		}
 	}
-	for i := 0; i < settleSteps && testShell != nil && testShell.navTransitioning; i++ {
+	// A page transition or a fade still moving is let finish, so what a
+	// test reads is the window at rest.
+	for i := 0; i < settleSteps && tt.Animating(); i++ {
 		tt.Advance(16 * time.Millisecond)
 	}
 	tt.Frame()
@@ -287,7 +326,11 @@ func next(t *testing.T, calls chan string) string {
 		case c := <-calls:
 			return c
 		case fn := <-testUpdates:
-			fn()
+			if testPost != nil {
+				testPost(fn)
+			} else {
+				fn()
+			}
 		case <-deadline:
 			t.Fatal("the UI asked nothing of the backend")
 			return ""
