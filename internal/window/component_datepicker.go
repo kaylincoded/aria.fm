@@ -223,6 +223,12 @@ func (s *Shell) datesPanel(d *datePicker, sh datesShape, size ui.Reader[ui.Size]
 		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
 		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.5)})).Label("Choose a date")
 	panel.OnShortcut(0, ui.KeyEscape, shut)
+	// The panel takes the pointer, so a press on it between its buttons
+	// stays on it and does not reach the catcher beneath, which would
+	// close the calendar. In MyGo 1.0 an element with no handler lets the
+	// pointer through; a hover handler takes it without giving the panel
+	// a press action for assistive technology, as OnPress would.
+	panel.OnHover(func(bool) {})
 	panel.Children(func() {
 		month := sh.month
 		earliest := first.IsZero() || month.Year() > first.Year() || month.Year() == first.Year() && month.Month() > first.Month()

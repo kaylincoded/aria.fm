@@ -524,8 +524,10 @@ func TestRootMenuIsKeptInsideTheWindowAsMeasured(t *testing.T) {
 			{label: "Saved", check: true},
 		}
 	}
-	s.menu = menuState{open: true, x: 1270, y: 200, build: build, items: build(), stamp: s.menuStamp(),
-		sub: -1, active: -1, hover: -1, asked: map[string]bool{}}
+	onShell(s, tt, func() {
+		s.menu = menuState{open: true, x: 1270, y: 200, build: build, items: build(), stamp: s.menuStamp(),
+			sub: -1, active: -1, hover: -1, asked: map[string]bool{}}
+	})
 	settle(tt)
 	shot(t, tt, "menu-clamp-mid-width")
 	row := found(t, tt, "Add this one to a playlist of mine")
