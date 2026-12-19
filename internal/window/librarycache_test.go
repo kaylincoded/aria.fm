@@ -18,8 +18,10 @@ func TestPaletteAndLibraryShareOneLibraryCache(t *testing.T) {
 		// The Library warmed its tabs; the filter fetches every saved track.
 		typeFilter(t, tt, "zephyr")
 		s.clearFilter()
+		retouch(s)
 		settle(tt)
 		s.paletteOpen = true
+		retouch(s)
 		settle(tt)
 		for _, call := range wholeLibrary {
 			if n := b.count(call); n != 1 {
@@ -30,12 +32,15 @@ func TestPaletteAndLibraryShareOneLibraryCache(t *testing.T) {
 	t.Run("the palette first", func(t *testing.T) {
 		s, tt, b := newFlakyShell(t, 1280, 800, false, nil)
 		s.paletteOpen = true
+		retouch(s)
 		settle(tt)
 		s.paletteOpen = false
+		retouch(s)
 		settle(tt)
 		typeFilter(t, tt, "zephyr")
 		for _, tab := range []string{"albums", "artists", "playlists"} {
 			s.selectTab(tab)
+			retouch(s)
 			settle(tt)
 		}
 		for _, call := range wholeLibrary {
@@ -55,6 +60,7 @@ func TestLibraryRefreshesItsTopOnlyWhenItComesBackIntoView(t *testing.T) {
 	step := func(what string, want int, do func()) {
 		t.Helper()
 		do()
+		retouch(s)
 		settle(tt)
 		if got := b.count("GetSavedTracks") - base; got != want {
 			t.Errorf("after %s: %d top-page fetches, want %d", what, got, want)

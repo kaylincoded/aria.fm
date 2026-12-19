@@ -14,6 +14,7 @@ func TestLibrarySetChangeReachesEveryReader(t *testing.T) {
 	s := &Shell{lib: newLibrarySet()}
 	rev := s.lib.rev
 	s.setSaved(libTrack, "t1", true)
+	retouch(s)
 	if s.lib.rev == rev {
 		t.Error("setSaved didn't announce the change")
 	}

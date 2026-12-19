@@ -20,6 +20,7 @@ func openRoomyArtist(t *testing.T, w, h int) (*Shell, *ui.Tester, *artistState) 
 	s, tt := newRoomyShell(t, w, h)
 	r := route{kind: "artist", id: fixtureArtistID}
 	s.navigate(r)
+	retouch(s)
 	coversIn(t, tt, s.art)
 	restPage(tt)
 	return s, tt, pageState(s, r, func() *artistState { return nil })
@@ -53,11 +54,11 @@ func builtCards(tt *ui.Tester) (releases, related []string) {
 func scrollArtistToEnd(t *testing.T, tt *ui.Tester, st *artistState) {
 	t.Helper()
 	const wheels = 100
-	for i := 0; st.scroll.MaxY == 0 || st.scroll.Y < st.scroll.MaxY-1; i++ {
+	for i := 0; st.scroll.MaxY() == 0 || st.scroll.Y() < st.scroll.MaxY()-1; i++ {
 		if i == wheels {
-			t.Fatalf("the page never reached its end in %d wheels (Y %v of %v)", wheels, st.scroll.Y, st.scroll.MaxY)
+			t.Fatalf("the page never reached its end in %d wheels (Y %v of %v)", wheels, st.scroll.Y(), st.scroll.MaxY())
 		}
-		tt.Wheel(900, 500, 0, 600)
+		tt.Wheel(ui.Point{X: 900, Y: 500}, 0, 600, false, 0)
 		restPage(tt) // the wheel glides
 	}
 	restPage(tt)
@@ -94,11 +95,11 @@ func TestArtistPageBuildsTheCardsInView(t *testing.T) {
 func TestArtistPageKeepsItsPlaceUnderAnotherPage(t *testing.T) {
 	s, tt, st := openRoomyArtist(t, 1600, 900)
 	for range 4 {
-		tt.Wheel(900, 500, 0, 500)
+		tt.Wheel(ui.Point{X: 900, Y: 500}, 0, 500, false, 0)
 		restPage(tt)
 	}
 	restPage(tt)
-	y := st.scroll.Y
+	y := st.scroll.Y()
 	before, _ := builtCards(tt)
 	if y < 1000 || len(before) == 0 {
 		t.Fatalf("the wheel left the page at Y %v with cards %q", y, before)
@@ -111,10 +112,11 @@ func TestArtistPageKeepsItsPlaceUnderAnotherPage(t *testing.T) {
 		t.Fatalf("the card opened %+v", r)
 	}
 	s.nav.back()
+	retouch(s)
 	restPage(tt)
 	after, _ := builtCards(tt)
-	if st.scroll.Y != y {
-		t.Errorf("back on the artist page it is at Y %v, was %v", st.scroll.Y, y)
+	if st.scroll.Y() != y {
+		t.Errorf("back on the artist page it is at Y %v, was %v", st.scroll.Y(), y)
 	}
 	if strings.Join(after, ",") != strings.Join(before, ",") {
 		t.Errorf("back on the artist page it built %q, was %q", after, before)
@@ -126,7 +128,7 @@ func TestArtistPageKeepsItsPlaceUnderAnotherPage(t *testing.T) {
 // then scrolls to, and Show less takes them away.
 func TestArtistShowAllRelatedInAWindowedPage(t *testing.T) {
 	s, tt, st := openRoomyArtist(t, 1280, 700)
-	cols := s.pageColumns(1280)
+	cols := s.pageColumns()
 	scrollArtistToEnd(t, tt, st)
 	_, related := builtCards(tt)
 	if len(related) != 2*cols {
@@ -138,10 +140,10 @@ func TestArtistShowAllRelatedInAWindowedPage(t *testing.T) {
 		if r, ok := tt.Find("Show all"); ok && r.H > 0 && r.Y > 60 && r.Y+r.H < 640 {
 			break
 		}
-		tt.Wheel(900, 400, 0, -200)
+		tt.Wheel(ui.Point{X: 900, Y: 400}, 0, -200, false, 0)
 		restPage(tt)
 		if time.Now().After(deadline) {
-			t.Fatalf("Show all never came into the window (Y %v)", st.scroll.Y)
+			t.Fatalf("Show all never came into the window (Y %v)", st.scroll.Y())
 		}
 	}
 	if err := tt.Click("Show all"); err != nil {
@@ -157,10 +159,10 @@ func TestArtistShowAllRelatedInAWindowedPage(t *testing.T) {
 		if r, ok := tt.Find("Show less"); ok && r.H > 0 && r.Y > 60 && r.Y+r.H < 640 {
 			break
 		}
-		tt.Wheel(900, 400, 0, -200)
+		tt.Wheel(ui.Point{X: 900, Y: 400}, 0, -200, false, 0)
 		restPage(tt)
 		if time.Now().After(deadline) {
-			t.Fatalf("Show less never came into the window (Y %v)", st.scroll.Y)
+			t.Fatalf("Show less never came into the window (Y %v)", st.scroll.Y())
 		}
 	}
 	if err := tt.Click("Show less"); err != nil {
@@ -196,7 +198,7 @@ func TestTabReachesEveryCardOfAWindowedArtistPage(t *testing.T) {
 		}
 	}
 	if !seen["Related rel-09"] {
-		t.Fatalf("400 Tabs didn't reach the last related artist (Y %v of %v)", st.scroll.Y, st.scroll.MaxY)
+		t.Fatalf("400 Tabs didn't reach the last related artist (Y %v of %v)", st.scroll.Y(), st.scroll.MaxY())
 	}
 	if !seen["Release disc-49"] {
 		t.Error("Tab skipped the last release card on its way to the related artists")
