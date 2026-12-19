@@ -24,7 +24,7 @@ func genresShell(t *testing.T, w int, genres map[string][]string) (*Shell, *ui.T
 	s, tt, _ := newTestShell(t, w, 3000, false)
 	f := s.b.(*fixture)
 	f.stats.genres = genres
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	return s, tt, f
 }
@@ -37,7 +37,7 @@ func genresNow(t *testing.T, s *Shell, tt *ui.Tester, f *fixture) history.Genres
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _, _, _ := s.statsView.ranges(tt.Now())
+	cur, _, _, _ := s.statsView.ranges(time.Now())
 	g, err := log.Genres(history.GenresQuery{Filter: cur.Filter(), By: s.statsView.by, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
@@ -52,10 +52,10 @@ func genreNow(t *testing.T, s *Shell, tt *ui.Tester, f *fixture, genre string) h
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _, _, _ := s.statsView.ranges(tt.Now())
+	cur, _, _, _ := s.statsView.ranges(time.Now())
 	g, err := log.Genre(history.GenreQuery{
 		Genre: genre, Range: cur, By: s.statsView.by, Artists: statsCards, Tracks: statsTopTracks,
-		Now: tt.Now(), Loc: tt.Now().Location(),
+		Now: time.Now(), Loc: time.Now().Location(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -100,9 +100,9 @@ func genreBar(t *testing.T, s *Shell, tt *ui.Tester, row, name ui.Rect) (whole, 
 func genrePage(t *testing.T, w int, genre string) (*Shell, *ui.Tester, *fixture) {
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, 900, false)
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
-	s.navigate(route{kind: "stats-genre", id: genre})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: genre}) })
 	arrive(tt)
 	return s, tt, s.b.(*fixture)
 }
@@ -111,15 +111,15 @@ func genrePage(t *testing.T, w int, genre string) (*Shell, *ui.Tester, *fixture)
 func TestStatsGenreShots(t *testing.T) {
 	for _, w := range []int{1280, 420} {
 		s, tt, _ := newTestShell(t, w, 1700, false)
-		s.nav.reset("stats")
+		poke(s, func() { s.nav.reset("stats") })
 		arrive(tt)
 		shot(t, tt, "genres-overview-"+itoa(w))
-		s.navigate(route{kind: "stats-genre", id: "progressive metalcore"})
+		poke(s, func() { s.navigate(route{kind: "stats-genre", id: "progressive metalcore"}) })
 		arrive(tt)
 		shot(t, tt, "genres-genre-"+itoa(w))
-		s.nav.reset("stats")
+		poke(s, func() { s.nav.reset("stats") })
 		arrive(tt)
-		s.navigate(route{kind: "stats-top", id: "genres"})
+		poke(s, func() { s.navigate(route{kind: "stats-top", id: "genres"}) })
 		arrive(tt)
 		shot(t, tt, "genres-ranking-"+itoa(w))
 	}
@@ -224,17 +224,16 @@ func TestGenreShareAndSum(t *testing.T) {
 	page := func(count int, ms int64, plays int) *history.GenrePage {
 		return &history.GenrePage{Totals: history.Totals{Stat: history.Stat{Count: count, Ms: ms}}, Plays: plays}
 	}
-	// TODO(mygo 1.0): page reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	for _, c := range []struct {
 		g    *history.GenrePage
 		want []string
 	}{
-		{page(94_200_000, 2893), []string{"412 PLAYS · 26 H 10 MIN", "14% OF YOUR PLAYS"}},
-		{page(200_000, 1), []string{"1 PLAY · 3 MIN", "100% OF YOUR PLAYS"}},
-		{page(200_000, 400), []string{"1 PLAY · 3 MIN", "UNDER 1% OF YOUR PLAYS"}},
-		{page(400_000, 400), []string{"2 PLAYS · 6 MIN", "1% OF YOUR PLAYS"}},
-		{page(0, 400), []string{"NO PLAYS"}},
-		{page(400_000, 0), []string{"3 PLAYS · 6 MIN"}},
+		{page(412, 94_200_000, 2893), []string{"412 PLAYS · 26 H 10 MIN", "14% OF YOUR PLAYS"}},
+		{page(1, 200_000, 1), []string{"1 PLAY · 3 MIN", "100% OF YOUR PLAYS"}},
+		{page(1, 200_000, 400), []string{"1 PLAY · 3 MIN", "UNDER 1% OF YOUR PLAYS"}},
+		{page(2, 400_000, 400), []string{"2 PLAYS · 6 MIN", "1% OF YOUR PLAYS"}},
+		{page(0, 0, 400), []string{"NO PLAYS"}},
+		{page(3, 400_000, 0), []string{"3 PLAYS · 6 MIN"}},
 	} {
 		if got := statsGenreSum(c.g); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%d plays of %d: %q, want %q", c.g.Totals.Count, c.g.Plays, got, c.want)
@@ -318,7 +317,7 @@ func TestNoGenresDrawNoSection(t *testing.T) {
 			t.Errorf("with %s: %q", what, tt.Texts())
 		}
 		// The ranking's page, reached by its kind, says why it is empty.
-		s.navigate(route{kind: "stats-top", id: "artists"})
+		poke(s, func() { s.navigate(route{kind: "stats-top", id: "artists"}) })
 		arrive(tt)
 		tap(t, tt, "Genres")
 		if !shows(tt, "Top genres") || !tt.HasText("No genres to show.") || tt.HasText("Nothing played") {
@@ -332,13 +331,13 @@ func TestNoGenresDrawNoSection(t *testing.T) {
 func TestAGenreOpensAsAPage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	f := s.b.(*fixture)
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	g := genresNow(t, s, tt, f)
 	// Down to the genres, which a window this high has below its foot.
-	tt.Wheel(640, 500, 0, 900)
+	tt.Wheel(ui.Point{X: 640, Y: 500}, 0, 900, true, 0)
 	arrive(tt)
-	left := pageState(s, s.nav.current(), func() *statsState { return nil }).scroll.Y
+	left := pageState(s, s.nav.current(), func() *statsState { return nil }).scroll.Y()
 	if left == 0 {
 		t.Fatal("the Overview did not scroll")
 	}
@@ -368,8 +367,8 @@ func TestAGenreOpensAsAPage(t *testing.T) {
 	// Back is the Overview where it was left.
 	tap(t, tt, "Back")
 	st := pageState(s, s.nav.current(), func() *statsState { return nil })
-	if got := s.nav.current(); got.kind != "stats" || st.scroll.Y != left {
-		t.Errorf("Back went to %+v scrolled to %v, left at %v", got, st.scroll.Y, left)
+	if got := s.nav.current(); got.kind != "stats" || st.scroll.Y() != left {
+		t.Errorf("Back went to %+v scrolled to %v, left at %v", got, st.scroll.Y(), left)
 	}
 }
 
@@ -445,7 +444,7 @@ func TestAGenresMonths(t *testing.T) {
 	for i := range counts {
 		counts[i] = page.Months[i].Count
 	}
-	now := tt.Now()
+	now := time.Now()
 	most := time.Date(now.Year(), now.Month()-time.Month(history.GenreMonths-1-statsPeak(counts)), 1, 12, 0, 0, 0, now.Location())
 	title := "Each month · most in " + most.Month().String()
 	card := titled(t, tt, "Each month")
@@ -485,7 +484,7 @@ func TestAGenresMonths(t *testing.T) {
 			Artists: []history.Artist{{Ref: track.Artists[0].URI, Name: track.Artists[0].Name}},
 		}}
 	}
-	s.navigate(route{kind: "stats-genre", id: "emo"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "emo"}) })
 	arrive(tt)
 	quiet := "Each month · most in " + then.Month().String()
 	if !shows(tt, "NO PLAYS") || !tt.HasText("Nothing played in these 4 weeks.") || !shows(tt, quiet) ||
@@ -493,14 +492,14 @@ func TestAGenresMonths(t *testing.T) {
 		t.Errorf("emo, last played two months ago, want %q: %q", quiet, tt.Texts())
 	}
 	// A genre never played has no months either.
-	s.navigate(route{kind: "stats-genre", id: "polka"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "polka"}) })
 	arrive(tt)
 	if !shows(tt, "polka") || !shows(tt, "NO PLAYS") || !tt.HasText("Nothing played in these 4 weeks.") || tt.HasText("Each month") {
 		t.Errorf("a genre never played: %q", tt.Texts())
 	}
 	// And a history that cannot be read says so.
 	f.statsErr = errors.New("disk I/O error")
-	s.navigate(route{kind: "stats-genre", id: "emo"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "emo"}) })
 	tap(t, tt, "6 months")
 	if !tt.HasText("Couldn't read your listening history") && !shows(tt, "NO PLAYS") {
 		t.Errorf("a genre that cannot be read: %q", tt.Texts())
@@ -526,7 +525,7 @@ func TestAGenresPageIsReadAgainOnEachVisit(t *testing.T) {
 	}); err != nil || !added {
 		t.Fatalf("one more play: %v, %v", added, err)
 	}
-	s.navigate(route{kind: "stats-genre", id: "djent"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "djent"}) })
 	arrive(tt)
 	after := genreNow(t, s, tt, f, "djent")
 	sum := strings.Join(statsGenreSum(&after), " · ")
@@ -620,9 +619,9 @@ func TestGenresFit(t *testing.T) {
 func TestTheRankingOfGenres(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	f := s.b.(*fixture)
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
-	s.navigate(route{kind: "stats-top", id: "artists"})
+	poke(s, func() { s.navigate(route{kind: "stats-top", id: "artists"}) })
 	arrive(tt)
 	g := genresNow(t, s, tt, f)
 	tap(t, tt, "Genres")
@@ -671,11 +670,9 @@ func TestAGenresStatsKeepTheirRoom(t *testing.T) {
 	var plays, hours statsGenreList
 	var wide float32
 	tt := ui.NewTester(func() {
-		c := ui.Current()
 		plays = statsGenreListOf(items, history.ByCount, 400)
 		hours = statsGenreListOf(items, history.ByTime, 400)
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		wide, _ = c.MeasureText(0, ui.Span{Text: statsStat(&items[1], history.ByTime), Style: style.Of(style.Font(fontMono), style.FontSize(text11.px))})
+		wide = ui.ShapeText(statsStat(&items[1], history.ByTime), style.Of(style.Font(fontMono), style.FontSize(text11.px)), 0).Width
 	}, 800, 600)
 	tt.Frame()
 	if wide <= 64 {
@@ -701,13 +698,13 @@ func TestAGenresPageIsInThePagesOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: tt.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)
 	}
 	tap(t, tt, "Back")
-	s.navigate(route{kind: "stats-genre", id: "emo"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "emo"}) })
 	arrive(tt)
 	shown := func() []history.TopItem {
 		t.Helper()
@@ -771,18 +768,18 @@ func TestTheOverviewsGenresAreInThePagesOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := log.Genre(history.GenreQuery{Genre: "ambient", Artists: 1, Now: tt.Now(), Loc: tt.Now().Location()})
+	page, err := log.Genre(history.GenreQuery{Genre: "ambient", Artists: 1, Now: time.Now(), Loc: time.Now().Location()})
 	if err != nil || len(page.Artists) == 0 {
 		t.Fatalf("nobody is filed under ambient: %+v, %v", page, err)
 	}
 	artist := page.Artists[0]
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 900 * 3_600_000, PlayedAtMs: tt.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 900 * 3_600_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)
 	}
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	tap(t, tt, "All time")
 	byPlays := genresNow(t, s, tt, f)
@@ -818,9 +815,9 @@ func TestTheOverviewsGenresAreInThePagesOrder(t *testing.T) {
 // bars do not spread across it.
 func TestAGenresMonthsKeepTheirWidth(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1920, 2600, false)
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
-	s.navigate(route{kind: "stats-genre", id: "post-hardcore"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "post-hardcore"}) })
 	arrive(tt)
 	if card := titled(t, tt, "Each month"); card.W > statsMonthsWide+0.5 || card.W < statsMonthsWide/2 {
 		t.Errorf("the months' card is %v wide on a page of 1920, want %v at most", card.W, statsMonthsWide)
@@ -852,9 +849,7 @@ func TestTheGenresNoteGivesWayWhenNarrow(t *testing.T) {
 	}
 	natural := float32(0)
 	probe := ui.NewTester(func() {
-		c := ui.Current()
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		natural, _ = c.MeasureText(0, ui.Span{Text: note, Style: style.Of(style.Font(fontSans), style.FontSize(text13.px))})
+		natural = ui.ShapeText(note, style.Of(style.Font(fontSans), style.FontSize(text13.px)), 0).Width
 	}, 800, 600)
 	probe.Frame()
 	if head.X+head.W+natural+link.W <= right {
@@ -868,9 +863,9 @@ func TestAGenreOpenedOverAnotherShowsItsOwn(t *testing.T) {
 	s, tt, f := genrePage(t, 1280, "emo")
 	emo := strings.Join(statsGenreSum(ptr(genreNow(t, s, tt, f, "emo"))), " · ")
 	tap(t, tt, "Back")
-	s.navigate(route{kind: "stats-genre", id: "emo"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "emo"}) })
 	tt.Frame()
-	s.navigate(route{kind: "stats-genre", id: "metalcore"})
+	poke(s, func() { s.navigate(route{kind: "stats-genre", id: "metalcore"}) })
 	arrive(tt)
 	metalcore := strings.Join(statsGenreSum(ptr(genreNow(t, s, tt, f, "metalcore"))), " · ")
 	if emo == metalcore {
