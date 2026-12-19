@@ -73,7 +73,7 @@ func TestTheBarFollowsTheBackend(t *testing.T) {
 	next(t, calls)
 	settle(tt)
 	ps := &types.PlaybackState{IsPlaying: true, ProgressMs: 60_000, Item: s.st.track}
-	s.st.apply(ps, tt.Now())
+	edit(s, tt, func() { s.st.apply(ps, ttNow(tt)) })
 	settle(tt)
 	if _, ok := tt.Find("Pause"); !ok {
 		t.Error("the event's playing state didn't override the optimistic pause")
@@ -82,7 +82,7 @@ func TestTheBarFollowsTheBackend(t *testing.T) {
 	was := s.st.track.Name
 	other := *s.st.track
 	other.ID, other.URI, other.Name = "fx-other", "spotify:track:fx-other", "Sweep Track 2"
-	s.st.apply(&types.PlaybackState{IsPlaying: true, Item: &other}, tt.Now())
+	edit(s, tt, func() { s.st.apply(&types.PlaybackState{IsPlaying: true, Item: &other}, ttNow(tt)) })
 	settle(tt)
 	if !tt.HasText("Sweep Track 2") {
 		t.Error("the bar doesn't show the track the backend named")

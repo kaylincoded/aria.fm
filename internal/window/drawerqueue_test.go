@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"testing"
 )
 
@@ -10,18 +12,18 @@ import (
 // the queue after the row, over the scrim (aria.fm-i24e.19.47).
 func TestNavDrawerCoversTheQueue(t *testing.T) {
 	s, tt, calls := newTestShell(t, 500, 800, false)
-	s.queueOpen = true
+	edit(s, tt, func() { s.queueOpen = true })
 	settle(tt)
 	closeQueue, ok := tt.Find("Close queue")
 	if !ok {
 		t.Fatal("setup: no queue panel")
 	}
-	s.navOpen = true
+	edit(s, tt, func() { s.navOpen = true })
 	settle(tt)
 	shot(t, tt, "drawer-over-queue")
 	drain(calls)
 	// Where the queue's close button is, the scrim is now.
-	tt.ClickAt(closeQueue.X+closeQueue.W/2, closeQueue.Y+closeQueue.H/2)
+	tt.ClickAt(ui.Point{X: closeQueue.X + closeQueue.W/2, Y: closeQueue.Y + closeQueue.H/2})
 	settle(tt)
 	if !s.queueOpen {
 		t.Errorf("a click through the drawer's scrim closed the queue under it")
@@ -35,7 +37,7 @@ func TestNavDrawerCoversTheQueue(t *testing.T) {
 // under it; over the bar the queue panel is still the one on top.
 func TestNavDrawerStopsAtTheBar(t *testing.T) {
 	s, tt, calls := newTestShell(t, 500, 800, false)
-	s.navOpen = true
+	edit(s, tt, func() { s.navOpen = true })
 	settle(tt)
 	drain(calls)
 	if err := tt.Click("Pause"); err != nil {

@@ -530,6 +530,11 @@ func (s *Shell) seekLine(m *barMotion, idle, parked func() bool) {
 	// it was one per repeat (aria.fm-i24e.19.47). A key-up that never
 	// comes, because the focus left with the key still down, commits as
 	// the focus goes.
+	// pressedDur is the track's length when the press began: a track that
+	// changes under the held line is committed where the pointer is on
+	// the new one's, as the 0.8.x input's value is read against its new
+	// max on pointerup.
+	var pressedDur float64
 	sl.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Button != 0 {
 			return
@@ -537,17 +542,40 @@ func (s *Shell) seekLine(m *barMotion, idle, parked func() bool) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			held.Set(true)
+			pressedDur = dur()
 			if !off() {
 				s.act(func() { s.st.dragging, s.st.keyScrub = true, false })()
 			}
 		case ui.PointerRelease, ui.PointerCancel:
 			held.Set(false)
+			// Disabled under the press (idle or parked), the line is let
+			// go of with no commit: 1.0 cancels the press as the line
+			// goes disabled, ahead of the watch below.
+			if off() {
+				if s.st.dragging || s.st.keyScrub {
+					s.act(func() { s.st.dragging, s.st.keyScrub = false, false })()
+				}
+				return
+			}
 			if s.st.dragging && !s.st.keyScrub {
-				s.act(func() { s.seekCommit(dur()) })()
+				s.act(func() {
+					if d := dur(); d != pressedDur {
+						if w := sl.Bounds().W; w > 0 {
+							s.st.seeking = float64(min(max(ev.X/w, 0), 1)) * d
+						}
+					}
+					s.seekCommit(dur())
+				})()
 			}
 		}
 	})
 	sl.OnChange(s.act(func() {
+		// Idle or parked the line is disabled: a press held from before
+		// moves nothing, as a disabled input takes no input
+		// (aria.fm-i24e.19.47).
+		if off() {
+			return
+		}
 		s.st.seeking = seek.Peek()
 		if !s.st.dragging {
 			// A bare arrow on the focused line: held until its key-up.

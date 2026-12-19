@@ -122,7 +122,12 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
 			})
 			body := ui.ScrollView().Key("now-playing-body")
-			gutter := s.gutterWhileOverflowing("now-playing-body", body)
+			gutter := s.gutterWhileOverflowing("now-playing-body", body, bind(s, func() any {
+				if t := s.st.track; t != nil {
+					return t.URI
+				}
+				return ""
+			}))
 			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
 				style.PaddingRight(func() float32 { return 16 + gutter() }))
 			body.Children(func() {

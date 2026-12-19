@@ -67,15 +67,15 @@ func TestShaderFieldDraws(t *testing.T) {
 // WebGL.
 func TestShaderBackdropIsFreeOnTheCPU(t *testing.T) {
 	_, tt, _ := newTestShell(t, 800, 600, true)
-	registerOverlay("shader-probe", func(s *Shell, _ float32) {
-		s.shaderBackdrop("probe", &fixturePalette, true, 0.5)
+	registerOverlay("shader-probe", func(s *Shell) {
+		s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 	})
 	defer func() {
 		delete(overlays, "shader-probe")
 		overlayOrder = overlayOrder[:len(overlayOrder)-1]
 	}()
 	settle(tt)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the backdrop asked for a frame where it draws nothing")
 	}
 }
@@ -108,15 +108,13 @@ func TestFrostPanel(t *testing.T) {
 	s.art.put("frost:fixture:hero", frostHero(t))
 	var scroller ui.Element
 	tt := ui.NewTester(func() {
-		// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(s.k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
 			sc := ui.ScrollView().Key("page").Style(style.Grow(1), style.Padding(24))
 			scroller = sc
 			sc.Children(func() {
-				s.frostPanel("demo", "fixture:hero", scroller.Bounds(), 8, func() {
+				s.frostPanel("demo", "fixture:hero", func() ui.Rect { return scroller.Bounds() }, 8, func() {
 					for i := range 4 {
-						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{})
 					}
 				})
 			})
@@ -179,21 +177,22 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 	}
 	s.art.put("frost:fixture:hero", ui.NewBitmap(white))
 	var scroller ui.Element
-	known := false
+	// A signal, so the panel's stage follows it (aria.fm-gt8g).
+	known := ui.NewSignal(false)
 	tt := ui.NewTester(func() {
-		// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(s.k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
 			sc := ui.ScrollView().Key("page").Style(style.Grow(1), style.Padding(24))
 			scroller = sc
-			stage := ui.Rect{}
-			if known {
-				stage = scroller.Bounds()
+			stage := func() ui.Rect {
+				if known.Get() {
+					return scroller.Bounds()
+				}
+				return ui.Rect{}
 			}
 			sc.Children(func() {
 				s.frostPanel("demo", "fixture:hero", stage, 8, func() {
 					for i := range 4 {
-						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{})
 					}
 				})
 			})
@@ -211,7 +210,7 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 	}
 	tt.Frame()
 	before := panel()
-	known = true
+	known.Set(true)
 	tt.Frame()
 	tt.Advance(time.Second) // any fade run out
 	tt.Frame()
@@ -220,3 +219,6 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 		t.Errorf("the panel was %v with no scroller box and %v with one: the frost was missing until the box was known", before, after)
 	}
 }
+
+// fixedPalette is fixturePalette as the backdrop takes its colors.
+func fixedPalette() *palette { return &fixturePalette }

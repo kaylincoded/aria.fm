@@ -43,7 +43,7 @@ func pbSeekRun(tt *ui.Tester) int {
 }
 
 func lostReach(tt *ui.Tester) app.ReachStatePayload {
-	return app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 12_000}
+	return app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: ttNow(tt).UnixMilli() - 12_000}
 }
 
 func TestStaleSeekLineFreezes(t *testing.T) {
@@ -61,11 +61,11 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 	if s.transportMode() != transportStale {
 		t.Fatal("not stale")
 	}
-	was, pos := pbSeekRun(tt), s.st.positionMs(tt.Now())
+	was, pos := pbSeekRun(tt), s.st.positionMs(ttNow(tt))
 	shot(t, tt, "stale-0")
 	tt.Advance(30 * time.Second)
 	tt.Frame()
-	now, pos2 := pbSeekRun(tt), s.st.positionMs(tt.Now())
+	now, pos2 := pbSeekRun(tt), s.st.positionMs(ttNow(tt))
 	shot(t, tt, "stale-1-30s-later")
 	if now-was > 2 || pos2 != pos {
 		t.Errorf("the seek line moved %dpx (%dms) through a 30s outage; TSX freezes it", now-was, pos2-pos)
@@ -78,14 +78,19 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 	}
 
 	// Recovery: the line runs on from where it froze.
-	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()}))
-	settle(tt)
-	if got := s.st.positionMs(tt.Now()); got != pos {
+	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: ttNow(tt).UnixMilli()}))
+	// Read in the frame the event landed in: each step after moves 1.0's
+	// clock 16ms, which the line, running again, rightly follows.
+	landUpdate(<-testUpdates)
+	tt.Frame()
+	// Within the one 16ms frame the line has run since it was handed the
+	// event: v0.11's frames did not move the clock (aria.fm-gt8g).
+	if got := s.st.positionMs(ttNow(tt)); got < pos || got > pos+16 {
 		t.Errorf("recovering moved the position %d → %d before any poll", pos, got)
 	}
 	tt.Advance(10 * time.Second)
 	tt.Frame()
-	if moved := s.st.positionMs(tt.Now()) - pos; moved < 9000 || moved > 11000 {
+	if moved := s.st.positionMs(ttNow(tt)) - pos; moved < 9000 || moved > 11000 {
 		t.Errorf("10s after recovery the position moved %dms", moved)
 	}
 	if moved := pbSeekRun(tt) - now; moved < 20 {
@@ -97,10 +102,10 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 // backend, but the glide still has nothing to vouch for it.
 func TestStaleSeekLineStaysFrozenThroughPlayAndPolls(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.conn.reach = lostReach(tt)
+	edit(s, tt, func() { s.conn.reach = lostReach(tt) })
 	settle(tt)
 	drain(calls)
-	pos := s.st.positionMs(tt.Now())
+	pos := s.st.positionMs(ttNow(tt))
 	if err := tt.Click("Pause"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +124,7 @@ func TestStaleSeekLineStaysFrozenThroughPlayAndPolls(t *testing.T) {
 	was := pbSeekRun(tt)
 	tt.Advance(20 * time.Second)
 	tt.Frame()
-	if moved, ms := pbSeekRun(tt)-was, s.st.positionMs(tt.Now())-pos; moved > 2 || ms != 0 {
+	if moved, ms := pbSeekRun(tt)-was, s.st.positionMs(ttNow(tt))-pos; moved > 2 || ms != 0 {
 		t.Errorf("stale, after pause, resume and player:playing the line moved %dpx (%dms) in 20s", moved, ms)
 	}
 }

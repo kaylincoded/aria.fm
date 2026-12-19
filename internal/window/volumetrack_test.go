@@ -41,7 +41,7 @@ func TestVolumeTrackSpansTheSlider(t *testing.T) {
 		volume float64
 		x      float32
 	}{{0, box.X + 5}, {100, box.X + box.W - 5}} {
-		s.st.volume = end.volume
+		edit(s, tt, func() { s.st.volume = end.volume })
 		settle(tt)
 		if got, want := probe(end.x), hex(s.k.Foreground); got != want {
 			t.Errorf("at volume %v the thumb's center (x=%v) reads %s, want %s", end.volume, end.x, got, want)

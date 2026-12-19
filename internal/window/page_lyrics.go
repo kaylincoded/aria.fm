@@ -61,7 +61,13 @@ type lyricsState struct {
 	resumeAt          time.Time
 	resume            func()
 	placed            bool
+	// active is the active line, a binding; -1 in pre-roll.
+	active func() int
 }
+
+// lyricsShowing is where the lines' state is kept while they show, for
+// what reads it from outside the page (its tests).
+type lyricsShowing struct{ cur *lyricsState }
 
 func (s *Shell) lyricsPage(_ route) {
 	k := &s.k
@@ -185,8 +191,9 @@ func (s *Shell) lyricsLines(ly *types.Lyrics) {
 	c := ui.Current()
 	// Pre-parse startTimeMs once per lyrics blob, as the component's memo
 	// does: Spotify's wire format is ms-as-string.
-	st := &lyricsState{scroll: ui.NewScrollState()}
+	st := &lyricsState{scroll: ui.NewScrollState(), active: func() int { return -1 }}
 	st.startMs, st.synced = lyricTimes(ly)
+	featureState(s, "lyrics", func() *lyricsShowing { return &lyricsShowing{} }).cur = st
 
 	if !st.synced {
 		// UNSYNCED path: classic static scroll. No transforms, no focus.
@@ -217,6 +224,7 @@ func (s *Shell) lyricsLines(ly *types.Lyrics) {
 		wake.Get()
 		return findActiveLine(st.startMs, s.st.positionMs(c.Now()))
 	})
+	st.active = active
 	var cancel func()
 	ui.OnCleanup(func() {
 		if cancel != nil {

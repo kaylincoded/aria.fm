@@ -132,7 +132,7 @@ func TestTogglePlayHoldsOneCallInFlight(t *testing.T) {
 	f.transportGate = gate
 	drain(calls)
 	for range 4 { // pause, play, pause, play
-		s.togglePlay()
+		edit(s, tt, func() { s.togglePlay() })
 	}
 	tt.Frame()
 	if got := <-calls; got != "pause" {
@@ -181,9 +181,9 @@ func TestTransportFailureToasts(t *testing.T) {
 
 	s, tt, _ = newTestShell(t, 1280, 800, false)
 	f = s.b.(*fixture)
-	s.acct.session = string(app.SessionReconnecting)
+	edit(s, tt, func() { s.acct.session = string(app.SessionReconnecting) })
 	f.transportErr = &webapi.APIError{Status: 502, Message: "bad gateway"}
-	s.runQuiet("next", f.Next)
+	edit(s, tt, func() { s.runQuiet("next", f.Next) })
 	settle(tt)
 	if len(s.toasts.items) != 0 {
 		t.Fatalf("toasted under the reconnecting banner: %q", s.toasts.items[0].msg)

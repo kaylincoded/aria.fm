@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/srctest"
@@ -183,3 +184,48 @@ func TestNowPlayingIsMountedWithoutItsOwnRunLoop(t *testing.T) {
 		}
 	}
 }
+
+// testCtx is the root context of the last Shell's view, which ttNow reads
+// the tester's clock through.
+var testCtx *ui.Context
+
+func init() {
+	made := viewMade
+	viewMade = func(s *Shell) {
+		if made != nil {
+			made(s)
+		}
+		testCtx = ui.Current()
+	}
+}
+
+// ttNow is the tester's clock, what v0.11's tt.Now() read: outside a
+// frame a context's Now is its window's clock, which every tester step
+// leaves at its last frame (aria.fm-gt8g).
+func ttNow(_ *ui.Tester) time.Time { return testCtx.Now() }
+
+// edit runs fn as a handler in s's window, as a click's would, and the
+// frame after: a test's write straight to the Shell's fields is seen
+// through the revision then, where in v0.11 the next frame built read it
+// (aria.fm-gt8g).
+func edit(s *Shell, tt *ui.Tester, fn func()) {
+	s.post(s.act(fn))
+	tt.Frame()
+}
+
+// advance moves the tester's clock by d in all, as v0.11's Advance did:
+// 1.0's Advance moves it by d and then runs a frame, 16 ms more, which a
+// loop of small steps adds up (aria.fm-gt8g).
+func advance(tt *ui.Tester, d time.Duration) {
+	const frame = 16 * time.Millisecond
+	if d <= frame {
+		tt.Frame()
+		return
+	}
+	tt.Advance(d - frame)
+}
+
+// advanceTo moves the tester's clock on to at, where a test measures from
+// an instant: 1.0's every step moves the clock 16 ms, which v0.11's frames
+// did not, so a span counted from the steps runs long (aria.fm-gt8g).
+func advanceTo(tt *ui.Tester, at time.Time) { advance(tt, at.Sub(ttNow(tt))) }

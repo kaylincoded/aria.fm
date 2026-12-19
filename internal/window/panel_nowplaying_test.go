@@ -114,12 +114,12 @@ func TestNowPlayingButtonFollowsTheQueues(t *testing.T) {
 	// The bar's buttons are under whichever panel is up, as they are under
 	// the queue's: the keyboard and the other panel's own links are what
 	// reach across.
-	s.togglePanel(panelNowPlaying)
+	edit(s, tt, func() { s.togglePanel(panelNowPlaying) })
 	arrive(tt)
 	if s.queueOpen || !s.nowPlayingOpen || !shows(tt, "ABOUT THE ARTIST") || tt.HasText("NEXT IN QUEUE (2)") {
 		t.Errorf("now playing over the queue: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
 	}
-	s.togglePanel(panelQueue)
+	edit(s, tt, func() { s.togglePanel(panelQueue) })
 	arrive(tt)
 	if !s.queueOpen || s.nowPlayingOpen || shows(tt, "ABOUT THE ARTIST") {
 		t.Errorf("the queue over now playing: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
@@ -305,7 +305,7 @@ func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 				t.Errorf("no %q among %q", tc.says, tt.Texts())
 			}
 			r := inNowPanel(t, tt, tc.link)
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			settle(tt)
 			if s.lyricsOpen || s.creditsFor != nil {
 				t.Errorf("the grayed %q opened something", tc.link)
@@ -318,7 +318,7 @@ func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 	t.Run("nothing queued", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 1100, false)
 		openNowPlaying(t, s, tt)
-		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
+		edit(s, tt, func() { s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]}) })
 		settle(tt)
 		if !shows(tt, "NEXT IN QUEUE") || !tt.HasText("Nothing is queued after this song.") {
 			t.Errorf("the queue card doesn't say it's empty: %q", tt.Texts())
@@ -444,7 +444,7 @@ func TestNowPlayingLinks(t *testing.T) {
 		}
 		// Shutting it forgets the credits it read; the card keeps its own
 		// while they are read again.
-		s.creditsFor = nil
+		edit(s, tt, func() { s.creditsFor = nil })
 		tt.Frame()
 		for _, card := range nowCards {
 			if !shows(tt, card) {
@@ -466,7 +466,7 @@ func TestNowPlayingLinks(t *testing.T) {
 		drain(calls)
 		// On its artwork: the name is a link to the album.
 		row := inNowPanel(t, tt, "Neon Grave")
-		tt.ClickAt(row.X+24, row.Y+row.H/2)
+		tt.ClickAt(ui.Point{X: row.X + 24, Y: row.Y + row.H/2})
 		if got := next(t, calls); got != "play-queue-at" {
 			t.Errorf("the row called %q", got)
 		}
@@ -484,7 +484,7 @@ func TestNowPlayingHeart(t *testing.T) {
 	if lyrics := place(t, tt, "LYRICS"); heart.Y > lyrics.Y {
 		t.Fatalf("no heart beside the song's name: the first is at %+v, under the lyrics at %+v", heart, lyrics)
 	}
-	tt.ClickAt(heart.X+heart.W/2, heart.Y+heart.H/2)
+	tt.ClickAt(ui.Point{X: heart.X + heart.W/2, Y: heart.Y + heart.H/2})
 	settle(tt)
 	if saved, _ := s.isSaved(libTrack, fixtureSongs[3].ID); saved {
 		t.Error("the heart left the song in Liked Songs")
@@ -521,7 +521,7 @@ func TestNowPlayingFitsANarrowWindow(t *testing.T) {
 	song.Name = "A Song Whose Name Goes On For A Good Deal Longer Than The Panel Is Wide"
 	song.Artists = []types.Artist{{ID: fixtureSongs[3].Artists[0].ID, Name: "An Artist Whose Name Is Every Bit As Long As The Song's Own Name Was"}}
 	playing(s, tt, &song, 150_000)
-	s.showPanel(panelNowPlaying)
+	edit(s, tt, func() { s.showPanel(panelNowPlaying) })
 	arrive(tt)
 	for _, text := range []string{
 		"Now playing", "Close now playing", "LYRICS", "Show lyrics", "ABOUT THE ARTIST", "Open artist",
@@ -548,12 +548,12 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 		t.Fatal("the preference is on in a window nobody set it in")
 	}
 	// Off: a play that starts leaves the panel shut.
-	s.markPending(fixtureSongs[0].URI)
+	edit(s, tt, func() { s.markPending(fixtureSongs[0].URI) })
 	playing(s, tt, &fixtureSongs[0], 0)
 	if s.nowPlayingOpen {
 		t.Fatal("the panel opened on a play with the preference off")
 	}
-	s.preferencesOpen = true
+	edit(s, tt, func() { s.preferencesOpen = true })
 	arrive(tt)
 	if !shows(tt, "Off by default. The panel also opens from its button in the bar, and stays as you left it.") {
 		t.Fatalf("no row for it in General: %q", tt.Texts())
@@ -563,12 +563,12 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	if !s.openNowOnPlay {
 		t.Fatal("the switch didn't turn the preference on")
 	}
-	s.preferencesOpen = false
+	edit(s, tt, func() { s.preferencesOpen = false })
 	settle(tt)
 
 	// On: the play asked for here opens the panel when it starts, and not
 	// before.
-	s.markPending(fixtureSongs[4].URI)
+	edit(s, tt, func() { s.markPending(fixtureSongs[4].URI) })
 	settle(tt)
 	if s.nowPlayingOpen {
 		t.Fatal("the panel opened before the song started")
@@ -583,7 +583,9 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	// own and through a pause.
 	tap(t, tt, "Close now playing")
 	playing(s, tt, &fixtureSongs[5], 0)
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, tt.Now())
+	edit(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, ttNow(tt))
+	})
 	settle(tt)
 	playing(s, tt, &fixtureSongs[5], 5_000)
 	if s.nowPlayingOpen {
@@ -591,9 +593,9 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	}
 
 	// The queue panel is not taken from whoever is playing from it.
-	s.showPanel(panelQueue)
+	edit(s, tt, func() { s.showPanel(panelQueue) })
 	settle(tt)
-	s.markPending(fixtureSongs[2].URI)
+	edit(s, tt, func() { s.markPending(fixtureSongs[2].URI) })
 	playing(s, tt, &fixtureSongs[2], 0)
 	if !s.queueOpen || s.nowPlayingOpen {
 		t.Errorf("a play from the queue: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
@@ -606,13 +608,13 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 func TestNowPlayingSurvivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt, _ := newTestShell(t, 1280, 900, false)
-	s.uiPrefs = loadUIPrefs(path)
-	s.applyUIPrefs()
-	s.preferencesOpen = true
+	edit(s, tt, func() { s.uiPrefs = loadUIPrefs(path) })
+	edit(s, tt, func() { s.applyUIPrefs() })
+	edit(s, tt, func() { s.preferencesOpen = true })
 	arrive(tt)
 	clickToggle(t, tt, 1280, "Open Now playing when playback starts")
 	settle(tt)
-	s.preferencesOpen = false
+	edit(s, tt, func() { s.preferencesOpen = false })
 	settle(tt)
 	openNowPlaying(t, s, tt)
 
@@ -709,7 +711,7 @@ func TestNowPlayingSaysWhatAutoplayIsBasedOn(t *testing.T) {
 // A long name is cut at the panel's edge and leaves the heart where it was.
 func TestNowPlayingAutoplayNameFits(t *testing.T) {
 	s, tt, _ := newTestShell(t, 420, 1100, false)
-	s.showPanel(panelNowPlaying)
+	edit(s, tt, func() { s.showPanel(panelNowPlaying) })
 	arrive(tt)
 	heart := inNowPanel(t, tt, "Remove from Liked Songs")
 	long := "A Playlist Whose Name Goes On For A Good Deal Longer Than The Panel Is Wide"
@@ -754,13 +756,12 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 	}
 	// A line too wide for nowLyricRoom and narrow enough for wide.
 	between := ""
-	probe := ui.NewTester(func() {
-		c := ui.Current()
+	// ui.ShapeRichText measures as v0.11's c.MeasureText did.
+	func() {
 		for _, filler := range []string{"la", "na", "o", "mmm", "hey"} {
 			line := "Called a problem child"
 			for {
-				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				w, _ := c.MeasureText(0, span(line))
+				w := ui.ShapeRichText([]ui.Span{span(line)}, style.Of(), 0).Width
 				if w > nowLyricRoom+1 && w < wide-1 {
 					between = line
 					return
@@ -771,17 +772,23 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 				line += " " + filler
 			}
 		}
-	}, 900, 500)
-	probe.Frame()
+	}()
 	if between == "" {
 		t.Fatal("no line between the two widths in this font")
 	}
-	st := &nowPanel{ly: &types.Lyrics{Lines: []types.LyricsLine{
+	// In 1.0 the card reads the song's lyrics itself (nowRead): the backend
+	// answers these for it.
+	s.b = fixedLyrics{Backend: s.b, ly: &types.Lyrics{Lines: []types.LyricsLine{
 		{Words: between}, {Words: "one"}, {Words: "two"}, {Words: "three"},
 	}}}
+	st := &nowPanel{}
+	song := &types.Track{ID: "between", URI: "track:between", Name: "Between"}
 	tt := ui.NewTester(func() {
+		// What the card's read hands to update lands in this window.
+		s.post = ui.Current().Post
+		testPost = s.post
 		// The card's border and padding round the lines' width.
-		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st) })
+		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st, song) })
 	}, 900, 500)
 	settle(tt)
 	for _, want := range []string{between, "one", "two", "three"} {
@@ -790,3 +797,11 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 		}
 	}
 }
+
+// fixedLyrics is a backend answering ly for every song's lyrics.
+type fixedLyrics struct {
+	Backend
+	ly *types.Lyrics
+}
+
+func (b fixedLyrics) GetLyrics(string) (*types.Lyrics, error) { return b.ly, nil }

@@ -123,17 +123,21 @@ func TestQueuePanelWithNothingQueuedByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	s.setQueue(&types.Queue{
-		CurrentlyPlaying: &fixtureSongs[3],
-		Queue:            []types.Track{fixtureSongs[7], fixtureSongs[1]},
-		Context:          &types.QueueContext{Type: "album", URI: fixtureSongs[3].Album.URI, Name: fixtureSongs[3].Album.Name},
+	edit(s, tt, func() {
+		s.setQueue(&types.Queue{
+			CurrentlyPlaying: &fixtureSongs[3],
+			Queue:            []types.Track{fixtureSongs[7], fixtureSongs[1]},
+			Context:          &types.QueueContext{Type: "album", URI: fixtureSongs[3].Album.URI, Name: fixtureSongs[3].Album.Name},
+		})
 	})
 	settle(tt)
 	if tt.HasText("NEXT IN QUEUE") || !shows(tt, "NEXT FROM: CREATURE IN THE BLACK NIGHT") || tt.HasText("Nothing queued.") {
 		t.Errorf("an album with nothing queued by hand: %q", tt.Texts())
 	}
 	// And with no name for where it comes from, the heading claims none.
-	s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3], Queue: []types.Track{fixtureSongs[7]}})
+	edit(s, tt, func() {
+		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3], Queue: []types.Track{fixtureSongs[7]}})
+	})
 	settle(tt)
 	if tt.HasText("NEXT FROM") || !shows(tt, "NEXT UP") {
 		t.Errorf("a queue from nowhere known: %q", tt.Texts())
@@ -160,12 +164,12 @@ func TestQueuePanelWithNothingQueued(t *testing.T) {
 		cfg := f.GetSettings()
 		cfg.Playback.Autoplay = c.autoplay
 		f.settings = &cfg
-		s.st.repeat = c.repeat
+		edit(s, tt, func() { s.st.repeat = c.repeat })
 		if err := tt.Click("Toggle queue"); err != nil {
 			t.Fatal(err)
 		}
 		settle(tt)
-		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
+		edit(s, tt, func() { s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]}) })
 		settle(tt)
 		if !shows(tt, "Nothing queued.") || !shows(tt, "NOW PLAYING") || tt.HasText("NEXT") {
 			t.Errorf("%s: %q", c.name, tt.Texts())
@@ -190,7 +194,7 @@ func TestQueuePanelRereadsAutoplayAtEachOpening(t *testing.T) {
 			t.Fatal(err)
 		}
 		settle(tt)
-		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
+		edit(s, tt, func() { s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]}) })
 		settle(tt)
 	}
 	open()
@@ -218,8 +222,8 @@ func TestQueueFindSomethingOpensSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
-	s.lyricsOpen = true
+	edit(s, tt, func() { s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]}) })
+	edit(s, tt, func() { s.lyricsOpen = true })
 	settle(tt)
 	if err := tt.Click("Find something to play"); err != nil {
 		t.Fatal(err)
@@ -234,9 +238,9 @@ func TestQueueFindSomethingOpensSearch(t *testing.T) {
 // first of what follows; and nothing when the queue in hand is another
 // track's, or empty.
 func TestNextTipNamesWhatItPlays(t *testing.T) {
-	s, _, _ := newTestShell(t, 1280, 800, false)
+	s, tt, _ := newTestShell(t, 1280, 800, false)
 	playing := fixtureSongs[3]
-	s.st.track = &playing
+	edit(s, tt, func() { s.st.track = &playing })
 	theirs := &types.Queue{CurrentlyPlaying: &fixtureSongs[3], Queue: []types.Track{fixtureSongs[7], fixtureQueued}, Queued: 1, QueuedAt: []int{1}}
 	noArtist := fixtureSongs[0]
 	noArtist.Artists = nil
@@ -253,13 +257,13 @@ func TestNextTipNamesWhatItPlays(t *testing.T) {
 		{"a queue with nothing playing", &types.Queue{Queue: []types.Track{fixtureSongs[7]}}, ""},
 		{"no queue", nil, ""},
 	} {
-		s.setQueue(c.q)
+		edit(s, tt, func() { s.setQueue(c.q) })
 		if got := s.nextTip(); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	s.setQueue(theirs)
-	s.st.track = nil
+	edit(s, tt, func() { s.setQueue(theirs) })
+	edit(s, tt, func() { s.st.track = nil })
 	if got := s.nextTip(); got != "" {
 		t.Errorf("with nothing loaded in the bar: %q", got)
 	}
@@ -269,12 +273,12 @@ func TestNextTipNamesWhatItPlays(t *testing.T) {
 func TestNextButtonTipIsTheNextTrack(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	playing := fixtureSongs[3]
-	s.st.track = &playing
+	edit(s, tt, func() { s.st.track = &playing })
 	q, err := s.b.GetQueue()
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.setQueue(q)
+	edit(s, tt, func() { s.setQueue(q) })
 	settle(tt)
 	hoverTip(t, tt, "Next")
 	if want := "Next: Neon Grave · Dayseeker"; !shows(tt, want) {
@@ -285,7 +289,7 @@ func TestNextButtonTipIsTheNextTrack(t *testing.T) {
 // With no queue to go by, Next says only what it is.
 func TestNextButtonTipWithNoQueue(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.setQueue(nil)
+	edit(s, tt, func() { s.setQueue(nil) })
 	settle(tt)
 	hoverTip(t, tt, "Next")
 	if tt.HasText("Next: ") || !shows(tt, "Next") {
@@ -296,7 +300,7 @@ func TestNextButtonTipWithNoQueue(t *testing.T) {
 // "Add to queue" on an album adds every track of it, and says how many.
 func TestAlbumAddToQueueAddsAllOfIt(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "album", id: "al-2"})
+	edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 	settle(tt)
 	if err := tt.RightClick("Dark Sun"); err != nil {
 		t.Fatal(err)
@@ -317,7 +321,7 @@ func TestAlbumAddToQueueAddsAllOfIt(t *testing.T) {
 // of the fixture's nine was taken down.
 func TestPlaylistAddToQueueAddsWhatCanPlay(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "playlist", id: "pl-1"})
+	edit(s, tt, func() { s.navigate(route{kind: "playlist", id: "pl-1"}) })
 	settle(tt)
 	if err := tt.RightClick("Late Night Drive"); err != nil {
 		t.Fatal(err)
@@ -338,7 +342,7 @@ func TestPlaylistAddToQueueAddsWhatCanPlay(t *testing.T) {
 func TestPlaylistAddToQueueSaysWhenItIsCut(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.b = &longBackend{fixture: s.b.(*fixture), n: 250}
-	s.queuePlaylist("pl-long")
+	edit(s, tt, func() { s.queuePlaylist("pl-long") })
 	awaitCall(t, calls, "queue-tracks:100")
 	settle(tt)
 	if want := "Added the first 100 of 250 songs to the queue"; !shows(tt, want) {
@@ -351,7 +355,7 @@ func TestAddAllToQueueFailure(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.b.(*fixture).queueErr = errors.New("nope")
 	al := fixtureSongs[2].Album
-	s.queueAlbum(&al)
+	edit(s, tt, func() { s.queueAlbum(&al) })
 	awaitCall(t, calls, "queue-tracks:3")
 	settle(tt)
 	if !tt.HasText("Could not add to queue") || tt.HasText("Added") {
@@ -395,7 +399,7 @@ func (l *localList) GetPlaylist(id string) (*types.Playlist, error) {
 func TestPlaylistAddToQueueLeavesLocalFiles(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.b = &localList{s.b.(*fixture)}
-	s.queuePlaylist("pl-mixed")
+	edit(s, tt, func() { s.queuePlaylist("pl-mixed") })
 	awaitCall(t, calls, "queue-tracks:1")
 	settle(tt)
 	if want := "Added 1 song to the queue"; !shows(tt, want) {
@@ -413,10 +417,12 @@ func TestQueueHeadingWithALongNameKeepsToThePanel(t *testing.T) {
 	settle(tt)
 	short := place(t, tt, "NEXT IN QUEUE (2)")
 	name := "Songs for the long drive home after the last show of the tour, part two"
-	s.setQueue(&types.Queue{
-		CurrentlyPlaying: &fixtureSongs[3],
-		Queue:            []types.Track{fixtureSongs[7]},
-		Context:          &types.QueueContext{Type: "playlist", URI: "fixture:playlist:long", Name: name},
+	edit(s, tt, func() {
+		s.setQueue(&types.Queue{
+			CurrentlyPlaying: &fixtureSongs[3],
+			Queue:            []types.Track{fixtureSongs[7]},
+			Context:          &types.QueueContext{Type: "playlist", URI: "fixture:playlist:long", Name: name},
+		})
 	})
 	settle(tt)
 	long := place(t, tt, "NEXT FROM: "+strings.ToUpper(name))
