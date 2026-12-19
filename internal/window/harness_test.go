@@ -306,6 +306,13 @@ func letOne(gate chan struct{}) {
 // never let go. settle gives either settleLimit and then fails the test
 // (settleStuck); alive is the helper for measuring such work.
 func settle(tt *ui.Tester) {
+	// A test that wrote Shell state directly (s.navigate, s.nav.reset,
+	// s.openPalette, a field), as v0.11 tests did, sees it shown: the
+	// revision is bumped in the window, as a handler's write bumps it,
+	// before the frame (reactive.go's touch, aria.fm-gt8g).
+	if s := testShell; s != nil && s.post != nil {
+		s.post(s.touch)
+	}
 	tt.Frame()
 	f := curFlight.Load()
 	deadline := time.Now().Add(settleLimit)
