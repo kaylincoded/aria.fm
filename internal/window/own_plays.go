@@ -126,41 +126,32 @@ func ownFit(words []string, room float32, wide func(string) float32, sep ...stri
 // ownRow is the line under a page's title: the listener's plays of what the
 // page is about, and a way to them in Stats. It is one line high whether or
 // not there is anything to say, so nothing under it moves when the plays
-// are read. name is what Stats is asked to show; room is the row's width.
-func (s *Shell) ownRow(own *history.Own, name string, room float32) {
+// are read. name is what Stats is asked to show; own is the plays and room
+// the row's width, both followed as they change.
+func (s *Shell) ownRow(own func() *history.Own, name string, room func() float32) {
 	c := ui.Current()
 	k := &s.k
 	const gap, link = 12, "See in Stats"
 	wide := func(text string) float32 {
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking))})
-		return float32(math.Ceil(float64(w))) + 1
+		return measureWidth(text, style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)))
 	}
+	words := bind(s, func() string { return strings.Join(ownWords(own(), c.Now().Location()), "\x00") })
 	ui.Row().Key("own").Style(style.Height(textXS.line), style.Gap(gap), style.Align(style.Center)).Children(func() {
-		words := ownWords(own, c.Now().Location())
-		if len(words) == 0 {
-			return
-		}
-		line := ownFit(words, room-gap-wide(link), wide)
-		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textXS.on(ui.Text(line)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.TextColor(theme.WithAlpha(k.Foreground, 0.65)))
-		b := ui.ButtonBase().Key("see-in-stats").Style(style.NoShrink(true)).Label(link)
-		ink := k.MutedForeground
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			ink = k.Foreground
-		}
-		b.OnClick(func() {
-			s.navigate(route{kind: "stats", id: name})
-		})
-		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			l := textXS.on(ui.Text(link)).Style(style.TextColor(ink), style.NoWrap(true))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-				l.Underline()
-			}
+		ui.Show(func() bool { return words() != "" }, func() {
+			line := bind(s, func() string {
+				return ownFit(strings.Split(words(), "\x00"), room()-gap-wide(link), wide)
+			})
+			textXS.on(ui.Text(line)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0), style.Shrink(1),
+				style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })))
+			b := ui.ButtonBase().Key("see-in-stats").Group().Style(style.NoShrink(true)).Label(link)
+			b.OnClick(s.act(func() {
+				s.navigate(route{kind: "stats", id: name})
+			}))
+			b.Children(func() {
+				textXS.on(ui.Text(link)).Style(style.NoWrap(true), s.lookOf(func() style.Attr {
+					return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+				}))
+			})
 		})
 	})
 }
@@ -168,9 +159,13 @@ func (s *Shell) ownRow(own *history.Own, name string, room float32) {
 // playsRoom is the room a track row keeps for its count: three figures'
 // worth, which a count of four widens for that row alone.
 func playsRoom() float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	w, _ := c.MeasureText(0, ui.Span{Text: "999 plays", Style: style.Of(style.Font(fontMono), style.FontSize(textXS.px))})
+	return measureWidth("999 plays", style.Of(style.Font(fontMono), style.FontSize(textXS.px)))
+}
+
+// measureWidth is the width text takes on one line in attrs, rounded up,
+// and a pixel more for the rounding of the glyphs' advances.
+func measureWidth(text string, attrs style.Attr) float32 {
+	w := ui.ShapeText(text, attrs, 0).Width
 	return float32(math.Ceil(float64(w))) + 1
 }
 
