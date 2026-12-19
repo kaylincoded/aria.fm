@@ -3,6 +3,7 @@ package window
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -233,8 +234,10 @@ func TestAlbumHeroArtistsWrap(t *testing.T) {
 func measureSans(text string, size float32) float32 {
 	RegisterFonts()
 	var w float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size, LetterSpacing: bodyTracking})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		w, _ = c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking))})
 	}, 100, 100)
 	tt.Frame()
 	return w

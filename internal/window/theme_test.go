@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"aria.fm/internal/theme"
 )
@@ -182,10 +182,10 @@ func TestApplyingTokensKeepsTheBrand(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.applyTheme("builtin:catppuccin-mocha")
 	settle(tt)
-	if got := s.k.Background; got != ui.Hex("#1e1e2e") {
+	if got := s.k.Background; got != style.Hex("#1e1e2e") {
 		t.Errorf("the ground is %v, want Catppuccin's base", got)
 	}
-	for name, pair := range map[string][2]ui.Color{
+	for name, pair := range map[string][2]style.Color{
 		"primary":       {s.k.Primary, theme.AriaTokens.Primary},
 		"primary-hover": {s.k.PrimaryHover, theme.AriaTokens.PrimaryHover},
 		"primary-fg":    {s.k.PrimaryFg, theme.AriaTokens.PrimaryFg},

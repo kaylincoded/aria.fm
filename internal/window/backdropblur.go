@@ -1,6 +1,7 @@
 package window
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -33,7 +34,8 @@ var accelerated = func(p *ui.Painter) bool { return p.Accelerated() }
 // the CPU the shader draws nothing (it would run per pixel over the whole
 // box), and the plain translucent background shows, as before. radius < 0
 // rounds the box to a pill.
-func backdropBlur(e ui.Element, sigma float32, bg ui.Color, radius float32) ui.Element {
+func backdropBlur(e ui.Element, sigma float32, bg s.Color, radius float32) ui.Element {
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	return e.Background(bg).Draw(func(p *ui.Painter, r ui.Rect) {
 		if !accelerated(p) {
 			return

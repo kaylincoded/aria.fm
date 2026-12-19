@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -128,8 +129,10 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 func TestTextIsTrackedAsTheBody(t *testing.T) {
 	plain := func(text string, size float32) float32 {
 		var w float32
-		tt := ui.NewTester(func(c *ui.Context) {
-			w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size})
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+			w, _ = c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(size))})
 		}, 100, 100)
 		tt.Frame()
 		return w
@@ -365,13 +368,15 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 				}
 				width := func(text string) float32 {
 					var w float32
-					m := ui.NewTester(func(c *ui.Context) {
-						w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: css.px, Weight: st.weight, LetterSpacing: st.tracking * css.px})
+					m := ui.NewTester(func() {
+						c := ui.Current()
+						// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+						w, _ = c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(css.px), style.FontWeight(style.Weight(st.weight)), style.LetterSpacing(st.tracking*css.px))})
 					}, 100, 100)
 					m.Frame()
 					return w * win.zoom
 				}
-				lum := func(c ui.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }
+				lum := func(c style.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }
 				ground := lum(s.k.Background)
 				ink := (lum(s.k.Foreground) - ground) / 2
 				img := tt.Image()
@@ -389,7 +394,8 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 					for y := int(top * win.scale); y < int((top+z.line)*win.scale)+4 && y < img.Bounds().Dy(); y++ {
 						for x := int(x0) + 1; x < int(x1); x++ {
 							px := img.RGBAAt(x, y)
-							if lum(ui.Color{R: px.R, G: px.G, B: px.B})-ground > ink {
+							// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+							if lum(style.Color{R: px.R, G: px.G, B: px.B})-ground > ink {
 								foot = y
 								break
 							}

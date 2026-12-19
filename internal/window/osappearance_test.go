@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -35,8 +36,8 @@ type desktop struct {
 var desktops = []desktop{
 	{name: "dark", dark: true, prefs: ui.Preferences{TextScale: 1}},
 	{name: "light", dark: false, prefs: ui.Preferences{TextScale: 1}},
-	{name: "dark-accent-contrast", dark: true, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: ui.RGB(230, 120, 0)}},
-	{name: "light-accent-contrast", dark: false, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: ui.RGB(0, 160, 60)}},
+	{name: "dark-accent-contrast", dark: true, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: style.RGB(230, 120, 0)}},
+	{name: "light-accent-contrast", dark: false, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: style.RGB(0, 160, 60)}},
 }
 
 // onDesktop opens the fixture shell on d.
@@ -292,11 +293,12 @@ func TestPlaceholderInkIsTheAppsMuted(t *testing.T) {
 }
 
 // toRGBA is a token as the frame holds it.
-func toRGBA(c ui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
+func toRGBA(c style.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
 
 // over is top painted over an opaque ground.
-func over(top, ground ui.Color) ui.Color {
+func over(top, ground style.Color) style.Color {
 	a := float64(top.A) / 255
 	mix := func(t, g uint8) uint8 { return uint8(float64(t)*a + float64(g)*(1-a) + 0.5) }
-	return ui.Color{R: mix(top.R, ground.R), G: mix(top.G, ground.G), B: mix(top.B, ground.B), A: 255}
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{R: mix(top.R, ground.R), G: mix(top.G, ground.G), B: mix(top.B, ground.B), A: 255}
 }

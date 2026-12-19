@@ -207,7 +207,8 @@ func (r *demoReel) track() {
 		return
 	}
 	cx, cy := float64(b.X+b.W/2), float64(b.Y+b.H/2)
-	r.zoomFrom = r.view(r.n)
+	// TODO(mygo 1.0): view reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	r.zoomFrom = r.view()
 	r.zoomTo = demoView{s: z, tx: demoW/2 - cx*z, ty: demoH/2 - cy*z}
 	if r.zoomZ == 0 {
 		r.zoomStarted = r.n
@@ -300,7 +301,8 @@ func (r *demoReel) step() {
 	r.tt.Advance(demoFrame)
 	settle(r.tt)
 	r.track()
-	v := r.view(r.n)
+	// TODO(mygo 1.0): view reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	v := r.view()
 	// The app drawn at the zoom: a DIP of the frame is demoScale pixels,
 	// so a DIP of the app is demoScale*v.s of them.
 	if k := demoScale * v.s; k != r.scale {
@@ -540,7 +542,8 @@ func demoBezier(x1, y1, x2, y2, t float64) float64 {
 // still writes the last frame as the view has it, without the pointer.
 func (r *demoReel) still(path string) {
 	r.t.Helper()
-	v := r.view(r.n - 1)
+	// TODO(mygo 1.0): view reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	v := r.view()
 	img := image.NewRGBA(r.frame.Bounds())
 	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
 	app := r.tt.Image()

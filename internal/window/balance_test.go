@@ -3,6 +3,7 @@ package window
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,14 +13,16 @@ import (
 func TestBalancedWidth(t *testing.T) {
 	RegisterFonts()
 	const size = 50
-	span := ui.Span{Text: signInHeadline, Font: fontSans, Size: size, Weight: 300, LetterSpacing: -0.028 * size}
+	span := ui.Span{Text: signInHeadline, Style: s.Of(s.Font(fontSans), s.FontSize(size), s.FontWeight(300), s.LetterSpacing(-0.028*size))}
 	var avail, got, hAvail, hGot, hOne float32
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 		w1, h1 := c.MeasureText(0, span)
 		hOne = h1
 		avail = w1 * 0.85 // too narrow for one line: it wraps once
 		_, hAvail = c.MeasureText(avail, span)
-		got = balancedWidth(c, avail, span)
+		got = balancedWidth(avail, span)
 		_, hGot = c.MeasureText(got, span)
 	}, 800, 600)
 	tt.Frame()

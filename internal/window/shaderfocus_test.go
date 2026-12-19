@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -27,9 +28,9 @@ func fieldProbe(t *testing.T) (*Shell, *ui.Tester, *shaderField) {
 	t.Cleanup(func() { fieldAccelerated = was })
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
-			s.shaderBackdrop(c, "probe", &fixturePalette, true, 0.5)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			s.shaderBackdrop("probe", &fixturePalette, true, 0.5)
 		})
 	}, 64, 36)
 	tt.Frame()
@@ -212,15 +213,17 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 		newFlight()
 		s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 		s.windowBlurred = true // its clock stands, so two windows draw one field
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
-				hold := ui.Box(c).Absolute().Top(0).Left(0).Width(w).Height(h)
+		tt := ui.NewTester(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
+				hold := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Height(h))
 				if clipped {
+					// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 					hold.Height(cut).Clip()
 				}
 				hold.Children(func() {
-					ui.Box(c).Absolute().Top(0).Left(0).Width(w).Height(h).Children(func() {
-						s.shaderBackdrop(c, "probe", &fixturePalette, true, 0.5)
+					ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Height(h)).Children(func() {
+						s.shaderBackdrop("probe", &fixturePalette, true, 0.5)
 					})
 				})
 			})

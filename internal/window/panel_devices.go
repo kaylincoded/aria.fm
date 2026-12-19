@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -128,7 +129,8 @@ func devicesSplit(d *app.Devices) (on *types.Device, others []*types.Device) {
 	return on, others
 }
 
-func (s *Shell) devicesPanel(c *ui.Context, _ float32) {
+func (s *Shell) devicesPanel(_ float32) {
+	c := ui.Current()
 	k := &s.k
 	st := devicesState(s)
 	if !s.devicesOpen {
@@ -150,80 +152,98 @@ func (s *Shell) devicesPanel(c *ui.Context, _ float32) {
 	}
 	st.shown = true
 	if done && err == nil {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(devicesEvery - now.Sub(st.asked))
 	}
-	s.sidePanel(c, "devices-panel", func() {
-		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon("monitor-speaker")).FontSize(14).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-				textSM.on(ui.Text(c, "Devices")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+	s.sidePanel("devices-panel", func() {
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center), style.BorderColor(k.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon("monitor-speaker")).Style(style.FontSize(14), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text("Devices")).Style(style.FontWeight(500), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
 			})
-			b := ui.ButtonBase(c.Key("close-devices")).Padding(4).Radius(rounded).Label("Close devices")
+			b := ui.ButtonBase().Key("close-devices").Style(style.Padding(4), style.Radius(rounded)).Label("Close devices")
 			ink := theme.WithAlpha(k.MutedForeground, 0.8)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
 				ink = k.Foreground
 			}
-			if b.Clicked() {
+			// TODO(mygo 1.0): this handler changes s.devicesOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			b.OnClick(func() {
 				s.devicesOpen = false
-			}
-			b.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
+			})
+			b.Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon("x")).Style(style.FontSize(16), style.TextColor(ink))
+			})
 		})
-		body := textSM.on(ui.Scroll(c.Key("devices-body"))).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12)
-		body.PaddingEnd(16 + s.gutterWhileOverflowing(c, "devices-body", body))
+		body := textSM.on(ui.ScrollView().Key("devices-body")).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16))
+		// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
+		body.PaddingEnd(16 + s.gutterWhileOverflowing("devices-body", body))
 		body.Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case !done:
-				textXS.on(ui.Text(c, "Looking for devices…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text("Looking for devices…")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 			case err != nil:
-				s.emptyState(c, "devices-error", thinIcon("monitor-speaker", 1.25), 32,
+				s.emptyState("devices-error", thinIcon("monitor-speaker", 1.25), 32,
 					"Couldn't load your devices", formatError(err, "Could not load devices"), func() {
-						b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Try again")
+						b := ui.ButtonBase().Key("retry").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull)).Label("Try again")
 						bg := k.Secondary
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if b.Hovered() {
 							bg = theme.WithAlpha(k.Secondary, 0.8)
 						}
-						if b.Clicked() {
+						b.OnClick(func() {
 							s.forget(devicesKey)
-						}
+						})
+						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 						b.Background(bg).Children(func() {
-							textSM.on(ui.Text(c, "Try again")).TextColor(k.Foreground)
+							// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							textSM.on(ui.Text("Try again")).Style(style.TextColor(k.Foreground))
 						})
 					})
 			default:
-				s.devicesList(c, st, d)
+				s.devicesList(st, d)
 			}
 		})
 	})
 }
 
 // devicesList is the panel's body once the list is in hand.
-func (s *Shell) devicesList(c *ui.Context, st *devicesPanel, d *app.Devices) {
+func (s *Shell) devicesList(st *devicesPanel, d *app.Devices) {
 	k := &s.k
 	on, others := devicesSplit(d)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if on != nil {
-		ui.Column(c.Key("devices-on")).Margin(0, 0, 16, 0).FillWidth().Children(func() {
-			s.queueHeading(c, "Listening on", 8)
-			s.deviceRow(c, st, on, d.Here, true)
+		ui.Column().Key("devices-on").Style(style.Margin(0, 0, 16, 0), style.Width(style.Fill)).Children(func() {
+			s.queueHeading("Listening on", 8)
+			s.deviceRow(st, on, d.Here, true)
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(others) == 0 {
 		// What to try, in the order that usually works. The list is the
 		// account's, not what answers on the local network, so the frame's
 		// line about Wi-Fi would not be true here and is left out.
-		ui.Column(c.Key("devices-none")).PaddingX(4).PaddingY(8).Gap(8).Children(func() {
-			textSM.on(ui.Text(c, "No other devices found.")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+		ui.Column().Key("devices-none").Style(style.Padding(8, 4, 8, 4), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("No other devices found.")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
 			for _, line := range devicesHelp {
-				textXS.on(ui.Text(c, line)).LineHeight(1.6).TextColor(k.MutedForeground)
+				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(line)).Style(style.LineHeight(1.6), style.TextColor(k.MutedForeground))
 			}
 		})
 		return
 	}
-	ui.Column(c.Key("devices-others")).FillWidth().Children(func() {
-		s.queueHeading(c, "Other devices", 8)
-		ui.Column(c).Gap(listGap).Children(func() {
+	ui.Column().Key("devices-others").Style(style.Width(style.Fill)).Children(func() {
+		s.queueHeading("Other devices", 8)
+		ui.Column().Style(style.Gap(listGap)).Children(func() {
 			for _, dev := range others {
-				s.deviceRow(c, st, dev, d.Here, false)
+				s.deviceRow(st, dev, d.Here, false)
 			}
 		})
 	})
@@ -244,7 +264,7 @@ const deviceRestricted = "Can't be controlled from here"
 // one being listened on is in the playing color and is not a button; one
 // that cannot be controlled is dimmed and says so; any other moves the
 // sound to it.
-func (s *Shell) deviceRow(c *ui.Context, st *devicesPanel, d *types.Device, here string, on bool) {
+func (s *Shell) deviceRow(st *devicesPanel, d *types.Device, here string, on bool) {
 	k := &s.k
 	name, kind := deviceWords(d, here)
 	glyph, _ := deviceKind(d.Type)
@@ -259,30 +279,37 @@ func (s *Shell) deviceRow(c *ui.Context, st *devicesPanel, d *types.Device, here
 		kind = "Connecting…"
 	}
 	inner := func() {
-		ui.Box(c).Size(36, 36).Shrink(0).Radius(roundSM).Background(k.Secondary).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink)
+		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(36), style.Height(36), style.NoShrink(true), style.Radius(roundSM), style.Background(k.Secondary), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon(glyph)).Style(style.FontSize(16), style.TextColor(ink))
 		})
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-			l := textSM.on(ui.Text(c.Key("device-name"), name)).TextColor(ink).SingleLine().MinWidth(0)
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			l := textSM.on(ui.Text(name).Key("device-name")).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
 			if on {
+				// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 				l.FontWeight(500)
 			}
 			if kind != "" {
-				textXS.on(ui.Text(c.Key("device-kind"), kind)).TextColor(quiet).SingleLine().MinWidth(0)
+				// TODO(mygo 1.0): .TextColor(quiet) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(kind).Key("device-kind")).Style(style.TextColor(quiet), style.SingleLine(true), style.MinWidth(0))
 			}
 		})
 	}
 	const padX, padY = 8, 7
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if on || d.IsRestricted {
-		ui.Row(c.Key("device-" + d.ID)).PaddingX(padX).PaddingY(padY).Gap(12).AlignItems(ui.Center).Children(inner)
+		ui.Row().Key("device-"+d.ID).Style(style.Padding(padY, padX, padY, padX), style.Gap(12), style.Align(style.Center)).Children(inner)
 		return
 	}
-	b := ui.ButtonBase(c.Key("device-" + d.ID)).PaddingX(padX).PaddingY(padY).Gap(12).Radius(roundSM).
-		Justify(ui.Start).AlignItems(ui.Center).Label("Play on " + name)
+	b := ui.ButtonBase().Key("device-"+d.ID).Style(style.Padding(padY, padX, padY, padX), style.Gap(12), style.Radius(roundSM), style.Justify(style.Start), style.Align(style.Center)).Label("Play on " + name)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(theme.WithAlpha(k.Secondary, 0.6))
 	}
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if b.Clicked() && st.moving == "" {
 		s.playOn(st, d.ID, name)
 	}
@@ -319,7 +346,7 @@ func (s *Shell) playOn(st *devicesPanel, id, name string) {
 // panel B draws it in the bar (aria.fm-0hrx.5). The bar's cluster is set
 // from the right, so the name grows the button leftward and nothing to its
 // right moves; the button's height is the plain one's.
-func (s *Shell) devicesButton(c *ui.Context, key string, size, pad float32, named bool) {
+func (s *Shell) devicesButton(key string, size, pad float32, named bool) {
 	k := &s.k
 	label, tip := "Toggle devices", "Devices"
 	ink := k.MutedForeground
@@ -328,7 +355,8 @@ func (s *Shell) devicesButton(c *ui.Context, key string, size, pad float32, name
 		label += ", playing on " + on.Name
 		tip = "Playing on " + on.Name
 	}
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip(tip).Shrink(0)
+	b := ui.ButtonBase().Key(key).Style(style.Padding(pad), style.Radius(rounded), style.NoShrink(true)).Label(label).Tooltip(tip)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case on != nil:
 		ink = k.Primary
@@ -339,17 +367,25 @@ func (s *Shell) devicesButton(c *ui.Context, key string, size, pad float32, name
 	if pill {
 		// px-2.5, and the text's 16px line inside the plain button's
 		// height: pad + glyph + pad.
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .PaddingY is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		b.PaddingX(10).PaddingY(pad - (textXS.line-size)/2).Radius(roundFull).Background(theme.WithAlpha(k.Primary, 0.12))
 	}
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes s.moreOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		s.togglePanel(panelDevices)
 		s.moreOpen = false
-	}
+	})
 	b.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("monitor-speaker")).FontSize(size).TextColor(ink)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("monitor-speaker")).Style(style.FontSize(size), style.TextColor(ink))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if pill {
-				textXS.on(ui.Text(c, on.Name)).TextColor(ink).SingleLine().MaxWidth(deviceNameMax).Ellipsis("…")
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(on.Name)).Style(style.TextColor(ink), style.SingleLine(true), style.MaxWidth(deviceNameMax), style.Ellipsis("…"))
 			}
 		})
 	})

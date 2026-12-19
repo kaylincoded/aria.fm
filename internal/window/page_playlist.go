@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -13,6 +14,8 @@ import (
 
 func init() { registerPage("playlist", (*Shell).playlistPage) }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // playlistState is PlaylistPage's per-route state.
 type playlistState struct {
 	// list is the page's place among its rows, and scroll its offset.
@@ -25,7 +28,7 @@ type playlistState struct {
 
 // playlistPage is PlaylistPage.tsx: the cover and its hero, then every
 // track of the playlist.
-func (s *Shell) playlistPage(c *ui.Context, r route, w float32) {
+func (s *Shell) playlistPage(r route, w float32) {
 	k := &s.k
 	st := pageState(s, r, func() *playlistState { return &playlistState{} })
 	p, done, err := load(s, "playlist:"+r.id, func(b Backend) (*types.Playlist, error) { return b.GetPlaylist(r.id) })
@@ -45,13 +48,14 @@ func (s *Shell) playlistPage(c *ui.Context, r route, w float32) {
 	if w >= bpSM {
 		px = 24
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p == nil {
-		ui.Scroll(c).Grow(1).Padding(24, px+scrollGutter, 24, px).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.Padding(24, px+scrollGutter, 24, px)).Children(func() {
 			if !done {
-				s.detailSkeleton(c, w)
+				s.detailSkeleton(w)
 				return
 			}
-			s.pageFault(c, err, func() { s.forget("playlist:" + r.id); s.forget("playlist-rest:" + r.id) })
+			s.pageFault(err, func() { s.forget("playlist:" + r.id); s.forget("playlist-rest:" + r.id) })
 		})
 		return
 	}
@@ -105,21 +109,22 @@ func (s *Shell) playlistPage(c *ui.Context, r route, w float32) {
 	// the same track twice, which the position in the list's key keeps
 	// apart.
 	var tail func()
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case len(visible) == 0 && !done:
-		tail = func() { s.skeletonList(c, 8) }
+		tail = func() { s.skeletonList(8) }
 	case paging:
 		tail = func() {
-			textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-				TextAlign(ui.Center).PaddingY(12).FillWidth()
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Loading…")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.TextAlign(style.Center), style.Padding(12, 0, 12, 0), style.Width(style.Fill))
 		}
 	}
-	s.headedList(c, &st.list, len(visible),
+	s.headedList(&st.list, len(visible),
 		func(i int) string { return visible[i].URI },
-		func() { s.playlistHero(c, p, totalMs, count, w) },
+		func() { s.playlistHero(p, totalMs, count, w) },
 		func(i int) {
 			t := visible[i]
-			s.trackRow(c, "row", t, trackRowOpts{
+			s.trackRow("row", t, trackRowOpts{
 				wrapTitle:    true,
 				current:      cur == t.URI,
 				playing:      cur == t.URI && s.st.playing,
@@ -127,19 +132,19 @@ func (s *Shell) playlistPage(c *ui.Context, r route, w float32) {
 				onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
 				onAddToQueue: s.addToQueue,
 			}, w)
-		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px).Gap(listGap)
+		}, tail).TrackScroll(&st.scroll).Style(style.Grow(1), style.Padding(24, px+scrollGutter, 24, px), style.Gap(listGap))
 }
 
 // playlistHero is PlaylistPage's header. A right-click anywhere on it
 // opens the playlist's menu, with Edit and Delete for the listener's own.
-func (s *Shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count int, w float32) {
+func (s *Shell) playlistHero(p *types.Playlist, totalMs, count int, w float32) {
 	k := &s.k
 	sm := w >= bpSM
 	gap, cover := float32(16), float32(112)
 	if sm {
 		gap, cover = 24, 192
 	}
-	header := ui.Row(c).Key("header").Margin(0, 0, 32-listGap, 0).Gap(gap).AlignItems(ui.Stretch)
+	header := ui.Row().Key("header").Style(style.Margin(0, 0, 32-listGap, 0), style.Gap(gap), style.Align(style.Stretch))
 	// The header's onContextMenu, which a right-click on Play bubbles to
 	// as well (aria.fm-i24e.19.48).
 	menu := func(el ui.Element) {
@@ -149,20 +154,22 @@ func (s *Shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 				func() { s.deletePlaylist(p) })
 		})
 	}
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if header.RightClicked() {
 		menu(header)
 	}
 	header.Children(func() {
-		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).
-			Justify(ui.Center).AlignItems(ui.Center).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(cover), style.Height(cover), style.NoShrink(true), style.Radius(rounded), style.Overflow(style.Clip), style.Background(k.Secondary), style.Justify(style.Center), style.Align(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if bmp := s.art.sized(artURL(p.Images, "large"), cover); bmp != nil {
-				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
+				ui.Image(bmp).Fit(ui.Cover).Style(style.Width(cover), style.Height(cover))
 			} else {
-				ui.Icon(c, thinIcon("list-music", 1.25)).FontSize(48).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(thinIcon("list-music", 1.25)).Style(style.FontSize(48), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
 			}
 		})
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(8).Justify(ui.End).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(8), style.Justify(style.End)).Children(func() {
 			// hero-text-shadow plus foreground-alpha, as AlbumPage has it
 			// (aria.fm-jwpx): the muted token is unreadable over a light
 			// cover.
@@ -170,20 +177,24 @@ func (s *Shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 			if p.Public {
 				kind = "playlist"
 			}
-			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
-				TextColor(theme.WithAlpha(k.Foreground, 0.55))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text10.on(ui.Text(strings.ToUpper(kind))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(k.Foreground, 0.55)))
 			size := text2XL
 			if sm {
 				size = text4XL
 			}
-			title := size.on(ui.Text(c, p.Name)).FontWeight(300).LineHeight(1.25).MinWidth(0)
+			title := size.on(ui.Text(p.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.MinWidth(0))
 			if sm {
+				// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(true) in the element's Style, given a signal or a function of the state
 				title.SingleLine()
 			} else {
+				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 				title.MaxLines(2)
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if desc := plainDescription(p.Description); desc != "" {
-				textSM.on(ui.Text(c, desc)).TextColor(theme.WithAlpha(k.Foreground, 0.75)).MaxLines(2)
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text(desc)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.75)), style.MaxLines(2))
 			}
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -192,13 +203,15 @@ func (s *Shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 			if owner == "" {
 				owner = "—"
 			}
-			textXS.on(ui.Text(c, strings.Join(nonEmpty(
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(strings.Join(nonEmpty(
 				"by "+owner,
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum")
-			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				if play := s.playButton(c, p.URI); play.RightClicked() {
+			), " · "))).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.65)), style.FontFeatures("tnum"))
+			ui.Row().Style(style.Margin(12, 0, 0, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
+				if play := s.playButton(p.URI); play.RightClicked() {
 					menu(play)
 				}
 			})

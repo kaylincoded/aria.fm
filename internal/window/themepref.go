@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"aria.fm/internal/settings"
 	"aria.fm/internal/theme"
@@ -115,15 +115,15 @@ func resolveTheme(ref string, ctx resolveContext) resolution {
 // nearly invisible by design, so every theme would look the same. What
 // separates palettes is the ground, the text on it, and the accent.
 type themePreview struct {
-	background      ui.Color
-	card            ui.Color
-	secondary       ui.Color
-	border          ui.Color
-	foreground      ui.Color
-	mutedForeground ui.Color
+	background      style.Color
+	card            style.Color
+	secondary       style.Color
+	border          style.Color
+	foreground      style.Color
+	mutedForeground style.Color
 	// primary is always the brand rose — it is in every theme, which is
 	// the point.
-	primary ui.Color
+	primary style.Color
 }
 
 type themeChoice struct {
@@ -144,13 +144,13 @@ func themeChoices(ctx resolveContext) []themeChoice {
 		// The native palette is globals.css's, not derive's, so it is
 		// listed here rather than computed.
 		preview: themePreview{
-			background:      ui.Hex("#000000"),
-			card:            ui.Hex("#0f0f0f"),
-			secondary:       ui.Hex("#171717"),
-			border:          ui.Hex("#242424"),
-			foreground:      ui.Hex("#fafafa"),
-			mutedForeground: ui.Hex("#999999"),
-			primary:         ui.Hex(theme.BrandPrimary),
+			background:      style.Hex("#000000"),
+			card:            style.Hex("#0f0f0f"),
+			secondary:       style.Hex("#171717"),
+			border:          style.Hex("#242424"),
+			foreground:      style.Hex("#fafafa"),
+			mutedForeground: style.Hex("#999999"),
+			primary:         style.Hex(theme.BrandPrimary),
 		},
 	}}
 	for _, e := range theme.Catalog {
@@ -179,16 +179,16 @@ func previewFor(doc theme.ThemeDoc) themePreview {
 	if err != nil {
 		// A document the picker lists but derive refuses: show the ground
 		// it claimed rather than a blank tile.
-		return themePreview{background: ui.Hex(doc.Anchors.Background), primary: ui.Hex(theme.BrandPrimary)}
+		return themePreview{background: style.Hex(doc.Anchors.Background), primary: style.Hex(theme.BrandPrimary)}
 	}
 	return themePreview{
-		background:      ui.Hex(derived["background"]),
-		card:            ui.Hex(derived["card"]),
-		secondary:       ui.Hex(derived["secondary"]),
-		border:          ui.Hex(derived["border"]),
-		foreground:      ui.Hex(derived["foreground"]),
-		mutedForeground: ui.Hex(derived["muted-foreground"]),
-		primary:         ui.Hex(theme.BrandPrimary),
+		background:      style.Hex(derived["background"]),
+		card:            style.Hex(derived["card"]),
+		secondary:       style.Hex(derived["secondary"]),
+		border:          style.Hex(derived["border"]),
+		foreground:      style.Hex(derived["foreground"]),
+		mutedForeground: style.Hex(derived["muted-foreground"]),
+		primary:         style.Hex(theme.BrandPrimary),
 	}
 }
 

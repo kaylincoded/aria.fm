@@ -268,8 +268,8 @@ func frames(tt *ui.Tester, n int) {
 // newAskingTester is a window on s whose every frame also runs ask, after
 // the view: what a page, a row or an open menu does by being drawn.
 func newAskingTester(s *Shell, ask func()) *ui.Tester {
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.view(c)
+	tt := ui.NewTester(func() {
+		s.view()
 		ask()
 	}, 1280, 800)
 	loadFixture(s, tt.Now(), true)

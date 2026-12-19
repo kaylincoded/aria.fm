@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,8 +54,10 @@ func textPx(px float32) textSize { return textSize{px: px} }
 
 // on puts the class on e, which is a text or anything text inherits from.
 func (z textSize) on(e ui.Element) ui.Element {
+	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
 	e = e.FontSize(z.px)
 	if z.line > 0 {
+		// TODO(mygo 1.0): .LineHeight is an attribute now: put s.LineHeight(…) in the element's Style, given a signal or a function of the state
 		e = e.LineHeight(z.line / z.px)
 	}
 	return e
@@ -104,7 +107,8 @@ func (z textSize) baseline() float32 {
 // whole text: a single heading to assistive technology and to a test's
 // HasText, as the <h2> is. sp carries the font, weight, tracking and
 // color; its Text and Size are set here.
-func (z textSize) setLines(c *ui.Context, text string, wrap float32, sp ui.Span) ui.Element {
+func (z textSize) setLines(text string, wrap float32, sp ui.Span) ui.Element {
+	c := ui.Current()
 	sp.Text, sp.Size = text, z.px
 	type line struct {
 		sp   ui.Span
@@ -113,10 +117,12 @@ func (z textSize) setLines(c *ui.Context, text string, wrap float32, sp ui.Span)
 	var lines []line
 	var width float32
 	units := utf16.Encode([]rune(text))
-	for _, l := range ui.ShapeRichText([]ui.Span{sp}, ui.Font{Family: sp.Font, Size: z.px, Weight: sp.Weight}, wrap).Lines() {
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	for _, l := range ui.ShapeRichText([]ui.Span{sp}, style.Of(style.Font(sp.Font), style.FontSize(z.px), style.FontWeight(sp.Weight)), wrap).Lines() {
 		ls := sp
 		// The space a line was broken at takes no room.
 		ls.Text = strings.TrimRight(string(utf16.Decode(units[l.Start:l.End])), " ")
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 		w, h := c.MeasureText(0, ls)
 		width = max(width, w)
 		// MyGo centers a line's ascent and descent in its height.
@@ -124,7 +130,9 @@ func (z textSize) setLines(c *ui.Context, text string, wrap float32, sp ui.Span)
 	}
 	zoom := c.Zoom()
 	halfUp := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
-	return ui.Column(c).Label(text).Shrink(0).Width(width).Height(float32(len(lines)) * z.line).
+	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Height(float32(len(lines)) * z.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Column().Label(text).Style(style.NoShrink(true), style.Width(width), style.Height(float32(len(lines))*z.line)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			// r is in the content's DIPs: zoom of the page's pixels to
 			// one, and scale device pixels.
@@ -169,5 +177,6 @@ const bodyTracking = -0.01 * 16
 // theme's and to no line and no tracking at all. An overlay or a dialog
 // that doesn't call it fails TestTextIsSizedThroughTextSize.
 func (s *Shell) body(e ui.Element) ui.Element {
-	return textBase.on(e).Font(fontSans).TextColor(s.k.Foreground).LetterSpacing(bodyTracking)
+	// TODO(mygo 1.0): .TextColor(s.k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return textBase.on(e).Style(style.Font(fontSans), style.TextColor(s.k.Foreground), style.LetterSpacing(bodyTracking))
 }

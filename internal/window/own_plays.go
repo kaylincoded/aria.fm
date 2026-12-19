@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -126,32 +127,38 @@ func ownFit(words []string, room float32, wide func(string) float32, sep ...stri
 // page is about, and a way to them in Stats. It is one line high whether or
 // not there is anything to say, so nothing under it moves when the plays
 // are read. name is what Stats is asked to show; room is the row's width.
-func (s *Shell) ownRow(c *ui.Context, own *history.Own, name string, room float32) {
+func (s *Shell) ownRow(own *history.Own, name string, room float32) {
+	c := ui.Current()
 	k := &s.k
 	const gap, link = 12, "See in Stats"
 	wide := func(text string) float32 {
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		w, _ := c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking))})
 		return float32(math.Ceil(float64(w))) + 1
 	}
-	ui.Row(c.Key("own")).Height(textXS.line).Gap(gap).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("own").Style(style.Height(textXS.line), style.Gap(gap), style.Align(style.Center)).Children(func() {
 		words := ownWords(own, c.Now().Location())
 		if len(words) == 0 {
 			return
 		}
 		line := ownFit(words, room-gap-wide(link), wide)
-		textXS.on(ui.Text(c, line)).FontFeatures("tnum").SingleLine().MinWidth(0).Shrink(1).
-			TextColor(theme.WithAlpha(k.Foreground, 0.65))
-		b := ui.ButtonBase(c.Key("see-in-stats")).Shrink(0).Label(link)
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textXS.on(ui.Text(line)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.TextColor(theme.WithAlpha(k.Foreground, 0.65)))
+		b := ui.ButtonBase().Key("see-in-stats").Style(style.NoShrink(true)).Label(link)
 		ink := k.MutedForeground
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() {
 			ink = k.Foreground
 		}
-		if b.Clicked() {
+		b.OnClick(func() {
 			s.navigate(route{kind: "stats", id: name})
-		}
+		})
 		b.Children(func() {
-			l := textXS.on(ui.Text(c, link)).TextColor(ink).NoWrap()
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			l := textXS.on(ui.Text(link)).Style(style.TextColor(ink), style.NoWrap(true))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
+				// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
 				l.Underline()
 			}
 		})
@@ -160,8 +167,10 @@ func (s *Shell) ownRow(c *ui.Context, own *history.Own, name string, room float3
 
 // playsRoom is the room a track row keeps for its count: three figures'
 // worth, which a count of four widens for that row alone.
-func playsRoom(c *ui.Context) float32 {
-	w, _ := c.MeasureText(0, ui.Span{Text: "999 plays", Font: fontMono, Size: textXS.px})
+func playsRoom() float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	w, _ := c.MeasureText(0, ui.Span{Text: "999 plays", Style: style.Of(style.Font(fontMono), style.FontSize(textXS.px))})
 	return float32(math.Ceil(float64(w))) + 1
 }
 

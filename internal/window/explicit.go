@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/settings"
@@ -115,11 +116,11 @@ func (s *Shell) showPlaybackPrefs() {
 
 // explicitTag is the small E on a song marked explicit, read aloud as
 // "explicit".
-func (s *Shell) explicitTag(c *ui.Context) {
+func (s *Shell) explicitTag() {
 	k := &s.k
-	ui.Row(c).Key("explicit").Size(14, 14).Shrink(0).Radius(2).Justify(ui.Center).AlignItems(ui.Center).
-		Background(theme.WithAlpha(k.MutedForeground, 0.25)).Role(ui.RoleImage).Label("explicit").Children(func() {
-		textPx(9).on(ui.Text(c, "E")).LineHeight(1).FontWeight(700).TextColor(k.MutedForeground)
+	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.MutedForeground, 0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("explicit").Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Radius(2), style.Justify(style.Center), style.Align(style.Center), style.Background(theme.WithAlpha(k.MutedForeground, 0.25))).Role(ui.RoleImage).Label("explicit").Children(func() {
+		textPx(9).on(ui.Text("E")).LineHeight(1).FontWeight(700).TextColor(k.MutedForeground)
 	})
 }
 

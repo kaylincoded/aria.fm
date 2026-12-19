@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -14,11 +15,11 @@ func init() { registerPage("library", (*Shell).libraryPage) }
 
 // libraryTabs draw the Library's tabs past Songs: albums, artists and
 // playlists, which their track registers (aria.fm-epux.5).
-var libraryTabs = map[string]func(s *Shell, c *ui.Context, w float32, q string){}
+var libraryTabs = map[string]func(s *Shell, w float32, q string){}
 
 // libraryPage is LibraryPage.tsx: the header and tab strip stay put; only
 // the content below scrolls.
-func (s *Shell) libraryPage(c *ui.Context, _ route, w float32) {
+func (s *Shell) libraryPage(_ route, w float32) {
 	k := &s.k
 	px := libraryPadX(w)
 	s.libraryShown()
@@ -30,20 +31,23 @@ func (s *Shell) libraryPage(c *ui.Context, _ route, w float32) {
 		// visible request.
 		s.warmLibraryTabs()
 	}
-	q := s.filterQuery(c)
+	q := s.filterQuery()
 	s.matchPools(q)
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.Background).Children(func() {
-			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
-				ui.Column(c).Gap(4).Children(func() {
-					text2XL.on(ui.Text(c, "Library")).FontWeight(300)
+	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		// TODO(mygo 1.0): .Padding(px + scrollGutter) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.NoShrink(true), style.Padding(24, px+scrollGutter, 16, px), style.Background(k.Background)).Children(func() {
+			ui.Row().Style(style.Margin(0, 0, 24, 0), style.Align(style.End), style.Justify(style.SpaceBetween), style.Gap(16)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					text2XL.on(ui.Text("Library")).Style(style.FontWeight(300))
 					caption := s.tabCaption()
 					if q != "" {
 						caption = s.filterCaption()
 					}
-					textXS.on(ui.Text(c, caption)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).FontFeatures("tnum")
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text(caption)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.FontFeatures("tnum"))
 				})
-				s.shuffleButton(c, q)
+				s.shuffleButton(q)
 			})
 			// One keyed element at every width, a row from sm and a column
 			// below it, and the filter keyed inside it: the 0.8.x app
@@ -52,30 +56,32 @@ func (s *Shell) libraryPage(c *ui.Context, _ route, w float32) {
 			// child 2 of a row above sm and child 1 of a column below, and
 			// MyGo dropped its focus on the way (aria.fm-i24e.19.41).
 			var tabsRow ui.Element
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if w < bpSM {
-				tabsRow = ui.Column(c.Key("library-tabs")).Gap(8)
+				tabsRow = ui.Column().Key("library-tabs").Style(style.Gap(8))
 			} else {
-				tabsRow = ui.Row(c.Key("library-tabs")).Gap(4).AlignItems(ui.Center)
+				tabsRow = ui.Row().Key("library-tabs").Style(style.Gap(4), style.Align(style.Center))
 			}
 			tabsRow.Children(func() {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					for _, t := range [][2]string{{"songs", "Songs"}, {"albums", "Albums"}, {"artists", "Artists"}, {"playlists", "Playlists"}} {
-						s.tabButton(c, t[0], t[1], w, q)
+						s.tabButton(t[0], t[1], w, q)
 					}
 				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if w >= bpSM {
-					ui.Spacer(c)
+					ui.Spacer()
 				}
-				s.libraryFilter(c, w)
+				s.libraryFilter(w)
 			})
 		})
 		if s.tab == "songs" {
-			s.songsTab(c, w, q)
+			s.songsTab(w, q)
 		} else if fn := libraryTabs[s.tab]; fn != nil {
-			fn(s, c, w, q)
+			fn(s, w, q)
 		}
 		// After the content: a list takes the focus only once it is built.
-		s.takeListFocus(c)
+		s.takeListFocus()
 	})
 }
 
@@ -91,7 +97,7 @@ func libraryPadX(w float32) float32 {
 // shuffleButton shuffles Liked Songs, or, while the filter is live, the
 // matches — which have no context URI, so the list itself becomes the
 // context.
-func (s *Shell) shuffleButton(c *ui.Context, q string) {
+func (s *Shell) shuffleButton(q string) {
 	k := &s.k
 	p := &s.songs
 	if s.tab != "songs" {
@@ -104,23 +110,29 @@ func (s *Shell) shuffleButton(c *ui.Context, q string) {
 	if q != "" {
 		label = "Shuffle matches"
 	}
-	b := ui.ButtonBase(c.Key("shuffle-library")).Shrink(0).PaddingX(16).PaddingY(8).Radius(roundFull).
+	b := ui.ButtonBase().Key("shuffle-library").Style(style.NoShrink(true), style.Padding(8, 16, 8, 16), style.Radius(roundFull)).
 		Label(label).Disabled(p.shuffling)
 	bg := k.Primary
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
 		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
-	if b.Clicked() {
+	b.OnClick(func() {
 		s.shuffleLibrary(q)
-	}
-	b.Background(bg).Opacity(dim(p.shuffling, 0.6)).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	})
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	b.Background(bg).Style(ui.LiveOpacity(dim(p.shuffling, 0.6))).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.shuffling {
-				loaderSpin(c, 14, k.PrimaryFg)
+				loaderSpin(14, k.PrimaryFg)
 			} else {
-				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.PrimaryFg)
+				// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon("shuffle")).Style(style.FontSize(14), style.TextColor(k.PrimaryFg))
 			}
-			textSM.on(ui.Text(c, label)).TextColor(k.PrimaryFg)
+			// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text(label)).Style(style.TextColor(k.PrimaryFg))
 		})
 	})
 }
@@ -161,38 +173,46 @@ func (s *Shell) shuffleLibrary(q string) {
 // tabButton is one of the four tab labels. A tab the filter matches
 // nothing in dims — the non-numeric cross-section cue; the only count
 // shown is the header's, scoped to the active tab.
-func (s *Shell) tabButton(c *ui.Context, id, label string, w float32, q string) {
-	b := s.tabPill(c, "tab-"+id, label, s.tab == id, w)
+func (s *Shell) tabButton(id, label string, w float32, q string) {
+	b := s.tabPill("tab-"+id, label, s.tab == id, w)
 	if q != "" && s.matchCount(id) == 0 {
-		b.Opacity(0.4)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		b.Style(ui.LiveOpacity(0.4))
 	}
-	if b.Clicked() {
+	b.OnClick(func() {
 		s.selectTab(id)
-	}
+	})
 }
 
 // tabPill is a tab's label as a page's header draws it: small capitals,
 // and a ground behind the tab in front. The Library's tabs and the Stats
 // page's are the same part (aria.fm-wl67.21).
-func (s *Shell) tabPill(c *ui.Context, key, label string, on bool, w float32) ui.Element {
+func (s *Shell) tabPill(key, label string, on bool, w float32) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).Shrink(0).PaddingY(4).Radius(rounded).Label(label)
+	b := ui.ButtonBase().Key(key).Style(style.NoShrink(true), style.Padding(4, 0, 4, 0), style.Radius(rounded)).Label(label)
 	spacing := float32(0.3) // tracking-wide
 	if w >= bpSM {
+		// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		b.PaddingX(12)
 		spacing = 1.2 // tracking-widest
 	} else {
+		// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		b.PaddingX(8)
 	}
 	ink := theme.WithAlpha(k.MutedForeground, 0.8)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case on:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(k.Secondary)
 		ink = k.Foreground
 	case b.Hovered():
 		ink = theme.WithAlpha(k.Foreground, 0.9)
 	}
-	b.Children(func() { textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(spacing).TextColor(ink) })
+	b.Children(func() {
+		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textXS.on(ui.Text(strings.ToUpper(label))).Style(style.LetterSpacing(spacing), style.TextColor(ink))
+	})
 	return b
 }
 
@@ -207,18 +227,18 @@ func (s *Shell) selectTab(next string) {
 	s.tab = next
 	switch next {
 	case "songs":
-		s.songs.list.ScrollTo(0, ui.Start)
-		s.songs.filtered.ScrollTo(0, ui.Start)
+		s.songs.list.ScrollTo(0, style.Start)
+		s.songs.filtered.ScrollTo(0, style.Start)
 	default:
-		s.tabList(next).ScrollTo(0, ui.Start)
+		s.tabList(next).ScrollTo(0, style.Start)
 	}
 }
 
 // libraryFilter is the Library's quiet pill input, scoping the tabs.
 // Search (the sidebar's) asks the catalog; this asks your shelves.
-func (s *Shell) libraryFilter(c *ui.Context, w float32) {
+func (s *Shell) libraryFilter(w float32) {
 	p := &s.songs
-	cleared, left := s.filterField(c, w, "library-filter", "filter", "Filter library", &p.filter, &p.box)
+	cleared, left := s.filterField(w, "library-filter", "filter", "Filter library", &p.filter, &p.box)
 	if cleared {
 		s.clearFilter()
 	}
@@ -229,37 +249,41 @@ func (s *Shell) libraryFilter(c *ui.Context, w float32) {
 	}
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // filterField is the quiet pill input of a page's header, which narrows
 // what the page lists: the Library's shelves, the Stats page's history
 // (aria.fm-wl67.21). id keys the field and name its input. It reports
 // that the text was cleared, by Escape or the field's own button, and
 // that Escape was pressed with nothing in it.
-func (s *Shell) filterField(c *ui.Context, w float32, id, name, hint string, text *string, at *ui.Handle) (cleared, left bool) {
+func (s *Shell) filterField(w float32, id, name, hint string, text *string, at *ui.Handle) (cleared, left bool) {
 	k := &s.k
-	focused := at.Focused(c)
+	focused := at.Focused()
 	// "/" focuses the filter while its page is the visible one. It
 	// skips the field itself and anything else taking text, so the filter
 	// never steals a keystroke from another input.
-	slash := !focused && !s.textEntryOpen() && pressed(c, scFilter)
+	slash := !focused && !s.textEntryOpen() && pressed(scFilter)
 	if slash {
-		at.Focus(c)
+		at.Focus()
 	}
 	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
 	// 19.5, which with the border is the 33.5 the field stands.
-	box := ui.Row(c.Key(id)).PaddingY(6).Radius(roundFull).Background(k.Card).BorderWidth(1).
-		PaddingX(12).Gap(8).AlignItems(ui.Center)
+	// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Row().Key(id).Style(style.Padding(6, 12, 6, 12), style.Radius(roundFull), style.Background(k.Card), style.BorderWidth(1), style.Gap(8), style.Align(style.Center))
 	border := k.Border
 	if focused {
 		border = theme.WithAlpha(k.MutedForeground, 0.4)
 	}
+	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	box.BorderColor(border)
 	if w >= bpSM {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		box.Width(208)
 	}
 	box.Children(func() {
-		ui.Icon(c, icon("search")).FontSize(13).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		in := textPx(13).on(ui.TextInput(c.Key(name), text).Placeholder(hint).Label(hint)).
-			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(at)
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon("search")).Style(style.FontSize(13), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
+		in := textPx(13).on(ui.TextInput(text).Placeholder(hint).Key(name).Label(hint)).
+			Grow(1).Background(style.Color{}).BorderWidth(0).Padding(0).Bind(at)
 		if slash {
 			// focus() then select(), as v0.8.2's handler: typing replaces
 			// what the field held. The end is kept within the text.
@@ -276,14 +300,16 @@ func (s *Shell) filterField(c *ui.Context, w float32, id, name, hint string, tex
 		}
 		switch {
 		case *text != "":
-			if s.glyphPad(c, "clear-"+name, "x", "Clear filter", 13, 0, k.MutedForeground).Clicked() {
+			// TODO(mygo 1.0): this handler changes *text, cleared, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			s.glyphPad("clear-"+name, "x", "Clear filter", 13, 0, k.MutedForeground).OnClick(func() {
 				*text, cleared = "", true
-				at.Focus(c)
-			}
+				at.Focus()
+			})
 		default:
 			// The hint fades out the moment the field is focused: a hint
 			// for a thing you're already doing is noise.
-			s.keyCaps(c, name+"-caps", scFilter).Opacity(dim(focused, 0))
+			// TODO(mygo 1.0): .Opacity(dim(focused, 0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			s.keyCaps(name+"-caps", scFilter).Style(style.Opacity(dim(focused, 0)))
 		}
 	})
 	return cleared, left
@@ -297,18 +323,18 @@ func (s *Shell) clearFilter() {
 // takeListFocus hands the keyboard focus to the tab's list, which is where
 // blurring the filter leaves it. It runs after the content, since a list
 // takes the focus only once it has been built.
-func (s *Shell) takeListFocus(c *ui.Context) {
+func (s *Shell) takeListFocus() {
 	if !s.songs.focusList {
 		return
 	}
 	var took bool
 	switch {
 	case s.tab != "songs":
-		took = s.tabList(s.tab).Focus(c)
+		took = s.tabList(s.tab).Focus()
 	case s.songs.filterQ != "":
-		took = s.songs.filtered.Focus(c)
+		took = s.songs.filtered.Focus()
 	default:
-		took = s.songs.list.Focus(c)
+		took = s.songs.list.Focus()
 	}
 	if took {
 		s.songs.focusList = false
@@ -323,11 +349,11 @@ func (s *Shell) textEntryOpen() bool {
 
 // songsTab is the Songs tab: a TrackRow for each liked track, windowed, so
 // a library of thousands of tracks costs only the rows in view.
-func (s *Shell) songsTab(c *ui.Context, w float32, q string) {
+func (s *Shell) songsTab(w float32, q string) {
 	k := &s.k
 	p := &s.songs
 	if q != "" {
-		s.trackList(c, &p.filtered, w, p.matches, p.filterQ, false, func() { s.noMatches(c) })
+		s.trackList(&p.filtered, w, p.matches, p.filterQ, false, func() { s.noMatches() })
 		return
 	}
 	rows := make([]*types.Track, len(p.tracks))
@@ -348,44 +374,51 @@ func (s *Shell) songsTab(c *ui.Context, w float32, q string) {
 		p.end = m
 		s.loadMoreSavedTracks()
 	}
-	s.trackList(c, &p.list, w, rows, "", p.loading, func() {
+	s.trackList(&p.list, w, rows, "", p.loading, func() {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case p.failed:
-			ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
-				textSM.on(ui.Text(c, "Couldn't load your library.")).TextColor(k.MutedForeground)
+			ui.Column().Style(style.Padding(64, 0, 64, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text("Couldn't load your library.")).Style(style.TextColor(k.MutedForeground))
 				msg := "Waiting for the connection — this will retry on its own."
 				if s.acct.session == "connected" {
 					msg = "Something went wrong fetching your saved tracks."
 				}
-				textXS.on(ui.Text(c, msg)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).TextAlign(ui.Center)
-				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(msg)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)), style.TextAlign(style.Center))
+				b := ui.ButtonBase().Key("retry").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull)).
 					Label("Try again")
 				bg := k.Secondary
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if b.Hovered() {
 					bg = theme.WithAlpha(k.Secondary, 0.8)
 				}
-				if b.Clicked() {
+				b.OnClick(func() {
 					s.loadMoreSavedTracks()
-				}
+				})
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(bg).Children(func() {
-					textSM.on(ui.Text(c, "Try again")).TextColor(k.Foreground)
+					// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textSM.on(ui.Text("Try again")).Style(style.TextColor(k.Foreground))
 				})
 			})
 		case !p.loaded:
 			// Inside the list's own padding already: the skeleton stands
 			// where the rows will (aria.fm-i24e.19.48).
-			s.skeletonRows(c, 8)
+			s.skeletonRows(8)
 		default:
-			s.emptyState(c, "empty", thinIcon("heart", 1.25), 40, "No saved tracks yet",
+			s.emptyState("empty", thinIcon("heart", 1.25), 40, "No saved tracks yet",
 				"Tap the heart on any track and it'll show up here.", nil)
 		}
 	})
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // trackList is the Songs tab's windowed list: the rows, the gap under each
 // (pb-0.5), and the "Loading…" line under a list that is fetching another
 // page.
-func (s *Shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*types.Track, highlight string, loading bool, empty func()) {
+func (s *Shell) trackList(st *ui.ListState, w float32, rows []*types.Track, highlight string, loading bool, empty func()) {
 	k := &s.k
 	px := libraryPadX(w)
 	cur := ""
@@ -403,14 +436,15 @@ func (s *Shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 		return "loading"
 	}
 	// The rows of a first frame ask for no cover (firstRows).
-	ui.List(c, st, n, s.art.firstRows(st, func(i int) {
+	// TODO(mygo 1.0): .Padding(px + scrollGutter) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.List(st, n, s.art.firstRows(st, func(i int) {
 		if i >= len(rows) {
-			textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-				PaddingY(12).FillWidth().TextAlign(ui.Center)
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Loading…")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.Padding(12, 0, 12, 0), style.Width(style.Fill), style.TextAlign(style.Center))
 			return
 		}
 		t := rows[i]
-		s.trackRow(c, "row-"+t.URI, t, trackRowOpts{
+		s.trackRow("row-"+t.URI, t, trackRowOpts{
 			current:      cur == t.URI,
 			playing:      cur == t.URI && s.st.playing,
 			pending:      s.pendingPlayURI == t.URI,
@@ -418,7 +452,7 @@ func (s *Shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
 			onAddToQueue: s.addToQueue,
 		}, w)
-	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(2).Children(func() {
+	})).Style(style.Grow(1), style.Padding(4, px+scrollGutter, 24, px), style.Gap(2)).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}
@@ -470,22 +504,30 @@ func trackKey(rows []*types.Track, i int) string {
 // five boxes: the cover, a title bar half the text column wide over a
 // third-width one at 60%, and at 40% the album bar (from md) and the
 // duration bar (aria.fm-i24e.19.48).
-func (s *Shell) skeletonRows(c *ui.Context, n int) {
+func (s *Shell) skeletonRows(n int) {
+	c := ui.Current()
 	k := &s.k
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
 	faint := theme.WithAlpha(k.Secondary, 0.4)
-	ui.Column(c).Key("skeleton-rows").Gap(2).Children(func() {
+	ui.Column().Key("skeleton-rows").Style(style.Gap(2)).Children(func() {
 		for i := range n {
-			ui.Row(c).Key(i).PaddingX(8).PaddingY(6).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(40, 40).Shrink(0).Radius(roundSM).Background(k.Secondary)
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
-					ui.Box(c).Height(12).WidthPercent(50).Radius(roundFull).Background(k.Secondary)
-					ui.Box(c).Height(10).WidthPercent(100.0 / 3).Radius(roundFull).Background(theme.WithAlpha(k.Secondary, 0.6))
+			ui.Row().Key(i).Style(style.Padding(6, 8, 6, 8), style.Gap(12), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(40), style.Height(40), style.NoShrink(true), style.Radius(roundSM), style.Background(k.Secondary))
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6)).Children(func() {
+					// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Height(12), style.Width(style.Percent(50)), style.Radius(roundFull), style.Background(k.Secondary))
+					// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Secondary, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Height(10), style.Width(style.Percent(100.0/3)), style.Radius(roundFull), style.Background(theme.WithAlpha(k.Secondary, 0.6)))
 				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if w >= bpMD {
-					ui.Box(c).Size(128, 12).Shrink(0).Radius(roundFull).Background(faint)
+					// TODO(mygo 1.0): .Background(faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(128), style.Height(12), style.NoShrink(true), style.Radius(roundFull), style.Background(faint))
 				}
-				ui.Box(c).Size(40, 12).Shrink(0).Radius(roundFull).Background(faint)
+				// TODO(mygo 1.0): .Background(faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(40), style.Height(12), style.NoShrink(true), style.Radius(roundFull), style.Background(faint))
 			})
 		}
 	})

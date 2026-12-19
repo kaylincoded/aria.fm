@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -223,16 +224,17 @@ func TestGenreShareAndSum(t *testing.T) {
 	page := func(count int, ms int64, plays int) *history.GenrePage {
 		return &history.GenrePage{Totals: history.Totals{Stat: history.Stat{Count: count, Ms: ms}}, Plays: plays}
 	}
+	// TODO(mygo 1.0): page reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	for _, c := range []struct {
 		g    *history.GenrePage
 		want []string
 	}{
-		{page(412, 94_200_000, 2893), []string{"412 PLAYS · 26 H 10 MIN", "14% OF YOUR PLAYS"}},
-		{page(1, 200_000, 1), []string{"1 PLAY · 3 MIN", "100% OF YOUR PLAYS"}},
-		{page(1, 200_000, 400), []string{"1 PLAY · 3 MIN", "UNDER 1% OF YOUR PLAYS"}},
-		{page(2, 400_000, 400), []string{"2 PLAYS · 6 MIN", "1% OF YOUR PLAYS"}},
-		{page(0, 0, 400), []string{"NO PLAYS"}},
-		{page(3, 400_000, 0), []string{"3 PLAYS · 6 MIN"}},
+		{page(94_200_000, 2893), []string{"412 PLAYS · 26 H 10 MIN", "14% OF YOUR PLAYS"}},
+		{page(200_000, 1), []string{"1 PLAY · 3 MIN", "100% OF YOUR PLAYS"}},
+		{page(200_000, 400), []string{"1 PLAY · 3 MIN", "UNDER 1% OF YOUR PLAYS"}},
+		{page(400_000, 400), []string{"2 PLAYS · 6 MIN", "1% OF YOUR PLAYS"}},
+		{page(0, 400), []string{"NO PLAYS"}},
+		{page(400_000, 0), []string{"3 PLAYS · 6 MIN"}},
 	} {
 		if got := statsGenreSum(c.g); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%d plays of %d: %q, want %q", c.g.Totals.Count, c.g.Plays, got, c.want)
@@ -668,10 +670,12 @@ func TestAGenresStatsKeepTheirRoom(t *testing.T) {
 	}
 	var plays, hours statsGenreList
 	var wide float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		plays = statsGenreListOf(c, items, history.ByCount, 400)
-		hours = statsGenreListOf(c, items, history.ByTime, 400)
-		wide, _ = c.MeasureText(0, ui.Span{Text: statsStat(&items[1], history.ByTime), Font: fontMono, Size: text11.px})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		plays = statsGenreListOf(items, history.ByCount, 400)
+		hours = statsGenreListOf(items, history.ByTime, 400)
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		wide, _ = c.MeasureText(0, ui.Span{Text: statsStat(&items[1], history.ByTime), Style: style.Of(style.Font(fontMono), style.FontSize(text11.px))})
 	}, 800, 600)
 	tt.Frame()
 	if wide <= 64 {
@@ -847,8 +851,10 @@ func TestTheGenresNoteGivesWayWhenNarrow(t *testing.T) {
 		t.Errorf("at %d the heading is at %+v, its note at %+v and the link at %+v; the page ends at %v", w, head, words, link, right)
 	}
 	natural := float32(0)
-	probe := ui.NewTester(func(c *ui.Context) {
-		natural, _ = c.MeasureText(0, ui.Span{Text: note, Font: fontSans, Size: text13.px})
+	probe := ui.NewTester(func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		natural, _ = c.MeasureText(0, ui.Span{Text: note, Style: style.Of(style.Font(fontSans), style.FontSize(text13.px))})
 	}, 800, 600)
 	probe.Frame()
 	if head.X+head.W+natural+link.W <= right {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -51,6 +52,7 @@ func (v *statsView) ranges(today time.Time) (cur, prev history.Range, hasPrev bo
 	return cur, prev, hasPrev, itoa(int(v.span))
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // statsState is what the Stats page keeps between frames.
 type statsState struct {
 	// The period and the order are the window's (statsView).
@@ -141,7 +143,8 @@ func (s *Shell) statsColumns(w float32) int {
 	return s.cardColumns(w, libraryPadX(w), statsRowGap)
 }
 
-func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
+func (s *Shell) statsPage(r route, w float32) {
+	c := ui.Current()
 	st := pageState(s, r, func() *statsState { return &statsState{statsView: &s.statsView} })
 	// A new period starts the day calendar at its latest month.
 	if st.seen != st.rev {
@@ -169,10 +172,10 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	}
 	switch st.tab {
 	case statsTabRecents:
-		s.statsRecents(c, st, w)
+		s.statsRecents(st, w)
 		return
 	case statsTabRecap:
-		s.statsRecap(c, st, w)
+		s.statsRecap(st, w)
 		return
 	}
 	px := libraryPadX(w)
@@ -210,8 +213,10 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 		if left := statsGenresEvery - today.Sub(st.genresAt); left <= 0 {
 			st.genresAt = today
 			s.forget(gkey)
+			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 			c.Invalidate()
 		} else {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(left)
 		}
 	}
@@ -220,28 +225,27 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	if o != nil {
 		tracks = o.Tracks
 	}
-	s.statsFrame(c, st, w, func() { s.statsPlayButton(c, tracks) }, func() {
+	s.statsFrame(st, w, func() { s.statsPlayButton(tracks) }, func() {
 		// Neither choice moves the page: the header stays where it is, so
 		// a list can be watched as its period or its order changes.
-		s.statsChoices(c, st.statsView, w, today)
+		s.statsChoices(st.statsView, w, today)
 	}, func() {
-		ui.Scroll(c.Key("stats-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
-			Padding(statsBodyTop, px+scrollGutter, 48, px).Children(func() {
-			ui.Column(c.Key("stats")).Gap(40).Children(func() {
+		ui.ScrollView().Key("stats-scroll").TrackScroll(&st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop, px+scrollGutter, 48, px)).Children(func() {
+			ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
 				switch {
 				case o == nil && done && err != nil:
-					s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
 				case o == nil:
-					s.skeletonRows(c, 8)
+					s.skeletonRows(8)
 				case o.Held == 0:
-					s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
 				case o.Totals.Count == 0:
-					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing played "+st.quiet(today)+".", "A longer period has more.", nil)
 				default:
-					s.statsOverview(c, st, o, cur, today, w)
+					s.statsOverview(st, o, cur, today, w)
 				}
 			})
 		})
@@ -250,30 +254,30 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 
 // statsChoices are the period's choices and the order's: the controls of
 // the Overview, and of a ranking opened from it.
-func (s *Shell) statsChoices(c *ui.Context, v *statsView, w float32, today time.Time) {
-	s.statsGroup(c, "period", func() {
+func (s *Shell) statsChoices(v *statsView, w float32, today time.Time) {
+	s.statsGroup("period", func() {
 		for _, sp := range statsSpans {
-			if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, !v.custom && v.span == sp.span) {
+			if s.statsChoice(w, "span-"+itoa(int(sp.span)), sp.label, !v.custom && v.span == sp.span) {
 				v.span, v.custom = sp.span, false
 				v.rev++
 			}
 		}
 		// The fifth choice, where the five fit in one group.
 		if w >= bpSM {
-			s.statsCustom(c, v, w, today)
+			s.statsCustom(v, w, today)
 		}
 	})
 	// A narrow window has no room for five, less still for a period's
 	// name: there the fifth stands beside the group, in one of its
 	// own, and goes under it when it must.
 	if w < bpSM {
-		s.statsGroup(c, "period-own", func() { s.statsCustom(c, v, w, today) })
+		s.statsGroup("period-own", func() { s.statsCustom(v, w, today) })
 	}
-	s.statsGroup(c, "rank-by", func() {
-		if s.statsChoice(c, w, "by-plays", "Plays", v.by == history.ByCount) {
+	s.statsGroup("rank-by", func() {
+		if s.statsChoice(w, "by-plays", "Plays", v.by == history.ByCount) {
 			v.by = history.ByCount
 		}
-		if s.statsChoice(c, w, "by-time", "Time", v.by == history.ByTime) {
+		if s.statsChoice(w, "by-time", "Time", v.by == history.ByTime) {
 			v.by = history.ByTime
 		}
 	})
@@ -282,7 +286,7 @@ func (s *Shell) statsChoices(c *ui.Context, v *statsView, w float32, today time.
 // statsCustom is the period group's last choice: a period of the
 // listener's own. It opens the calendar, and once a period is shown it
 // reads as that period and opens the calendar on it again.
-func (s *Shell) statsCustom(c *ui.Context, st *statsView, w float32, today time.Time) {
+func (s *Shell) statsCustom(st *statsView, w float32, today time.Time) {
 	k := &s.k
 	label := "Custom"
 	if st.custom {
@@ -292,20 +296,24 @@ func (s *Shell) statsCustom(c *ui.Context, st *statsView, w float32, today time.
 	if w < bpSM {
 		pad = 8
 	}
-	b := ui.ButtonBase(c.Key("stats-span-custom")).Shrink(0).PaddingX(pad).Radius(roundSM).
-		Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase().Key("stats-span-custom").Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center)).Label(label)
 	ink := k.MutedForeground
 	// Lit once it is the period shown; while its calendar is open and a
 	// preset still is, it is only brighter.
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case st.custom:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(k.Accent)
 		ink = k.Foreground
 	case b.Hovered() || s.datesOpenFor("stats-custom"):
 		ink = k.Foreground
 	}
-	b.Children(func() { text13.on(ui.Text(c, label)).FontFeatures("tnum").TextColor(ink).NoWrap() })
-	if b.Clicked() {
+	b.Children(func() {
+		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		text13.on(ui.Text(label)).Style(style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
+	})
+	b.OnClick(func() {
 		var from, to time.Time
 		if st.custom {
 			from, to = st.from, st.to
@@ -314,7 +322,7 @@ func (s *Shell) statsCustom(c *ui.Context, st *statsView, w float32, today time.
 			st.custom, st.from, st.to = true, from, to
 			st.rev++
 		})
-	}
+	})
 }
 
 // before is what the period's totals are compared with, and quiet the
@@ -379,53 +387,56 @@ const statsControl = 36
 // period, the order, the tabs and the filter are in reach from anywhere
 // down the page. side and controls are the tab's own; body is what
 // scrolls.
-func (s *Shell) statsFrame(c *ui.Context, st *statsState, w float32, side, controls, body func()) {
+func (s *Shell) statsFrame(st *statsState, w float32, side, controls, body func()) {
 	k := &s.k
 	px := libraryPadX(w)
-	ui.Column(c.Key("stats-page")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("stats-header")).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.Background).Children(func() {
+	ui.Column().Key("stats-page").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("stats-header").Style(style.NoShrink(true), style.Padding(24, px+scrollGutter, 16, px), style.Background(k.Background)).Children(func() {
 			// As high with a button beside the title as without: the
 			// tabs under it are where they were on every tab. The title
 			// stands at the row's top, where the Library's does.
-			ui.Row(c.Key("stats-title")).Height(statsControl).Margin(0, 0, 24, 0).AlignItems(ui.Start).
-				Justify(ui.SpaceBetween).Gap(16).Children(func() {
-				text2XL.on(ui.Text(c, "Stats")).FontWeight(300)
+			ui.Row().Key("stats-title").Style(style.Height(statsControl), style.Margin(0, 0, 24, 0), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(16)).Children(func() {
+				text2XL.on(ui.Text("Stats")).Style(style.FontWeight(300))
 				if side != nil {
 					side()
 				}
 			})
 			tabs := func() {
-				row := ui.Row(c.Key("stats-tabs")).Shrink(0).Gap(4).AlignItems(ui.Center)
+				row := ui.Row().Key("stats-tabs").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center))
 				if w >= bpSM {
 					// Beside controls of any height, the tabs are level.
+					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 					row.Height(statsControl)
 				}
 				row.Children(func() {
-					if s.tabPill(c, "stats-tab-overview", "Overview", st.tab == statsTabOverview, w).Clicked() {
+					// TODO(mygo 1.0): this handler changes st.tab, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					s.tabPill("stats-tab-overview", "Overview", st.tab == statsTabOverview, w).OnClick(func() {
 						st.tab = statsTabOverview
-					}
+					})
 					// Recents opens on now, and returns to it when asked again.
-					if s.tabPill(c, "stats-tab-recents", "Recents", st.tab == statsTabRecents, w).Clicked() {
+					s.tabPill("stats-tab-recents", "Recents", st.tab == statsTabRecents, w).OnClick(func() {
 						st.openRecents(s, 0)
-					}
-					if s.tabPill(c, "stats-tab-recap", "Recap", st.tab == statsTabRecap, w).Clicked() {
+					})
+					s.tabPill("stats-tab-recap", "Recap", st.tab == statsTabRecap, w).OnClick(func() {
 						st.tab = statsTabRecap
-					}
+					})
 				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if w < bpSM {
-				ui.Column(c.Key("stats-controls")).Gap(8).Children(func() {
+				ui.Column().Key("stats-controls").Style(style.Gap(8)).Children(func() {
 					tabs()
-					ui.Row(c.Key("stats-own")).Wrap().Gap(8).AlignItems(ui.Center).Children(controls)
+					ui.Row().Key("stats-own").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(controls)
 				})
 				return
 			}
 			// The tab's controls go under the tabs together where they do
 			// not fit beside them.
-			ui.Row(c.Key("stats-controls")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("stats-controls").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 				tabs()
-				ui.Spacer(c)
-				ui.Row(c.Key("stats-own")).Wrap().Gap(8).AlignItems(ui.Center).Children(controls)
+				ui.Spacer()
+				ui.Row().Key("stats-own").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(controls)
 			})
 		})
 		body()
@@ -433,14 +444,14 @@ func (s *Shell) statsFrame(c *ui.Context, st *statsState, w float32, side, contr
 }
 
 // statsGroup is a bordered set of choices of which one is on.
-func (s *Shell) statsGroup(c *ui.Context, key string, choices func()) {
-	ui.Row(c.Key("stats-" + key)).Shrink(0).Height(statsControl).Padding(3).Gap(2).Radius(roundMD).
-		BorderWidth(1).BorderColor(s.k.Border).AlignItems(ui.Stretch).Children(choices)
+func (s *Shell) statsGroup(key string, choices func()) {
+	// TODO(mygo 1.0): .BorderColor(s.k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("stats-"+key).Style(style.NoShrink(true), style.Height(statsControl), style.Padding(3), style.Gap(2), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.k.Border), style.Align(style.Stretch)).Children(choices)
 }
 
 // statsChoice is one choice in a statsGroup, and reports a click that
 // changes the group.
-func (s *Shell) statsChoice(c *ui.Context, w float32, key, label string, on bool) bool {
+func (s *Shell) statsChoice(w float32, key, label string, on bool) bool {
 	k := &s.k
 	// Closer together on a narrow window, as the tabs are: the periods
 	// and the order share a line at 420.
@@ -448,17 +459,22 @@ func (s *Shell) statsChoice(c *ui.Context, w float32, key, label string, on bool
 	if w < bpSM {
 		pad = 8
 	}
-	b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).PaddingX(pad).Radius(roundSM).
-		Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase().Key("stats-"+key).Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center)).Label(label)
 	ink := k.MutedForeground
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case on:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(k.Accent)
 		ink = k.Foreground
 	case b.Hovered():
 		ink = k.Foreground
 	}
-	b.Children(func() { text13.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
+	b.Children(func() {
+		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		text13.on(ui.Text(label)).Style(style.TextColor(ink), style.NoWrap(true))
+	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	return b.Clicked() && !on
 }
 
@@ -466,12 +482,12 @@ func (s *Shell) statsChoice(c *ui.Context, w float32, key, label string, on bool
 // wide for 5 tracks as for 50, and a period with none keeps its place
 // empty: the controls beside it stay where they are from one period to
 // the next (aria.fm-wl67.20).
-func (s *Shell) statsPlayButton(c *ui.Context, tracks []history.TopItem) {
+func (s *Shell) statsPlayButton(tracks []history.TopItem) {
 	label := ""
 	if len(tracks) > 0 {
 		label = "Play top " + itoa(len(tracks))
 	}
-	if s.statsPlay(c, "stats-play", label, "Play top 00") {
+	if s.statsPlay("stats-play", label, "Play top 00") {
 		s.playTrackList(statsTrackURIs(tracks), "")
 	}
 }
@@ -479,27 +495,34 @@ func (s *Shell) statsPlayButton(c *ui.Context, tracks []history.TopItem) {
 // statsPlay is the Stats pages' play button, as wide as widest needs
 // whatever label reads. No label draws nothing and keeps the button's
 // room. It reports a click.
-func (s *Shell) statsPlay(c *ui.Context, key, label, widest string) bool {
+func (s *Shell) statsPlay(key, label, widest string) bool {
 	k := &s.k
 	const padL, padR, glyph, gap, high = statsPlayPadL, statsPlayPadR, statsPlayGlyph, statsPlayGap, statsControl
-	words := statsPlayWords(c, widest)
-	width := statsPlayWidth(c, widest)
+	words := statsPlayWords(widest)
+	width := statsPlayWidth(widest)
 	if label == "" {
-		ui.Box(c.Key(key + "-none")).Width(width).Height(high).Shrink(0)
+		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key(key+"-none").Style(style.Width(width), style.Height(high), style.NoShrink(true))
 		return false
 	}
-	b := ui.ButtonBase(c.Key(key)).Shrink(0).Width(width).Height(high).Padding(0, padR, 0, padL).
-		AlignItems(ui.Center).Radius(roundFull).Label(label)
+	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	b := ui.ButtonBase().Key(key).Style(style.NoShrink(true), style.Width(width), style.Height(high), style.Padding(0, padR, 0, padL), style.Align(style.Center), style.Radius(roundFull)).Label(label)
 	bg := k.Primary
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
 		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	b.Background(bg).Children(func() {
-		ui.Row(c).Grow(1).Gap(gap).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, solidIcon("play")).FontSize(glyph).TextColor(k.PrimaryFg)
-			text13.on(ui.Text(c, label)).Width(words).TextAlign(ui.Center).FontFeatures("tnum").TextColor(k.PrimaryFg).NoWrap()
+		ui.Row().Style(style.Grow(1), style.Gap(gap), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(solidIcon("play")).Style(style.FontSize(glyph), style.TextColor(k.PrimaryFg))
+			// TODO(mygo 1.0): .Width(words) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text13.on(ui.Text(label)).Style(style.Width(words), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.TextColor(k.PrimaryFg), style.NoWrap(true))
 		})
 	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	return b.Clicked()
 }
 
@@ -512,29 +535,36 @@ const (
 
 // statsPlayWords is the room the play button gives its words, and
 // statsPlayWidth the button's own width, for the longest it will read.
-func statsPlayWords(c *ui.Context, widest string) float32 {
-	words, _ := c.MeasureText(0, ui.Span{Text: widest, Font: fontSans, Size: text13.px, LetterSpacing: bodyTracking})
+func statsPlayWords(widest string) float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	words, _ := c.MeasureText(0, ui.Span{Text: widest, Style: style.Of(style.Font(fontSans), style.FontSize(text13.px), style.LetterSpacing(bodyTracking))})
 	return float32(math.Ceil(float64(words))) + 2
 }
 
-func statsPlayWidth(c *ui.Context, widest string) float32 {
-	return statsPlayPadL + statsPlayGlyph + statsPlayGap + statsPlayWords(c, widest) + statsPlayPadR
+func statsPlayWidth(widest string) float32 {
+	return statsPlayPadL + statsPlayGlyph + statsPlayGap + statsPlayWords(widest) + statsPlayPadR
 }
 
 // statsStep is a square button with a chevron: a step to the period, the
 // month or the day before or after. It reports a click, and none when off.
-func (s *Shell) statsStep(c *ui.Context, key, label, glyph string, size float32, off bool) bool {
+func (s *Shell) statsStep(key, label, glyph string, size float32, off bool) bool {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).Width(size).Height(size).Radius(roundMD).
-		BorderWidth(1).BorderColor(k.Border).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(off)
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	b := ui.ButtonBase().Key("stats-"+key).Style(style.NoShrink(true), style.Width(size), style.Height(size), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border), style.Justify(style.Center), style.Align(style.Center)).Label(label).Disabled(off)
 	ink := k.MutedForeground
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case off:
 		ink = theme.WithAlpha(k.MutedForeground, 0.35)
 	case b.Hovered():
 		ink = k.Foreground
 	}
-	b.Children(func() { ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink) })
+	b.Children(func() {
+		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon(glyph)).Style(style.FontSize(16), style.TextColor(ink))
+	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	return !off && b.Clicked()
 }
 
@@ -548,28 +578,28 @@ func statsTrackURIs(tracks []history.TopItem) []string {
 
 // statsOverview is the page under its header: the totals, the three top
 // lists, and when the listening happened.
-func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
+func (s *Shell) statsOverview(st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
 	cols := s.statsColumns(w)
-	s.statsTotals(c, st, o, w)
+	s.statsTotals(st, o, w)
 	// Each list is the head of a ranking: where there is more of it, its
 	// heading ends with the way to all of it (aria.fm-wl67.19).
 	if n := min(len(o.Artists), cols); n > 0 {
-		s.statsSection(c, history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
-			s.statsCardRow(c, "stats-artists", cols, n, func(i int) { s.statsArtistCard(c, &o.Artists[i], i+1, st.by) })
+		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
+			s.statsCardRow("stats-artists", cols, n, func(i int) { s.statsArtistCard(&o.Artists[i], i+1, st.by) })
 		})
 	}
 	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-		s.statsSection(c, history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(c, st, o, n, w) })
+		s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(st, o, n, w) })
 	}
 	if n := min(len(o.Albums), cols); n > 0 {
-		s.statsSection(c, history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
-			s.statsCardRow(c, "stats-albums", cols, n, func(i int) { s.statsAlbumCard(c, &o.Albums[i], i+1, st.by) })
+		s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
+			s.statsCardRow("stats-albums", cols, n, func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, st.by) })
 		})
 	}
 	if st.genres != nil {
-		s.statsGenres(c, st.genres, st.by, w)
+		s.statsGenres(st.genres, st.by, w)
 	}
-	s.statsCharts(c, st, o, cur, today, w)
+	s.statsCharts(st, o, cur, today, w)
 }
 
 // statsSection is one of the Overview's top lists under its heading: the
@@ -577,16 +607,17 @@ func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview
 // list shows, the heading ends with "Show all" and how long the ranking
 // is, which opens it as a page. A note stands after the title in the
 // quieter ink, and is what gives way where the line is short.
-func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title, note string, gap float32, total, shown int, body func()) {
+func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total, shown int, body func()) {
 	k := &s.k
-	ui.Column(c.Key("stats-section-" + string(kind))).Gap(gap).Children(func() {
-		ui.Row(c.Key("stats-heading")).Height(textLG.line).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+	ui.Column().Key("stats-section-" + string(kind)).Style(style.Gap(gap)).Children(func() {
+		ui.Row().Key("stats-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			if note == "" {
-				textLG.on(ui.Text(c, title)).SingleLine().MinWidth(0)
+				textLG.on(ui.Text(title)).Style(style.SingleLine(true), style.MinWidth(0))
 			} else {
-				ui.Row(c.Key("stats-heading-words")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Baseline).Children(func() {
-					textLG.on(ui.Text(c, title)).NoWrap().Shrink(0)
-					text13.on(ui.Text(c, " · "+note)).FontFeatures("tnum").TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+				ui.Row().Key("stats-heading-words").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Align(style.Baseline)).Children(func() {
+					textLG.on(ui.Text(title)).Style(style.NoWrap(true), style.NoShrink(true))
+					// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					text13.on(ui.Text(" · "+note)).Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
 				})
 			}
 			if total <= shown {
@@ -594,16 +625,19 @@ func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title, note st
 			}
 			words := "Show all " + comma(total)
 			// The link says of what, for whoever cannot see where it stands.
-			b := ui.ButtonBase(c.Key("stats-all")).Shrink(0).Height(textLG.line).Justify(ui.Center).AlignItems(ui.Center).
-				Label(words + " " + string(kind)).Cursor(ui.CursorPointer)
+			b := ui.ButtonBase().Key("stats-all").Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(words + " " + string(kind))
 			ink := k.MutedForeground
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
 				ink = k.Foreground
 			}
-			b.Children(func() { text13.on(ui.Text(c, words)).FontFeatures("tnum").TextColor(ink).NoWrap() })
-			if b.Clicked() {
+			b.Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
+			})
+			b.OnClick(func() {
 				s.navigate(route{kind: "stats-top", id: string(kind)})
-			}
+			})
 		})
 		body()
 	})
@@ -611,10 +645,10 @@ func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title, note st
 
 // statsCardRow is one row of cards, cols wide: a row the period cannot
 // fill keeps its columns' width.
-func (s *Shell) statsCardRow(c *ui.Context, key string, cols, n int, card func(i int)) {
-	ui.Row(c.Key(key)).Gap(statsRowGap).AlignItems(ui.Start).Children(func() {
+func (s *Shell) statsCardRow(key string, cols, n int, card func(i int)) {
+	ui.Row().Key(key).Style(style.Gap(statsRowGap), style.Align(style.Start)).Children(func() {
 		for col := range cols {
-			ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 				if col < n {
 					card(col)
 				}
@@ -646,7 +680,7 @@ type statsTotal struct {
 // statsTotals is the Overview's band of five numbers, each over how it
 // moved against the range before: Minutes the hero and four beside it
 // (aria.fm-wl67.28).
-func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
+func (s *Shell) statsTotals(st *statsState, o *history.Overview, w float32) {
 	t, p := o.Totals, o.Previous
 	before := " " + st.before()
 	moved := func(label string, glyph *ui.SVG, now, was int64) statsTotal {
@@ -662,7 +696,7 @@ func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, 
 	}
 	minutes := moved("Minutes", icon("clock"), t.Ms/60_000, p.Ms/60_000)
 	minutes.hero = true
-	s.statsBand(c, "stats-totals", w, []statsTotal{
+	s.statsBand("stats-totals", w, []statsTotal{
 		minutes,
 		moved("Plays", solidIcon("play"), int64(t.Count), int64(p.Count)),
 		moved("Tracks", quarterNote(), int64(t.Tracks), int64(p.Tracks)),
@@ -697,7 +731,8 @@ const (
 // How many stand in a row follows the room the page has, not the numbers,
 // so a period with longer numbers is laid out as any other; a number too
 // long for its card is set smaller on the same line, never cut short.
-func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTotal, narrow []int) {
+func (s *Shell) statsBand(key string, w float32, cells []statsTotal, narrow []int) {
+	c := ui.Current()
 	const gap, padX = 12, 20
 	tiled := cells[0].glyph != nil
 	span := func(ce statsTotal) float32 {
@@ -742,7 +777,8 @@ func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTot
 		next += n
 	}
 	measure := func(text string, px float32, weight int) float32 {
-		need, _ := c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: px, Weight: weight, LetterSpacing: bodyTracking})
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		need, _ := c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(px), style.FontWeight(style.Weight(weight)), style.LetterSpacing(bodyTracking))})
 		return need
 	}
 	// The pill a change is drawn in, and the arrow before it.
@@ -792,18 +828,18 @@ func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTot
 		need := measure(comma(int(ce.value)), hero.px, 300) + 12 + pillW(ce) + 8 + measure(strings.TrimSpace(ce.rest), text13.px, 0)
 		return need <= heroRoom
 	}
-	ui.Column(c.Key(key)).Gap(gap).Children(func() {
+	ui.Column().Key(key).Style(style.Gap(gap)).Children(func() {
 		next := 0
 		for ri, n := range rows {
-			ui.Row(c).Key(ri).Gap(gap).AlignItems(ui.Stretch).Children(func() {
+			ui.Row().Key(ri).Style(style.Gap(gap), style.Align(style.Stretch)).Children(func() {
 				for _, ce := range cells[next : next+n] {
 					switch {
 					case ce.hero:
-						s.statsTile(c, ce, hero, padX, heroSpelled(ce))
+						s.statsTile(ce, hero, padX, heroSpelled(ce))
 					case tiled:
-						s.statsTile(c, ce, size, padX, false)
+						s.statsTile(ce, size, padX, false)
 					default:
-						s.statsCard(c, ce, size, padX, spelled)
+						s.statsCard(ce, size, padX, spelled)
 					}
 				}
 			})
@@ -814,14 +850,14 @@ func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTot
 
 // statsCard is a card of the Recap's band: its label, its number, and the
 // line under it, the word alone where the line does not fit.
-func (s *Shell) statsCard(c *ui.Context, ce statsTotal, size textSize, padX float32, spelled bool) {
+func (s *Shell) statsCard(ce statsTotal, size textSize, padX float32, spelled bool) {
 	k := &s.k
-	ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, padX, 18, padX).Gap(6).Radius(roundMD).
-		BorderWidth(1).BorderColor(k.Border).Children(func() {
-		text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
-			Font(fontMono).TextColor(k.MutedForeground)
-		size.on(ui.Text(c, comma(int(ce.value)))).FontWeight(300).FontFeatures("tnum").SingleLine()
-		ui.Row(c).Key("moved").Height(textXS.line).MinWidth(0).Children(func() {
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground))
+		size.on(ui.Text(comma(int(ce.value)))).Style(style.FontWeight(300), style.FontFeatures("tnum"), style.SingleLine(true))
+		ui.Row().Key("moved").Style(style.Height(textXS.line), style.MinWidth(0)).Children(func() {
 			if ce.word == "" {
 				return
 			}
@@ -829,11 +865,11 @@ func (s *Shell) statsCard(c *ui.Context, ce statsTotal, size textSize, padX floa
 			if ce.strong {
 				ink = k.Foreground
 			}
-			spans := []ui.Span{{Text: ce.word, Color: ink}}
+			spans := []ui.Span{{Text: ce.word, Style: style.TextColor(ink)}}
 			if spelled {
-				spans = append(spans, ui.Span{Text: ce.rest, Color: k.MutedForeground})
+				spans = append(spans, ui.Span{Text: ce.rest, Style: style.TextColor(k.MutedForeground)})
 			}
-			line := textXS.on(ui.RichText(c, spans...)).FontFeatures("tnum").SingleLine().MinWidth(0)
+			line := textXS.on(ui.Spans(spans)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0))
 			if !spelled {
 				line.Tooltip(ce.word + ce.rest)
 			}
@@ -846,56 +882,62 @@ func (s *Shell) statsCard(c *ui.Context, ce statsTotal, size textSize, padX floa
 // the change, or beside it on the hero, which is filled with a rose wash
 // and a large faint clock cut off at its corner. A tile holds still: no
 // lift, no scale.
-func (s *Shell) statsTile(c *ui.Context, ce statsTotal, size textSize, padX float32, spelled bool) {
+func (s *Shell) statsTile(ce statsTotal, size textSize, padX float32, spelled bool) {
 	const gap = 12
 	// The tile's place in its row is a bare box: the layout counts padding
 	// and border on top of a basis, so they are drawn inside it, and the
 	// hero is two columns and a gap whatever they are.
-	slot := ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0)
+	slot := ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
 	if ce.hero {
+		// TODO(mygo 1.0): .Basis is an attribute now: put s.Basis(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 		slot.Grow(2).Basis(gap)
 	}
-	slot.Children(func() { s.statsTileBody(c, ce, size, padX, spelled) })
+	slot.Children(func() { s.statsTileBody(ce, size, padX, spelled) })
 }
 
 // statsTileBody is the tile in its slot.
-func (s *Shell) statsTileBody(c *ui.Context, ce statsTotal, size textSize, padX float32, spelled bool) {
+func (s *Shell) statsTileBody(ce statsTotal, size textSize, padX float32, spelled bool) {
 	k := &s.k
-	tile := ui.Column(c).Key("tile").Height(statsTileH).MinWidth(0).Padding(18, padX, 18, padX).
-		Justify(ui.SpaceBetween).Radius(rounded).BorderWidth(1).BorderColor(k.Border)
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	tile := ui.Column().Key("tile").Style(style.Height(statsTileH), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Justify(style.SpaceBetween), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border))
 	if ce.hero {
+		// TODO(mygo 1.0): .LinearGradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
 		tile.Clip().LinearGradient(ui.LinearGradient{
 			From: lerpColor(k.Card, k.Primary, 0.14), To: k.Card, Angle: 135, End: 0.6,
 		})
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		tile.Background(k.Card)
 	}
 	tile.Children(func() {
 		if ce.hero {
-			ui.Icon(c, thinIcon("clock", 1)).FontSize(150).Absolute().Right(-34).Bottom(-40).
-				TextColor(theme.WithAlpha(k.Primary, 0.16))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Primary, 0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(thinIcon("clock", 1)).Style(style.FontSize(150), style.Position(style.Absolute), style.Right(-34), style.Bottom(-40), style.TextColor(theme.WithAlpha(k.Primary, 0.16)))
 		}
-		ui.Row(c).Key("head").Gap(10).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			ui.Row(c).Key("chip").Size(30, 30).Shrink(0).Radius(9).Background(theme.WithAlpha(k.Primary, 0.14)).
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, ce.glyph).FontSize(16).TextColor(k.Primary)
+		ui.Row().Key("head").Style(style.Gap(10), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Primary, 0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key("chip").Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Radius(9), style.Background(theme.WithAlpha(k.Primary, 0.14)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(ce.glyph).Style(style.FontSize(16), style.TextColor(k.Primary))
 			})
-			text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
-				Font(fontMono).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
 		})
 		number := func() {
-			size.on(ui.Text(c, comma(int(ce.value)))).FontWeight(300).FontFeatures("tnum").SingleLine().Shrink(0)
+			size.on(ui.Text(comma(int(ce.value)))).Style(style.FontWeight(300), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
 		}
 		if ce.hero {
-			ui.Row(c).Key("foot").Gap(12).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
+			ui.Row().Key("foot").Style(style.Gap(12), style.Align(style.Baseline), style.MinWidth(0)).Children(func() {
 				number()
-				s.statsMoved(c, ce, spelled)
+				s.statsMoved(ce, spelled)
 			})
 			return
 		}
-		ui.Column(c).Key("foot").Gap(6).MinWidth(0).Children(func() {
+		ui.Column().Key("foot").Style(style.Gap(6), style.MinWidth(0)).Children(func() {
 			number()
-			s.statsMoved(c, ce, false)
+			s.statsMoved(ce, false)
 		})
 	})
 }
@@ -906,9 +948,9 @@ func (s *Shell) statsTileBody(c *ui.Context, ce statsTotal, size textSize, padX 
 // on the color alone. Spelled, the line goes on in the quieter ink; where
 // it does not, the whole of it is the tooltip. No change leaves the line
 // empty (aria.fm-wl67.28).
-func (s *Shell) statsMoved(c *ui.Context, ce statsTotal, spelled bool) {
+func (s *Shell) statsMoved(ce statsTotal, spelled bool) {
 	k := &s.k
-	line := ui.Row(c).Key("moved").Height(statsPillH).Gap(8).AlignItems(ui.Center).MinWidth(0)
+	line := ui.Row().Key("moved").Style(style.Height(statsPillH), style.Gap(8), style.Align(style.Center), style.MinWidth(0))
 	if ce.word != "" && !spelled {
 		line.Tooltip(ce.word + ce.rest)
 	}
@@ -920,15 +962,18 @@ func (s *Shell) statsMoved(c *ui.Context, ce statsTotal, spelled bool) {
 		if ce.dir < 0 {
 			ink, tint, arrow = k.Negative, k.NegativeTint, "arrow-down-right"
 		}
-		ui.Row(c).Key("change").Gap(statsArrowGap).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Icon(c, thinIcon(arrow, 2.5)).FontSize(statsArrow).TextColor(ink)
-			ui.Row(c).Key("pill").Height(statsPillH).Padding(0, statsPillPadX, 0, statsPillPadX).Radius(statsPillH / 2).
-				Background(tint).AlignItems(ui.Center).Children(func() {
-				textXS.on(ui.Text(c, ce.word)).FontWeight(500).FontFeatures("tnum").TextColor(ink).NoWrap()
+		ui.Row().Key("change").Style(style.Gap(statsArrowGap), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(thinIcon(arrow, 2.5)).Style(style.FontSize(statsArrow), style.TextColor(ink))
+			// TODO(mygo 1.0): .Background(tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key("pill").Style(style.Height(statsPillH), style.Padding(0, statsPillPadX, 0, statsPillPadX), style.Radius(statsPillH/2), style.Background(tint), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(ce.word)).Style(style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
 			})
 		})
 		if spelled {
-			text13.on(ui.Text(c, strings.TrimSpace(ce.rest))).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text13.on(ui.Text(strings.TrimSpace(ce.rest))).Style(style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
 		}
 	})
 }
@@ -986,13 +1031,15 @@ func refID(ref string) string {
 
 // statsCardLines are a card's two lines: the rank and the name, and under
 // the name the plays.
-func (s *Shell) statsCardLines(c *ui.Context, rank int, name, stat string) {
+func (s *Shell) statsCardLines(rank int, name, stat string) {
 	k := &s.k
-	ui.Row(c).Margin(10, 0, 0, 0).Gap(8).AlignItems(ui.Baseline).Children(func() {
-		text11.on(ui.Text(c, itoa(rank))).Font(fontMono).FontFeatures("tnum").TextColor(k.MutedForeground).Shrink(0)
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-			textSM.on(ui.Text(c, name)).SingleLine().MinWidth(0)
-			text11.on(ui.Text(c, stat)).Font(fontMono).FontFeatures("tnum").TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+	ui.Row().Style(style.Margin(10, 0, 0, 0), style.Gap(8), style.Align(style.Baseline)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		text11.on(ui.Text(itoa(rank))).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
+			textSM.on(ui.Text(name)).Style(style.SingleLine(true), style.MinWidth(0))
+			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text11.on(ui.Text(stat)).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 }
@@ -1000,27 +1047,29 @@ func (s *Shell) statsCardLines(c *ui.Context, rank int, name, stat string) {
 // statsArtistCard is one of the top artists: the picture the artist page
 // has, the rank and name, and the plays. An artist the log only has a name
 // for has no page to open.
-func (s *Shell) statsArtistCard(c *ui.Context, it *history.TopItem, rank int, by history.Order) {
-	s.statsArtist(c, "stats-artist-"+itoa(rank), it, func() { s.statsCardLines(c, rank, it.Name, statsStat(it, by)) })
+func (s *Shell) statsArtistCard(it *history.TopItem, rank int, by history.Order) {
+	s.statsArtist("stats-artist-"+itoa(rank), it, func() { s.statsCardLines(rank, it.Name, statsStat(it, by)) })
 }
 
 // statsArtist is an artist as a card: the picture, and under it lines.
-func (s *Shell) statsArtist(c *ui.Context, key string, it *history.TopItem, lines func()) {
+func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 	k := &s.k
 	id := refID(it.Ref)
 	var ar *types.Artist
 	if id != "" {
 		ar, _, _ = load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
 	}
-	b := ui.ButtonBase(c.Key(key)).Justify(ui.Start).Label(it.Name).Disabled(id == "")
+	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "")
 	if id != "" {
-		b.Cursor(ui.CursorPointer)
-		if b.Clicked() {
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		b.Cursor(style.CursorPointer)
+		b.OnClick(func() {
 			if ar != nil {
 				s.hintArtist(ar)
 			}
 			s.navArtist(id)
-		}
+		})
+		// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 		if ar != nil && b.RightClicked() {
 			s.openArtistMenu(b, ar)
 		}
@@ -1030,9 +1079,10 @@ func (s *Shell) statsArtist(c *ui.Context, key string, it *history.TopItem, line
 		url = artURL(ar.Images, "large")
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, url, it.Name, roundFull, false, false, func() {
-				ui.Icon(c, thinIcon("user", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			s.cardCover(url, it.Name, roundFull, false, false, func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(thinIcon("user", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
 			})
 			lines()
 		})
@@ -1040,22 +1090,24 @@ func (s *Shell) statsArtist(c *ui.Context, key string, it *history.TopItem, line
 }
 
 // statsAlbumCard is one of the top albums.
-func (s *Shell) statsAlbumCard(c *ui.Context, it *history.TopItem, rank int, by history.Order) {
+func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) {
 	k := &s.k
 	id := refID(it.Ref)
 	var al *types.Album
 	if id != "" {
 		al, _, _ = load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
 	}
-	b := ui.ButtonBase(c.Key("stats-album-" + itoa(rank))).Justify(ui.Start).Label(it.Name).Disabled(id == "")
+	b := ui.ButtonBase().Key("stats-album-" + itoa(rank)).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "")
 	if id != "" {
-		b.Cursor(ui.CursorPointer)
-		if b.Clicked() {
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		b.Cursor(style.CursorPointer)
+		b.OnClick(func() {
 			if al != nil {
 				s.hintAlbum(al)
 			}
 			s.navAlbum(id)
-		}
+		})
+		// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 		if al != nil && b.RightClicked() {
 			s.openAlbumMenu(b, al)
 		}
@@ -1065,11 +1117,12 @@ func (s *Shell) statsAlbumCard(c *ui.Context, it *history.TopItem, rank int, by 
 		url = artURL(al.Images, "large")
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, url, it.Name, roundSM, false, false, func() {
-				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			s.cardCover(url, it.Name, roundSM, false, false, func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(thinIcon("disc-3", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
 			})
-			s.statsCardLines(c, rank, it.Name, statsStat(it, by))
+			s.statsCardLines(rank, it.Name, statsStat(it, by))
 		})
 	})
 }
@@ -1077,12 +1130,12 @@ func (s *Shell) statsAlbumCard(c *ui.Context, it *history.TopItem, rank int, by 
 // statsTracks is the top ten as track rows, each behind its rank and
 // showing its plays where a track list shows the length. From lg they
 // stand two to a row, read across, as the canvas has them.
-func (s *Shell) statsTracks(c *ui.Context, st *statsState, o *history.Overview, n int, w float32) {
+func (s *Shell) statsTracks(st *statsState, o *history.Overview, n int, w float32) {
 	uris := statsTrackURIs(o.Tracks)
 	per := statsTracksPer(w)
-	ui.Column(c.Key("stats-tracks")).Gap(2).Children(func() {
+	ui.Column().Key("stats-tracks").Style(style.Gap(2)).Children(func() {
 		for i := 0; i < n; i += per {
-			s.statsTrackLine(c, o.Tracks[:n], uris, i, per, st.by, w)
+			s.statsTrackLine(o.Tracks[:n], uris, i, per, st.by, w)
 		}
 	})
 }
@@ -1098,7 +1151,7 @@ func statsTracksPer(w float32) int {
 // statsTrackLine is one line of a ranking of tracks: the per from
 // items[from], side by side, each behind its rank. A line the ranking
 // cannot fill keeps its columns' width. A row plays uris from itself.
-func (s *Shell) statsTrackLine(c *ui.Context, items []history.TopItem, uris []string, from, per int, by history.Order, w float32) {
+func (s *Shell) statsTrackLine(items []history.TopItem, uris []string, from, per int, by history.Order, w float32) {
 	k := &s.k
 	cur := ""
 	if s.st.track != nil {
@@ -1109,19 +1162,19 @@ func (s *Shell) statsTrackLine(c *ui.Context, items []history.TopItem, uris []st
 	if len(items) > 99 {
 		rank = 24
 	}
-	ui.Row(c).Key(from).Gap(40).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key(from).Style(style.Gap(40), style.Align(style.Center)).Children(func() {
 		for i := from; i < from+per; i++ {
 			if i >= len(items) {
-				ui.Column(c).Key(i).Grow(1).Basis(0)
+				ui.Column().Key(i).Style(style.Grow(1), style.Basis(0))
 				continue
 			}
 			it := &items[i]
 			t := statsTrack(s, it)
-			ui.Row(c).Key(i).Grow(1).Basis(0).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-				text11.on(ui.Text(c, itoa(i+1))).Width(rank).TextAlign(ui.End).Font(fontMono).FontFeatures("tnum").
-					TextColor(k.MutedForeground).Shrink(0)
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					s.trackRow(c, "stats-track-"+itoa(i), t, trackRowOpts{
+			ui.Row().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+					s.trackRow("stats-track-"+itoa(i), t, trackRowOpts{
 						current:   cur == t.URI,
 						playing:   cur == t.URI && s.st.playing,
 						pending:   s.pendingPlayURI == t.URI,
@@ -1154,7 +1207,7 @@ func statsTrack(s *Shell, it *history.TopItem) *types.Track {
 // statsCharts are the three cards on when the listening happened: the hour
 // of the day, the day of the week, and each day of the period. The first
 // two count plays; the days are shaded by the time listened.
-func (s *Shell) statsCharts(c *ui.Context, st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
+func (s *Shell) statsCharts(st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
 	hours := make([]int, 24)
 	for h := range hours {
 		hours[h] = o.Dates.Hours[h].Count
@@ -1166,33 +1219,34 @@ func (s *Shell) statsCharts(c *ui.Context, st *statsState, o *history.Overview, 
 	}
 	days := statsSpanOf(o, cur, today)
 	card := func(key, title, note string, chart func()) ui.Element {
-		return s.statsChartCard(c, key, title, note, chart)
+		return s.statsChartCard(key, title, note, chart)
 	}
 	byHour := func() ui.Element {
 		return card("hours", "Time of day", "most at "+statsHour(statsPeak(hours)), func() {
-			s.statsBars(c, "Plays by hour of day", hours, 3, statsHour)
-			s.statsAxis(c, ui.SpaceBetween, "12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
+			s.statsBars("Plays by hour of day", hours, 3, statsHour)
+			s.statsAxis(style.SpaceBetween, "12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
 		})
 	}
 	byWeekday := func() ui.Element {
 		return card("weekdays", "Day of week", "most on "+statsWeekday(statsPeak(week)), func() {
-			s.statsBars(c, "Plays by weekday", week, 10, statsWeekday)
-			s.statsAxis(c, ui.SpaceAround, "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+			s.statsBars("Plays by weekday", week, 10, statsWeekday)
+			s.statsAxis(style.SpaceAround, "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 		})
 	}
 	// across is the card's width; the calendar inside it has that less
 	// the card's padding and border.
 	byDay := func(across float32) ui.Element {
 		return card("days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", func() {
-			s.statsCalendar(c, st, days, across-2*statsCardPad-2)
-			textXS.on(ui.Text(c, "Choose a day to see what you played.")).TextColor(s.k.MutedForeground)
+			s.statsCalendar(st, days, across-2*statsCardPad-2)
+			// TODO(mygo 1.0): .TextColor(s.k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Choose a day to see what you played.")).Style(style.TextColor(s.k.MutedForeground))
 		})
 	}
 	// The calendar stands beside the two bar charts, which share a
 	// column: it is as tall as the pair. On a narrow window the three
 	// stack.
 	room := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
-	ui.Column(c.Key("stats-charts")).Gap(12).Children(func() {
+	ui.Column().Key("stats-charts").Style(style.Gap(12)).Children(func() {
 		if w < bpMD {
 			byHour()
 			byWeekday()
@@ -1200,8 +1254,8 @@ func (s *Shell) statsCharts(c *ui.Context, st *statsState, o *history.Overview, 
 			return
 		}
 		across := float32(math.Round(float64(min(max(room*0.4, statsCalMin), statsCalMax))))
-		ui.Row(c).Key("clocks").Gap(12).AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c.Key("stats-bars")).Grow(1).Basis(0).MinWidth(0).Gap(12).Children(func() {
+		ui.Row().Key("clocks").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
+			ui.Column().Key("stats-bars").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(12)).Children(func() {
 				byHour().Grow(1)
 				byWeekday().Grow(1)
 			})
@@ -1218,15 +1272,15 @@ const (
 )
 
 // statsChartCard is a bordered card: its title, what stands out, a chart.
-func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, chart func()) ui.Element {
+func (s *Shell) statsChartCard(key, title, note string, chart func()) ui.Element {
 	k := &s.k
-	card := ui.Column(c.Key("stats-chart-" + key)).MinWidth(0).Padding(statsCardPad).Gap(statsCardGap).Radius(roundMD).
-		BorderWidth(1).BorderColor(k.Border)
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	card := ui.Column().Key("stats-chart-"+key).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border))
 	card.Children(func() {
-		text15.on(ui.RichText(c,
-			ui.Span{Text: title, Color: k.Foreground},
-			ui.Span{Text: " · " + note, Color: k.MutedForeground},
-		)).FontFeatures("tnum")
+		text15.on(ui.RichText(func() {
+			ui.Text(title).Style(style.TextColor(k.Foreground))
+			ui.Text(" · " + note).Style(style.TextColor(k.MutedForeground))
+		})).Style(style.FontFeatures("tnum"))
 		chart()
 	})
 	return card
@@ -1234,15 +1288,15 @@ func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, chart fun
 
 // statsBars is a bar chart of plays: the tallest bar in the foreground,
 // the rest behind it, and each bar's own number in its tooltip.
-func (s *Shell) statsBars(c *ui.Context, label string, counts []int, gap float32, name func(i int) string) {
-	s.statsBarsOf(c, label, counts, gap, func(i int) string { return name(i) + " · " + plural(counts[i], "play") })
+func (s *Shell) statsBars(label string, counts []int, gap float32, name func(i int) string) {
+	s.statsBarsOf(label, counts, gap, func(i int) string { return name(i) + " · " + plural(counts[i], "play") })
 }
 
 // statsBarsOf is a bar chart of any counts, each bar saying tip.
-func (s *Shell) statsBarsOf(c *ui.Context, label string, counts []int, gap float32, tip func(i int) string) {
+func (s *Shell) statsBarsOf(label string, counts []int, gap float32, tip func(i int) string) {
 	k := &s.k
 	top := counts[statsPeak(counts)]
-	ui.Row(c).Height(statsBars).Gap(gap).AlignItems(ui.End).Label(label).Children(func() {
+	ui.Row().Style(style.Height(statsBars), style.Gap(gap), style.Align(style.End)).Label(label).Children(func() {
 		for i, n := range counts {
 			high := float32(2)
 			ink := theme.WithAlpha(k.Foreground, 0.45)
@@ -1252,16 +1306,18 @@ func (s *Shell) statsBarsOf(c *ui.Context, label string, counts []int, gap float
 			if n == top && top > 0 {
 				ink = k.Foreground
 			}
-			ui.Box(c).Key(i).Grow(1).Basis(0).Height(high).Radius(2).Background(ink).Tooltip(tip(i))
+			// TODO(mygo 1.0): .Background(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Key(i).Style(style.Grow(1), style.Basis(0), style.Height(high), style.Radius(2), style.Background(ink)).Tooltip(tip(i))
 		}
 	})
 }
 
 // statsAxis is the row of labels under a bar chart.
-func (s *Shell) statsAxis(c *ui.Context, justify ui.Align, labels ...string) {
-	ui.Row(c).Justify(justify).Children(func() {
+func (s *Shell) statsAxis(justify style.Alignment, labels ...string) {
+	ui.Row().Style(style.Justify(justify)).Children(func() {
 		for _, l := range labels {
-			text10.on(ui.Text(c, l)).Font(fontMono).TextColor(s.k.MutedForeground)
+			// TODO(mygo 1.0): .TextColor(s.k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text10.on(ui.Text(l)).Style(style.Font(fontMono), style.TextColor(s.k.MutedForeground))
 		}
 	})
 }

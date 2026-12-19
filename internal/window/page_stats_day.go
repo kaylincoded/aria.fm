@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -22,6 +23,7 @@ func init() { registerPage("stats-day", (*Shell).statsDayPage) }
 // for the Overview where it was left: a day used to open the Recents tab
 // in the Overview's place, and nothing led back.
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // statsDayState is what a day's page keeps between frames.
 type statsDayState struct {
 	// day is noon of the day shown: the route's, until a step changes it.
@@ -52,7 +54,8 @@ func (st *statsDayState) refresh(s *Shell) {
 	st.keys = st.keys[:0]
 }
 
-func (s *Shell) statsDayPage(c *ui.Context, r route, w float32) {
+func (s *Shell) statsDayPage(r route, w float32) {
+	c := ui.Current()
 	k := &s.k
 	st := pageState(s, r, func() *statsDayState { return &statsDayState{} })
 	now := c.Now()
@@ -145,33 +148,36 @@ func (s *Shell) statsDayPage(c *ui.Context, r route, w float32) {
 	if st.day.Year() != now.Year() {
 		longest += ", 2000"
 	}
-	size, beside := statsDayNameFit(room, 2*statsControl+6+statsPlayWidth(c, "Play the day")+2*12, func(size textSize) float32 {
-		wide, _ := c.MeasureText(0, ui.Span{Text: longest, Font: fontSans, Size: size.px, Weight: 300, LetterSpacing: bodyTracking})
+	size, beside := statsDayNameFit(room, 2*statsControl+6+statsPlayWidth("Play the day")+2*12, func(size textSize) float32 {
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		wide, _ := c.MeasureText(0, ui.Span{Text: longest, Style: style.Of(style.Font(fontSans), style.FontSize(size.px), style.FontWeight(300), style.LetterSpacing(bodyTracking))})
 		return wide + 2
 	})
 	name := func() {
-		col := ui.Column(c.Key("stats-day-name")).MinWidth(0).Gap(8)
+		col := ui.Column().Key("stats-day-name").Style(style.MinWidth(0), style.Gap(8))
 		if beside {
+			// TODO(mygo 1.0): .Basis is an attribute now: put s.Basis(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 			col.Grow(1).Basis(0)
 		}
 		col.Children(func() {
 			// The line is there before the day is read: the name under
 			// it does not move when it arrives.
-			text10.on(ui.Text(c.Key("stats-day-sum"), caption)).Height(text10.line).Font(fontMono).FontFeatures("tnum").
-				LetterSpacing(0.1 * text10.px).TextColor(k.MutedForeground).NoWrap()
-			size.on(ui.Text(c.Key("stats-day-title"), statsDayTitle(st.day, now))).FontWeight(300).SingleLine().MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text10.on(ui.Text(caption).Key("stats-day-sum")).Style(style.Height(text10.line), style.Font(fontMono), style.FontFeatures("tnum"), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.NoWrap(true))
+			size.on(ui.Text(statsDayTitle(st.day, now)).Key("stats-day-title")).Style(style.FontWeight(300), style.SingleLine(true), style.MinWidth(0))
 		})
 	}
 	step := func(by int) {
 		st.day = st.day.AddDate(0, 0, by)
-		st.list.ScrollTo(0, ui.Start)
+		st.list.ScrollTo(0, style.Start)
 	}
 	steps := func() {
-		ui.Row(c.Key("stats-day-steps")).Shrink(0).Gap(6).Children(func() {
-			if s.statsStep(c, "day-before", "The day before", "chevron-left", statsControl, first) {
+		ui.Row().Key("stats-day-steps").Style(style.NoShrink(true), style.Gap(6)).Children(func() {
+			if s.statsStep("day-before", "The day before", "chevron-left", statsControl, first) {
 				step(-1)
 			}
-			if s.statsStep(c, "day-after", "The day after", "chevron-right", statsControl, last) {
+			if s.statsStep("day-after", "The day after", "chevron-right", statsControl, last) {
 				step(1)
 			}
 		})
@@ -182,51 +188,54 @@ func (s *Shell) statsDayPage(c *ui.Context, r route, w float32) {
 			label = "Play the day"
 		}
 		// From the top of the list down, as a click on its first row.
-		if s.statsPlay(c, "stats-play-day", label, "Play the day") {
+		if s.statsPlay("stats-play-day", label, "Play the day") {
 			s.playTrackList(statsFeedURIs(rows, 0), "")
 		}
 	}
 	remove := func(id int64) { s.removeFromHistory(id, func() { st.refresh(s) }) }
 
-	ui.Column(c.Key("stats-day-page")).Grow(1).MinHeight(0).Children(func() {
+	ui.Column().Key("stats-day-page").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		// The header is not part of what scrolls, as the Stats page's is
 		// not (aria.fm-wl67.21).
-		head := ui.Column(c.Key("stats-day-header")).Shrink(0).Padding(24, px+scrollGutter, 16, px).Gap(16).Background(k.Background)
+		// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		head := ui.Column().Key("stats-day-header").Style(style.NoShrink(true), style.Padding(24, px+scrollGutter, 16, px), style.Gap(16), style.Background(k.Background))
 		head.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !beside {
 				name()
-				ui.Row(c.Key("stats-day-controls")).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Row().Key("stats-day-controls").Style(style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					steps()
 					play()
 				})
 				return
 			}
-			ui.Row(c.Key("stats-day-controls")).Gap(12).AlignItems(ui.End).Children(func() {
+			ui.Row().Key("stats-day-controls").Style(style.Gap(12), style.Align(style.End)).Children(func() {
 				name()
 				steps()
 				play()
 			})
 		})
 		tail := func() {
-			ui.Column(c.Key("stats-day-tail")).Padding(24, 0, 0, 0).Children(func() {
+			ui.Column().Key("stats-day-tail").Style(style.Padding(24, 0, 0, 0)).Children(func() {
 				switch {
 				case failed != nil:
-					s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Couldn't read your listening history", formatError(failed, "Could not read the history"), nil)
 				case !read:
-					s.skeletonRows(c, 6)
+					s.skeletonRows(6)
 				case len(rows) == 0:
-					s.emptyState(c, "stats-day-empty", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-day-empty", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing played on this day.", "", nil)
 				default:
-					textXS.on(ui.Text(c, "Right-click any row to remove it from your history.")).TextColor(k.MutedForeground)
+					// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text("Right-click any row to remove it from your history.")).Style(style.TextColor(k.MutedForeground))
 				}
 			})
 		}
 		key := func(i int) string { return "play-" + itoa(int(rows[i].play.ID)) }
-		s.headedList(c, &st.list, len(rows), key, func() { ui.Box(c.Key("stats-day-head")) }, func(i int) {
-			s.statsPlayRow(c, rows, i, now, w, remove)
-		}, tail).Grow(1).MinHeight(0).Padding(statsBodyTop-listGap, px+scrollGutter, 48, px).Gap(listGap)
+		s.headedList(&st.list, len(rows), key, func() { ui.Box().Key("stats-day-head") }, func(i int) {
+			s.statsPlayRow(rows, i, now, w, remove)
+		}, tail).Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop-listGap, px+scrollGutter, 48, px), style.Gap(listGap))
 	})
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/imgproxy"
@@ -31,10 +32,12 @@ const frostOpacity = 0.12
 // stage the box of the page's scroll container, which the hero layer is
 // aligned to.
 // pad is the panel's own padding (the className's p-2 and the like).
-func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pad float32, fn func()) {
+func (s *Shell) frostPanel(key, heroURL string, stage ui.Rect, pad float32, fn func()) {
+	c := ui.Current()
 	k := &s.k
-	panel := ui.Column(c.Key("frost-" + key)).Clip().Radius(rounded).
-		BorderWidth(1).BorderColor(theme.WithAlpha(k.Border, 0.5)).Background(theme.WithAlpha(k.Card, 0.4))
+	// TODO(mygo 1.0): .BorderColor(theme.WithAlpha(k.Border, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Card, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := ui.Column().Key("frost-"+key).Style(style.Overflow(style.Clip), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(theme.WithAlpha(k.Border, 0.5)), style.Background(theme.WithAlpha(k.Card, 0.4)))
 	// The scroller's box, not the panel's: the frost is the hero layer
 	// seen through the panel, so it stays where the scroller is while the
 	// panel scrolls across it, as FrostPanel's translate(-left, scrollTop -
@@ -43,19 +46,20 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 	// every frame of a scroll, and placing the frost from it drew it a
 	// frame behind — the flicker on scroll.
 	bmp := s.art.frost(heroURL)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
 	// FrostPanel fades its copy in over 300ms once it has loaded. The fade
 	// follows the bitmap alone: a frost already in hand, as on a page
 	// visited before, starts whole rather than fading in again behind a
 	// first frame that has no scroller box to place it by (aria.fm-9qcw).
-	fade := imgFade(c, panel, bmp != nil)
+	fade := imgFade(panel, bmp != nil)
 	if bmp != nil {
 		// Painted as the panel's background, under its rows, as the
 		// TSX's <img> sits under the relative content div: an element
 		// for it would paint over the rows and take their clicks and
 		// hover, since MyGo stacks absolute children above the flow.
 		place := frostPlacer(bmp, stage, ww, wh)
-		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
+		tint := style.RGBA(255, 255, 255, frostOpacity*fade)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
 			at, ok := place(p)
 			if !ok {
@@ -67,7 +71,7 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 		})
 	}
 	panel.Children(func() {
-		ui.Column(c.Key("content")).Padding(pad).Children(fn)
+		ui.Column().Key("content").Style(style.Padding(pad)).Children(fn)
 	})
 }
 

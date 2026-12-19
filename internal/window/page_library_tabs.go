@@ -3,6 +3,7 @@ package window
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -23,51 +24,51 @@ func init() {
 	libraryTabs["playlists"] = (*Shell).playlistsTab
 }
 
-func (s *Shell) albumsTab(c *ui.Context, w float32, q string) {
+func (s *Shell) albumsTab(w float32, q string) {
 	defer s.asking("tab:albums")()
 	all, loaded := s.savedAlbums()
 	items := all
 	if q != "" {
 		items = pick(all, s.songs.picks["albums"])
 	}
-	s.cardGrid(c, s.tabList("albums"), w, len(items), func(i int) {
-		s.albumCard(c, &items[i], q)
+	s.cardGrid(s.tabList("albums"), w, len(items), func(i int) {
+		s.albumCard(&items[i], q)
 	}, func() {
 		switch {
 		case q != "":
-			s.noMatches(c)
+			s.noMatches()
 		case !loaded:
-			s.librarySkeleton(c, w, false)
+			s.librarySkeleton(w, false)
 		default:
-			s.emptyState(c, "empty", thinIcon("disc-3", 1.25), 40, "No saved albums",
+			s.emptyState("empty", thinIcon("disc-3", 1.25), 40, "No saved albums",
 				"Save an album from its page or right-click menu and it'll show up here.", nil)
 		}
 	})
 }
 
-func (s *Shell) artistsTab(c *ui.Context, w float32, q string) {
+func (s *Shell) artistsTab(w float32, q string) {
 	defer s.asking("tab:artists")()
 	all, loaded := s.followedArtists()
 	items := all
 	if q != "" {
 		items = pick(all, s.songs.picks["artists"])
 	}
-	s.cardGrid(c, s.tabList("artists"), w, len(items), func(i int) {
-		s.artistCard(c, &items[i], q)
+	s.cardGrid(s.tabList("artists"), w, len(items), func(i int) {
+		s.artistCard(&items[i], q)
 	}, func() {
 		switch {
 		case q != "":
-			s.noMatches(c)
+			s.noMatches()
 		case !loaded:
-			s.librarySkeleton(c, w, true)
+			s.librarySkeleton(w, true)
 		default:
-			s.emptyState(c, "empty", thinIcon("mic-2", 1.25), 40, "Not following anyone yet",
+			s.emptyState("empty", thinIcon("mic-2", 1.25), 40, "Not following anyone yet",
 				"Follow an artist from their page or right-click menu to see them here.", nil)
 		}
 	})
 }
 
-func (s *Shell) playlistsTab(c *ui.Context, w float32, q string) {
+func (s *Shell) playlistsTab(w float32, q string) {
 	defer s.asking("tab:playlists")()
 	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	all, loaded := s.userPlaylists()
@@ -75,16 +76,16 @@ func (s *Shell) playlistsTab(c *ui.Context, w float32, q string) {
 	if q != "" {
 		items = pick(all, s.songs.picks["playlists"])
 	}
-	s.cardGrid(c, s.tabList("playlists"), w, len(items), func(i int) {
-		s.playlistCard(c, &items[i], q)
+	s.cardGrid(s.tabList("playlists"), w, len(items), func(i int) {
+		s.playlistCard(&items[i], q)
 	}, func() {
 		switch {
 		case q != "":
-			s.noMatches(c)
+			s.noMatches()
 		case !loaded:
-			s.librarySkeleton(c, w, false)
+			s.librarySkeleton(w, false)
 		default:
-			s.emptyState(c, "empty", thinIcon("list-music", 1.25), 40, "No playlists",
+			s.emptyState("empty", thinIcon("list-music", 1.25), 40, "No playlists",
 				"Create one from any track's "+quoted("Add to playlist")+" menu.", nil)
 		}
 	})
@@ -93,22 +94,25 @@ func (s *Shell) playlistsTab(c *ui.Context, w float32, q string) {
 // noMatches is LibraryPage's NoMatches: zero matches is a fork, not a dead
 // end — the query goes to the catalog Search page so the listener never
 // retypes what the library didn't have.
-func (s *Shell) noMatches(c *ui.Context) {
+func (s *Shell) noMatches() {
 	k := &s.k
 	query := strings.TrimSpace(s.songs.filter)
-	s.emptyState(c, "empty", thinIcon("search-x", 1.25), 40, "Nothing in your library for "+quoted(query),
+	s.emptyState("empty", thinIcon("search-x", 1.25), 40, "Nothing in your library for "+quoted(query),
 		"It might still be out there — the catalog is a bigger room.", func() {
-			b := ui.ButtonBase(c.Key("search-catalog")).PaddingX(16).PaddingY(8).Radius(roundFull).
-				Background(k.Card).BorderWidth(1).Label("Search the catalog instead")
+			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			b := ui.ButtonBase().Key("search-catalog").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.Background(k.Card), style.BorderWidth(1)).Label("Search the catalog instead")
 			border := k.Border
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
 				border = theme.WithAlpha(k.MutedForeground, 0.4)
 			}
-			if b.Clicked() {
+			b.OnClick(func() {
 				s.searchCatalog(query)
-			}
+			})
+			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			b.BorderColor(border).Children(func() {
-				textSM.on(ui.Text(c, "Search the catalog instead")).TextColor(k.Foreground)
+				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text("Search the catalog instead")).Style(style.TextColor(k.Foreground))
 			})
 		})
 }
@@ -151,6 +155,7 @@ func (s *Shell) warmLibraryTabs() {
 	s.userPlaylists()
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // tabList is the ListState a tab keeps its place and its rows' state in.
 func (s *Shell) tabList(name string) *ui.ListState {
 	if s.songs.grids == nil {
@@ -171,7 +176,8 @@ func (s *Shell) tabList(name string) *ui.ListState {
 // whole-library fetch the pools match against, kicked on first use. The
 // pause is the 0.8.x app's: matching the whole library on every keystroke
 // is work nobody asked for.
-func (s *Shell) filterQuery(c *ui.Context) string {
+func (s *Shell) filterQuery() string {
+	c := ui.Current()
 	p := &s.songs
 	q := normQuery(strings.TrimSpace(p.filter))
 	if q == "" {
@@ -189,6 +195,7 @@ func (s *Shell) filterQuery(c *ui.Context) string {
 	_, _, _ = load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
 	if q != p.filterQ {
 		if wait := p.filterAt.Sub(c.Now()); wait > 0 {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(wait)
 			return p.filterQ
 		}
@@ -440,7 +447,7 @@ func (h *entityHints) trim(kind, id string, limit int, drop func(string)) {
 
 // librarySkeleton is a tab's SkeletonGrid: two whole rows of placeholder
 // cards, as many to a row as the tab's grid has (aria.fm-0hrx.34).
-func (s *Shell) librarySkeleton(c *ui.Context, w float32, round bool) {
+func (s *Shell) librarySkeleton(w float32, round bool) {
 	cols := s.pageColumns(w)
-	s.skeletonGrid(c, cols, 2*cols, round)
+	s.skeletonGrid(cols, 2*cols, round)
 }

@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -92,7 +93,8 @@ func heroRouteKind(kind string) bool { return kind == "artist" || kind == "album
 // heroBackdrop is HeroBackdropLayer, drawn behind the page stack. A primary
 // route collapses it, as PageStack's visible does with no detail card in
 // front.
-func (s *Shell) heroBackdrop(c *ui.Context, r route) {
+func (s *Shell) heroBackdrop(r route) {
+	c := ui.Current()
 	k := &s.k
 	if r.primary() {
 		return
@@ -104,34 +106,37 @@ func (s *Shell) heroBackdrop(c *ui.Context, r route) {
 	} else {
 		h.shown = url
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, wh := c.Size()
-	now, reduced := c.Now(), reduceMotion(c)
+	now, reduced := c.Now(), reduceMotion()
 	h.fade.want(url, now)
 	fromFade, toFade, again := h.fade.poses(now, reduced)
 	// From the same cover the photo uses (useAlbumPalette); the shader lerps
 	// toward new colors itself, so it needs no cross-fade.
 	pal := s.art.palette(url)
-	ui.Box(c.Key("hero")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().PassThrough().Children(func() {
+	ui.Box().Key("hero").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
 		// The window's height, top-anchored, so the crop depends on the
 		// window and not the stage, which shrinks when the bar appears.
-		media := ui.Box(c.Key("media")).Absolute().Top(0).Left(0).Right(0).Height(wh).Clip()
+		// TODO(mygo 1.0): .Height(wh) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		media := ui.Box().Key("media").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(wh), style.Overflow(style.Clip))
 		h.box = media.LayoutBounds()
 		media.Children(func() {
 			// The outgoing hero, full under the incoming one so only the
 			// top layer animates; with none incoming it fades out to the
 			// dark backing. Each is keyed by its URL, as the component's.
 			if h.fade.from != "" {
-				s.heroMedia(c, h.fade.from, fromFade, reduced)
+				s.heroMedia(h.fade.from, fromFade, reduced)
 			}
 			if h.fade.to != "" {
-				s.heroMedia(c, h.fade.to, toFade, reduced)
+				s.heroMedia(h.fade.to, toFade, reduced)
 			}
 		})
 		// Living color: the drifting album-palette field, screened over the
 		// cover so only the bright accent pools add colored light. It
 		// holds its colors while a new cover's palette resolves.
-		ui.Box(c.Key("living")).Absolute().Top(0).Left(0).Right(0).Height(wh).Children(func() {
-			s.shaderBackdrop(c, "hero", pal, shaderScreen, shaderOpacity)
+		// TODO(mygo 1.0): .Height(wh) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(wh)).Children(func() {
+			s.shaderBackdrop("hero", pal, shaderScreen, shaderOpacity)
 		})
 		// Scrim for text legibility (aria.fm-6al): full mood behind the
 		// header, deepening to the page background. The upper stops are the
@@ -139,16 +144,18 @@ func (s *Shell) heroBackdrop(c *ui.Context, r route) {
 		// over uncontrolled photography a non-black ground washes instead of
 		// darkening. The last stop is the background, so the hero dissolves
 		// into whatever color the page is with no seam.
-		ui.Box(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).LinearGradient(ui.LinearGradient{
+		// TODO(mygo 1.0): .LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: theme.WithAlpha(k.ScrimArtwork, 0.3), At: 0}, {Color: theme.WithAlpha(k.ScrimArtwork, 0.7), At: 0.55}, {Color: k.Background, At: 1}}}) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.GradientFill(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.GradientFill(ui.LinearGradient{
 			Angle: 180,
 			Stops: []ui.GradientStop{
 				{Color: theme.WithAlpha(k.ScrimArtwork, 0.3), At: 0},
 				{Color: theme.WithAlpha(k.ScrimArtwork, 0.7), At: 0.55},
 				{Color: k.Background, At: 1},
 			},
-		})
+		}))
 	})
 	if again > 0 {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(again)
 	}
 }
@@ -156,40 +163,47 @@ func (s *Shell) heroBackdrop(c *ui.Context, r route) {
 // heroMedia is HeroMedia: one hero's opaque base, its instant palette floor
 // and its photo fading up over them as its bytes arrive, the whole posed at
 // fade (0 opaque, 1 gone) for the cross-fade.
-func (s *Shell) heroMedia(c *ui.Context, src string, fade float32, reduced bool) {
+func (s *Shell) heroMedia(src string, fade float32, reduced bool) {
 	k := &s.k
-	layer := ui.Box(c.Key("hero-media:" + src)).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+	layer := ui.Box().Key("hero-media:"+src).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 	if reduced {
-		layer.Opacity(1 - fade)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		layer.Style(ui.LiveOpacity(1 - fade))
 	} else {
-		layer.AnimatePose(ui.Pose{Fade: fade}, heroCrossfadeAnim)
+		// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade fade was left out)
+		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+		layer.AnimatePose(style.Transform{}, heroCrossfadeAnim)
 	}
 	layer.Children(func() {
 		// Opaque base: the palette floor and photo are 70%, so without it
 		// the outgoing hero would show through mid-fade (aria.fm-wmj1).
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.Background)
+		// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(k.Background))
 		// The instant palette floor, never faded, so the photo's fade-in
 		// has no luminance dip (aria.fm-d7z): the accent glow up top
 		// settling to the dark base.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if floor := s.art.floor(src, s.art.palette(src)); floor != nil {
-			ui.Image(c.Key("floor"), floor).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.FillBox).Opacity(photoOpacity)
+			ui.Image(floor).Fit(ui.FillBox).Key("floor").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Opacity(photoOpacity))
 		}
 		// The photo's slot stands in before its bytes do, so a photo that
 		// arrives fades up; one already decoded when the slot is first
 		// built shows at once (the component's shownSrcs).
 		bmp := s.art.get(src)
-		slot := ui.Box(c.Key("photo")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		slot := ui.Box().Key("photo").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 		photoFade := at(bmp != nil, 0, 1)
 		if reduced {
-			slot.Opacity(1 - photoFade)
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			slot.Style(ui.LiveOpacity(1 - photoFade))
 		} else {
-			slot.AnimatePose(ui.Pose{Fade: photoFade}, heroPhotoAnim)
+			// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade photoFade was left out)
+			slot.AnimatePose(style.Transform{}, heroPhotoAnim)
 		}
 		if bmp != nil {
 			// object-cover at object-position center 20%, which ui.Cover
 			// (centered) can't say: painted, anchored as the frost is.
 			iw, ih := bmp.Size()
-			tint := ui.RGBA(255, 255, 255, photoOpacity)
+			tint := style.RGBA(255, 255, 255, photoOpacity)
 			slot.Draw(func(p *ui.Painter, r ui.Rect) {
 				p.Clip(r, 0, func() {
 					p.ImageRegion(bmp, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), ui.ImageOptions{Tint: tint})

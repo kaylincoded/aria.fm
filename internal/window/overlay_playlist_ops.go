@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -52,13 +53,13 @@ func (s *Shell) deletePlaylist(p *types.Playlist) {
 
 // playlistOpsOverlay draws whichever of the three dialogs is open, in the
 // order the provider renders them.
-func (s *Shell) playlistOpsOverlay(c *ui.Context, w float32) {
+func (s *Shell) playlistOpsOverlay(w float32) {
 	op := featureState(s, "playlistops", newPlaylistOps)
 	if op.editing != nil {
-		s.editDetailsDialog(c, op, w)
+		s.editDetailsDialog(op, w)
 	}
 	if op.deleting != nil {
-		s.deleteConfirmDialog(c, op, w)
+		s.deleteConfirmDialog(op, w)
 	}
 	switch {
 	case s.newPlaylistOpen && !op.armed:
@@ -68,21 +69,21 @@ func (s *Shell) playlistOpsOverlay(c *ui.Context, w float32) {
 		op.armed = false
 	}
 	if s.newPlaylistOpen {
-		s.newPlaylistDialog(c, op, w)
+		s.newPlaylistDialog(op, w)
 	}
 }
 
 // newPlaylistDialog is NewPlaylistModal: a name for the playlist the
 // track menu's "+ New playlist" is seeding with its URIs.
-func (s *Shell) newPlaylistDialog(c *ui.Context, op *playlistOps, w float32) {
+func (s *Shell) newPlaylistDialog(op *playlistOps, w float32) {
 	open := true
-	s.dialog(c, &open, "New playlist", 420, w, func() {
-		s.dialogTitle(c, "New playlist")
+	s.dialog(&open, "New playlist", 420, w, func() {
+		s.dialogTitle("New playlist")
 		// autoFocus and onFocus={select()}: the default name is selected
 		// as the prompt arrives, so typing replaces it
 		// (aria.fm-i24e.19.22).
-		create := s.dialogField(c, "name", "Name", &op.newName, true, &op.selectName)
-		s.dialogButtons(c, op, "Create", "Creating…", op.newName == "", false,
+		create := s.dialogField("name", "Name", &op.newName, true, &op.selectName)
+		s.dialogButtons(op, "Create", "Creating…", op.newName == "", false,
 			func() { s.newPlaylistOpen = false },
 			func() { s.createPlaylist(op) })
 		if create {
@@ -96,23 +97,25 @@ func (s *Shell) newPlaylistDialog(c *ui.Context, op *playlistOps, w float32) {
 
 // editDetailsDialog is EditDetailsModal: the name, description and
 // visibility of a playlist the listener owns.
-func (s *Shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
+func (s *Shell) editDetailsDialog(op *playlistOps, w float32) {
 	k := &s.k
 	open := true
-	s.dialog(c, &open, "Edit playlist details", 460, w, func() {
-		s.dialogTitle(c, "Edit details")
-		s.dialogField(c, "name", "Name", &op.name, true, nil)
-		ui.Column(c).Gap(4).Children(func() {
-			s.dialogLabel(c, "Description")
-			s.dialogInput(textSM.on(ui.TextAreaBase(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description")))
+	s.dialog(&open, "Edit playlist details", 460, w, func() {
+		s.dialogTitle("Edit details")
+		s.dialogField("name", "Name", &op.name, true, nil)
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			s.dialogLabel("Description")
+			// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep op.desc in a *ui.Signal and pass it
+			s.dialogInput(textSM.on(ui.TextAreaBase(&op.desc).Lines(3, 3).Key("desc").Label("Description")))
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textSM.on(ui.Text(c, "Public playlist")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-			if s.toggleSwitch(c, "public", op.public, "Public playlist") {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("Public playlist")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+			if s.toggleSwitch("public", op.public, "Public playlist") {
 				op.public = !op.public
 			}
 		})
-		s.dialogButtons(c, op, "Save", "Saving…", op.name == "", true,
+		s.dialogButtons(op, "Save", "Saving…", op.name == "", true,
 			func() { op.editing = nil },
 			func() { s.savePlaylistDetails(op) })
 	})
@@ -126,17 +129,17 @@ func (s *Shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 // question names it, and under it is what deleting does: how many songs it
 // has, where the list said, and that the people who follow it keep it,
 // since deleting is the owner leaving the playlist (app.UnfollowPlaylist).
-func (s *Shell) deleteConfirmDialog(c *ui.Context, op *playlistOps, w float32) {
+func (s *Shell) deleteConfirmDialog(op *playlistOps, w float32) {
 	k := &s.k
 	open := true
 	// The panel is named by its question, and "Delete playlist" is the
 	// button's alone.
 	title := "Delete " + quoted(op.deleting.Name) + "?"
-	s.dialog(c, &open, title, 400, w, func() {
-		s.dialogTitle(c, title)
-		textXS.on(ui.Text(c, deleteWords(op.deleting))).LineHeight(1.5).
-			TextColor(theme.WithAlpha(k.MutedForeground, 0.9))
-		s.dialogButtons(c, op, "Delete playlist", "Deleting…", false, false,
+	s.dialog(&open, title, 400, w, func() {
+		s.dialogTitle(title)
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textXS.on(ui.Text(deleteWords(op.deleting))).Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.9)))
+		s.dialogButtons(op, "Delete playlist", "Deleting…", false, false,
 			func() { op.deleting = nil },
 			func() { s.confirmDeletePlaylist(op) })
 	})
@@ -156,25 +159,26 @@ func deleteWords(p *types.Playlist) string {
 
 // dialog is playlistOps' modal shell: the scrim over the window, and the
 // card centered on it. A press on the scrim or Escape closes it.
-func (s *Shell) dialog(c *ui.Context, open *bool, label string, width, w float32, body func()) {
+func (s *Shell) dialog(open *bool, label string, width, w float32, body func()) {
 	k := &s.k
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
 		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
-		s.body(panel).Width(min(width, w*0.9)).Padding(20).Gap(16).Radius(rounded).
-			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label(label)
+		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		s.body(panel).Style(style.Width(min(width, w*0.9)), style.Padding(20), style.Gap(16), style.Radius(rounded), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Label(label)
 		body()
 	})
 }
 
-func (s *Shell) dialogTitle(c *ui.Context, title string) {
-	textSM.on(ui.Text(c, title)).FontWeight(500).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
+func (s *Shell) dialogTitle(title string) {
+	// TODO(mygo 1.0): .TextColor(theme.WithAlpha(s.k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	textSM.on(ui.Text(title)).Style(style.FontWeight(500), style.TextColor(theme.WithAlpha(s.k.Foreground, 0.9)))
 }
 
-func (s *Shell) dialogLabel(c *ui.Context, label string) {
-	text10.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(1).
-		TextColor(theme.WithAlpha(s.k.MutedForeground, 0.7))
+func (s *Shell) dialogLabel(label string) {
+	// TODO(mygo 1.0): .TextColor(theme.WithAlpha(s.k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	text10.on(ui.Text(strings.ToUpper(label))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(s.k.MutedForeground, 0.7)))
 }
 
 // dialogInput is the look playlistOps.tsx gives its input and its textarea:
@@ -185,21 +189,28 @@ func (s *Shell) dialogLabel(c *ui.Context, label string) {
 // tall (aria.fm-i24e.23).
 func (s *Shell) dialogInput(in ui.Element) ui.Element {
 	k := &s.k
+	// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .PaddingY is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 	in.PaddingX(12).PaddingY(8).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4)).BorderWidth(1)
 	if in.Focused() {
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		return in.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))
 	}
+	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	return in.BorderColor(k.Border)
 }
 
 // dialogField is a labeled single-line input; it reports Enter, which the
 // new-playlist prompt takes as Create. With selectAll set, the field
 // selects what it holds once, and clears the flag.
-func (s *Shell) dialogField(c *ui.Context, key, label string, value *string, focus bool, selectAll *bool) bool {
+func (s *Shell) dialogField(key, label string, value *string, focus bool, selectAll *bool) bool {
 	submitted := false
-	ui.Column(c).Key(key + "-field").Gap(4).Children(func() {
-		s.dialogLabel(c, label)
-		in := s.dialogInput(textSM.on(ui.TextInputBase(c.Key(key), value).Label(label)))
+	ui.Column().Key(key + "-field").Style(style.Gap(4)).Children(func() {
+		s.dialogLabel(label)
+		in := s.dialogInput(textSM.on(ui.TextInputBase(value).Key(key).Label(label)))
 		if focus {
 			in.AutoFocus()
 		}
@@ -207,6 +218,7 @@ func (s *Shell) dialogField(c *ui.Context, key, label string, value *string, foc
 			*selectAll = false
 			in.SetTextSelection(0, utf8.RuneCountInString(*value))
 		}
+		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 		submitted = in.Submitted()
 	})
 	return submitted
@@ -214,22 +226,27 @@ func (s *Shell) dialogField(c *ui.Context, key, label string, value *string, foc
 
 // dialogButtons are the Cancel / confirm pair every one of the three
 // dialogs ends with; danger draws the confirm in the destructive color.
-func (s *Shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel string, blocked, topMargin bool, cancel, confirm func()) {
+func (s *Shell) dialogButtons(op *playlistOps, label, busyLabel string, blocked, topMargin bool, cancel, confirm func()) {
 	k := &s.k
-	row := ui.Row(c).Key("buttons").Gap(8).Justify(ui.End)
+	row := ui.Row().Key("buttons").Style(style.Gap(8), style.Justify(style.End))
 	if topMargin {
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		row.Margin(4, 0, 0, 0)
 	}
 	row.Children(func() {
-		b := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Label("Cancel")
+		b := ui.ButtonBase().Key("cancel").Style(style.Padding(6, 12, 6, 12)).Label("Cancel")
 		ink := theme.WithAlpha(k.MutedForeground, 0.8)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() {
 			ink = k.Foreground
 		}
-		if b.Clicked() {
+		b.OnClick(func() {
 			cancel()
-		}
-		b.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
+		})
+		b.Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Cancel")).Style(style.TextColor(ink))
+		})
 
 		text, disabled := label, op.busy || blocked
 		if op.busy {
@@ -239,16 +256,20 @@ func (s *Shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 		if strings.HasPrefix(label, "Delete") {
 			ink2, bg = k.DestructiveFg, k.Destructive
 		}
-		d := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).
+		d := ui.ButtonBase().Key("confirm").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull)).
 			Label(label).Disabled(disabled)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if d.Hovered() && !disabled {
 			bg = theme.WithAlpha(bg, 0.9)
 		}
-		if d.Clicked() {
+		d.OnClick(func() {
 			confirm()
-		}
-		d.Background(bg).Opacity(dim(disabled, 0.4)).Children(func() {
-			textXS.on(ui.Text(c, text)).TextColor(ink2)
+		})
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		d.Background(bg).Style(ui.LiveOpacity(dim(disabled, 0.4))).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(text)).Style(style.TextColor(ink2))
 		})
 	})
 }

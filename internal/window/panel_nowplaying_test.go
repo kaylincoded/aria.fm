@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -749,14 +750,16 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 	s, _, _ := newTestShell(t, 900, 500, false)
 	const wide = nowLyricRoom + 10
 	span := func(text string) ui.Span {
-		return ui.Span{Text: text, Font: fontSans, Size: nowLyricSize.px, LetterSpacing: bodyTracking}
+		return ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(nowLyricSize.px), style.LetterSpacing(bodyTracking))}
 	}
 	// A line too wide for nowLyricRoom and narrow enough for wide.
 	between := ""
-	probe := ui.NewTester(func(c *ui.Context) {
+	probe := ui.NewTester(func() {
+		c := ui.Current()
 		for _, filler := range []string{"la", "na", "o", "mmm", "hey"} {
 			line := "Called a problem child"
 			for {
+				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 				w, _ := c.MeasureText(0, span(line))
 				if w > nowLyricRoom+1 && w < wide-1 {
 					between = line
@@ -776,9 +779,9 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 	st := &nowPanel{ly: &types.Lyrics{Lines: []types.LyricsLine{
 		{Words: between}, {Words: "one"}, {Words: "two"}, {Words: "three"},
 	}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		// The card's border and padding round the lines' width.
-		s.body(ui.Column(c)).Width(wide + 2*14 + 2).Children(func() { s.nowLyrics(c, st) })
+		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st) })
 	}, 900, 500)
 	settle(tt)
 	for _, want := range []string{between, "one", "two", "three"} {

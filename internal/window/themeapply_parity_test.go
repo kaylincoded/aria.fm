@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"aria.fm/internal/theme"
 )
@@ -54,7 +54,7 @@ func TestApplyWritesEveryTokenInTheVocabulary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, token := range theme.ThemeTokens {
-		if got := *theme.TokenFields[token](&k); got != ui.Hex(derived[token]) {
+		if got := *theme.TokenFields[token](&k); got != style.Hex(derived[token]) {
 			t.Errorf("--color-%s is %v, want %s", token, got, derived[token])
 		}
 	}
@@ -87,7 +87,7 @@ func TestApplyIsIdempotentAndSwitchingLeavesNothingOfTheOldTheme(t *testing.T) {
 	if s.k != want {
 		t.Error("Gruvbox over Nord is not Gruvbox alone")
 	}
-	if s.k.Background != ui.Hex("#282828") {
+	if s.k.Background != style.Hex("#282828") {
 		t.Errorf("background %v", s.k.Background)
 	}
 }
@@ -159,7 +159,7 @@ func TestApplyColorSchemeIsSetSoNativeControlsFollow(t *testing.T) {
 func TestApplyStillSwapsWhenTheEngineHasNoTransition(t *testing.T) {
 	s := themeParityShell(t)
 	s.applyTheme("builtin:kanagawa")
-	if s.k.Background != ui.Hex("#1f1f28") {
+	if s.k.Background != style.Hex("#1f1f28") {
 		t.Errorf("background %v", s.k.Background)
 	}
 }
@@ -172,7 +172,7 @@ func TestApplyAppliesEveryCatalogThemeWithoutThrowing(t *testing.T) {
 		if s.theme().fallback != "" {
 			t.Errorf("%s: %s", e.Doc.Name, s.theme().fallback)
 		}
-		if s.k.Background != ui.Hex(e.Doc.Anchors.Background) {
+		if s.k.Background != style.Hex(e.Doc.Anchors.Background) {
 			t.Errorf("%s background %v", e.Doc.Name, s.k.Background)
 		}
 	}

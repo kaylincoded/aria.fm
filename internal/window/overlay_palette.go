@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -101,7 +102,8 @@ type paletteRow struct {
 	exit bool
 }
 
-func (s *Shell) commandPalette(c *ui.Context, w float32) {
+func (s *Shell) commandPalette(w float32) {
+	c := ui.Current()
 	if !s.paletteOpen {
 		if p := s.paletteState(); p.open {
 			*p = paletteState{}
@@ -109,6 +111,7 @@ func (s *Shell) commandPalette(c *ui.Context, w float32) {
 		return
 	}
 	k := &s.k
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, h := c.Size()
 	p := s.paletteState()
 	// A fresh query each time it opens; opening also warms the library
@@ -118,21 +121,23 @@ func (s *Shell) commandPalette(c *ui.Context, w float32) {
 		s.closeMenu()
 	}
 	s.warmLibrary()
-	rows := s.paletteRows(c, p)
+	rows := s.paletteRows(p)
 
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		// The scrim: bg-scrim/70 over a backdrop-blur-sm, which is 8px in
 		// Tailwind v4 (backdropblur.go).
-		back := s.body(ui.Column(c)).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
+		back := s.body(ui.Column()).Key("palette").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Modal()
 		backdropBlur(back, 8, theme.WithAlpha(k.Scrim, 0.7), 0)
 		p.trackPointer(back)
 		back.Children(func() {
 			// Centered on its own left, not by a transform: a transformed
 			// ancestor would anchor the row context menu to this box.
 			width := min(w*0.92, 576)
-			panel := ui.Column(c).Key("panel").Absolute().Top(h*0.14).Left((w-width)/2).Width(width).Radius(roundXL).
-				Background(k.Card).BorderWidth(1).BorderColor(k.Border).Clip().
-				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Role(ui.RoleDialog).Label("Command palette")
+			// TODO(mygo 1.0): .Top(h * 0.14) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Left((w - width) / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel := ui.Column().Key("panel").Style(style.Position(style.Absolute), style.Top(h*0.14), style.Left((w-width)/2), style.Width(width), style.Radius(roundXL), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(k.Border), style.Overflow(style.Clip), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Role(ui.RoleDialog).Label("Command palette")
 			// The chords that fire wherever the keyboard is, three of which
 			// this list advertises: inside the modal the window's shortcuts
 			// wait, so the palette asks for them itself. They fire over an
@@ -142,19 +147,21 @@ func (s *Shell) commandPalette(c *ui.Context, w float32) {
 			// Escape closes the palette — but the menu, built after it, is
 			// the overlay on top and takes the key first, so one press never
 			// closes both.
-			if panel.OverlayShortcut(0, ui.KeyEscape) {
+			// TODO(mygo 1.0): this handler changes s.paletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			panel.OverlayShortcut(0, ui.KeyEscape, func() {
 				s.paletteOpen = false
-			}
+			})
 			// A press on the scrim closes it, as Radix's Dialog does on a
 			// pointer down outside its content. Not while a row's menu is
 			// open: that menu is its own overlay, and a press in it would
 			// read as outside the panel.
+			// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
 			if panel.PressedOutside() && !s.menu.open {
 				s.paletteOpen = false
 			}
 			panel.Children(func() {
-				s.paletteInput(c, p, rows)
-				s.paletteList(c, p, rows, h)
+				s.paletteInput(p, rows)
+				s.paletteList(p, rows, h)
 			})
 		})
 	})
@@ -170,6 +177,7 @@ func (s *Shell) paletteState() *paletteState {
 // The frame the palette opens on only records where the pointer is: one that
 // was already resting there has not moved.
 func (p *paletteState) trackPointer(scrim ui.Element) {
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	x, y, _ := scrim.PointerPosition()
 	if scrim.Bounds().W == 0 {
 		// Not laid out yet, so the point isn't the window's.
@@ -184,27 +192,34 @@ func (p *paletteState) trackPointer(scrim ui.Element) {
 // the pointer takes the selection when the pointer moves over it, and not
 // while it rests there. The rows above were drawn with the old selection,
 // so the frame after this one draws the highlight where it now is.
-func (s *Shell) pointerSelects(c *ui.Context, p *paletteState, row ui.Element, value string) bool {
+func (s *Shell) pointerSelects(p *paletteState, row ui.Element, value string) bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if !p.ptrMoved || s.menu.open || !row.Hovered() {
 		return false
 	}
 	if p.sel != value {
 		p.sel = value
+		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 		c.AnimationFrame()
 	}
 	return true
 }
 
 // paletteInput is Command.Input: the field with the clear × over it.
-func (s *Shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) {
+func (s *Shell) paletteInput(p *paletteState, rows []paletteRow) {
+	c := ui.Current()
 	k := &s.k
-	ui.Row(c).Shrink(0).PaddingX(16).PaddingY(14).Gap(8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-		in := textSM.on(ui.TextInput(c.Key("palette-query"), &p.query).
-			Placeholder("Search tracks, artists, albums — or jump to…").Label("Command palette").
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.NoShrink(true), style.Padding(14, 16, 14, 16), style.Gap(8), style.Align(style.Center), style.BorderColor(k.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.query in a *ui.Signal and pass it
+		in := textSM.on(ui.TextInput(&p.query).
+			Placeholder("Search tracks, artists, albums — or jump to…").Key("palette-query").
+			Label("Command palette").
 			// The dialog's visually hidden Description (aria.fm-135s).
 			Description("Search tracks, artists, albums and playlists, or jump to a page.").
-			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0).AutoFocus()
+			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).AutoFocus()
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if in.Changed() {
 			p.typedAt, p.userNav = c.Now(), false
 			s.closeMenu()
@@ -216,10 +231,11 @@ func (s *Shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) 
 			// right-2.5 against the field's pr-10, and absolute: its 22px
 			// are over the field's 20px line, not a reason for the band to
 			// grow by the difference.
-			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.MutedForeground).Margin(-1, -6, -1, 0).Clicked() {
+			// TODO(mygo 1.0): this handler changes p.query, p.typedAt, p.userNav, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			s.glyphPad("palette-clear", "x", "Clear search", 14, 4, k.MutedForeground).Style(style.Margin(-1, -6, -1, 0)).OnClick(func() {
 				p.query, p.typedAt, p.userNav = "", c.Now(), false
 				in.Focus()
-			}
+			})
 		}
 	})
 }
@@ -303,7 +319,7 @@ func rowFor(rows []paletteRow, value string) *paletteRow {
 
 // paletteList is Command.List: the rows under their headings, with the exit
 // row pinned at the bottom.
-func (s *Shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h float32) {
+func (s *Shell) paletteList(p *paletteState, rows []paletteRow, h float32) {
 	k := &s.k
 	var exit *paletteRow
 	if n := len(rows); n > 0 && rows[n-1].exit {
@@ -314,43 +330,50 @@ func (s *Shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 	// mt-1.5`): the 52vh holds it too, and the rows scroll in what is left
 	// over it, ending 6 above it where its margin takes the place of the
 	// list's bottom padding (aria.fm-i24e.23).
-	list := ui.Scroll(c).MaxHeight(h * 0.52).Padding(8)
+	list := ui.ScrollView().Style(style.MaxHeight(h*0.52), style.Padding(8))
 	if exit != nil {
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
 		list.MaxHeight(h*0.52-paletteExitH).Padding(8, 8, 6, 8)
 	}
-	list.PaddingEnd(8 + s.gutterWhileOverflowing(c, "palette-list", list))
+	// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
+	list.PaddingEnd(8 + s.gutterWhileOverflowing("palette-list", list))
 	list.Children(func() {
 		if len(rows) == 0 && exit == nil {
 			msg := "No results."
 			if p.loading {
 				msg = "Searching…"
 			}
-			textSM.on(ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center)).TextColor(k.MutedForeground)
+			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text(msg).Style(style.Padding(32, 0, 32, 0), style.Grow(1), style.TextAlign(style.Center))).Style(style.TextColor(k.MutedForeground))
 			return
 		}
 		// The catalog's in-flight state, shown while library hits are
 		// already on screen: the empty line only covers the zero-row case.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.loading && !p.have && len(rows) > 0 {
-			textXS.on(ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center)).TextColor(k.MutedForeground)
+			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Searching…").Style(style.Padding(12, 0, 12, 0), style.Grow(1), style.TextAlign(style.Center))).Style(style.TextColor(k.MutedForeground))
 		}
 		for i := range rows {
-			s.paletteRow(c, p, &rows[i], i)
+			s.paletteRow(p, &rows[i], i)
 		}
 	})
 	// Asked for once: on every frame it would keep the listener from
 	// scrolling the selection away.
 	p.reveal = false
 	if exit != nil {
-		s.paletteExit(c, p, exit)
+		s.paletteExit(p, exit)
 	}
 }
 
 // paletteRow draws one row under its group's heading.
-func (s *Shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int) {
+func (s *Shell) paletteRow(p *paletteState, r *paletteRow, i int) {
 	k := &s.k
 	var heading ui.Element
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if r.group != "" {
-		heading = textPx(11).on(ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8)).
+		heading = textPx(11).on(ui.Text(strings.ToUpper(r.group)).Key("h" + r.value).Style(style.Padding(8, 8, 4, 8))).
 			FontWeight(700).LetterSpacing(0.88).TextColor(k.MutedForeground)
 	}
 	selected := p.sel == r.value
@@ -358,7 +381,7 @@ func (s *Shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 	if r.icon != "" {
 		py = 10 // a command row is py-2.5
 	}
-	row := ui.ButtonBase(c.Key(i)).PaddingX(8).PaddingY(py).Radius(roundMD).Label(r.title).Cursor(ui.CursorPointer)
+	row := ui.ButtonBase().Key(i).Style(style.Padding(py, 8, py, 8), style.Radius(roundMD), style.Cursor(style.CursorPointer)).Label(r.title)
 	// cmdk selects the row the pointer moves over, as well as the one the
 	// arrows land on.
 	if selected && p.reveal {
@@ -366,38 +389,46 @@ func (s *Shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 		// row is the group's first, then the row, each scrolled as little as
 		// shows it (block: "nearest").
 		if r.group != "" {
+			// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 			heading.ScrollIntoView()
 		}
+		// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 		row.ScrollIntoView()
 	}
-	if s.pointerSelects(c, p, row, r.value) {
+	if s.pointerSelects(p, row, r.value) {
 		selected = true
 	}
 	if selected {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(k.Accent)
 	}
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if row.Clicked() && r.onSelect != nil {
 		s.runPalette(r.onSelect)
 	}
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if row.RightClicked() && r.menu != nil {
 		s.openMenu(row, r.menu)
 	}
 	row.Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(12), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case r.icon != "":
-				ui.Icon(c, icon(r.icon)).FontSize(16).TextColor(k.MutedForeground)
+				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon(r.icon)).Style(style.FontSize(16), style.TextColor(k.MutedForeground))
 			case r.thumb != "" || r.subtitle != "" || len(r.artists) > 0 || !r.exit:
-				s.paletteThumb(c, r)
+				s.paletteThumb(r)
 			}
-			ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
+			ui.Column().Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
 				q := ""
 				if r.emph {
 					q = normQuery(strings.TrimSpace(p.query))
 				}
-				textSM.on(emph(c, r.title, q, k.Foreground, false)).SingleLine().MinWidth(0)
+				textSM.on(emph(r.title, q, k.Foreground, false)).Style(style.SingleLine(true), style.MinWidth(0))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if r.subtitle != "" || len(r.artists) > 0 {
-					ui.Row(c).MinWidth(0).Clip().Children(func() {
+					ui.Row().Style(style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
 						if r.subtitle != "" {
 							// One line with the names after it. A text's
 							// trailing space takes no width and is where
@@ -408,13 +439,17 @@ func (s *Shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 							// ellipsis where it doesn't fit (aria.fm-i24e.33);
 							// ahead of the names it keeps its width and they
 							// give way.
-							sub := textXS.on(ui.Text(c, strings.TrimRight(r.subtitle, " "))).TextColor(k.MutedForeground).
-								SingleLine().Shrink(0)
+							// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							sub := textXS.on(ui.Text(strings.TrimRight(r.subtitle, " "))).Style(style.TextColor(k.MutedForeground), style.SingleLine(true), style.NoShrink(true))
 							if len(r.artists) == 0 {
+								// TODO(mygo 1.0): .Ellipsis is an attribute now: put s.Ellipsis(…) in the element's Style, given a signal or a function of the state
+								// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+								// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
 								sub.Shrink(1).MinWidth(0).Ellipsis("…")
 							}
 							if strings.HasSuffix(r.subtitle, " ") {
-								sub.Margin(0, spaceWidth(c, textXS.px), 0, 0)
+								// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+								sub.Margin(0, spaceWidth(textXS.px), 0, 0)
 							}
 						}
 						// The same contract as a TrackRow's artists: each
@@ -424,50 +459,56 @@ func (s *Shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 						// names that don't fit give way to an ellipsis
 						// (artistLinks) where the row's edge used to cut
 						// them (aria.fm-i24e.23).
-						ui.Column(c).Key("by").MinWidth(0).Shrink(1).Children(func() {
-							s.artistLinks(c, "artists", r.artists, k.MutedForeground, q,
+						ui.Column().Key("by").Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
+							s.artistLinks("artists", r.artists, k.MutedForeground, q,
 								func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
 						})
 					})
 				}
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if r.caps != "" {
-				ui.Spacer(c)
-				s.keyCaps(c, "caps", r.caps)
+				ui.Spacer()
+				s.keyCaps("caps", r.caps)
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if r.onPlay != nil || r.onQueue != nil {
-				ui.Spacer(c)
+				ui.Spacer()
 			}
 			// The verbs belong to the selected row alone (P9).
 			if r.onPlay != nil {
-				b := s.glyphPad(c, "play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, k.MutedForeground)
-				b.Opacity(dim(!selected, 0))
-				if b.Clicked() {
+				b := s.glyphPad("play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, k.MutedForeground)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				b.Style(ui.LiveOpacity(dim(!selected, 0)))
+				b.OnClick(func() {
 					s.runPalette(r.onPlay)
-				}
+				})
 			}
 			if r.onQueue != nil {
-				b := s.glyphPad(c, "queue", "list-plus", "Add to queue", 15, 6, k.MutedForeground)
-				b.Opacity(dim(!selected, 0))
-				if b.Clicked() {
+				b := s.glyphPad("queue", "list-plus", "Add to queue", 15, 6, k.MutedForeground)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				b.Style(ui.LiveOpacity(dim(!selected, 0)))
+				b.OnClick(func() {
 					s.runPalette(r.onQueue)
-				}
+				})
 			}
 		})
 	})
 }
 
 // paletteThumb is Thumb: a 32px square of artwork, round for an artist.
-func (s *Shell) paletteThumb(c *ui.Context, r *paletteRow) {
+func (s *Shell) paletteThumb(r *paletteRow) {
 	k := &s.k
 	radius := float32(roundSM)
 	if r.round {
 		radius = roundFull
 	}
-	box := ui.Box(c).Key("thumb").Size(32, 32).Shrink(0).Radius(radius).Background(k.Secondary).Clip()
+	// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Box().Key("thumb").Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(radius), style.Background(k.Secondary), style.Overflow(style.Clip))
 	box.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if bmp := s.art.sized(r.thumb, 32); bmp != nil {
-			ui.Image(c, bmp).Size(32, 32).Fit(ui.Cover)
+			ui.Image(bmp).Fit(ui.Cover).Style(style.Width(32), style.Height(32))
 		}
 	})
 }
@@ -479,27 +520,32 @@ const paletteExitH = 1 + 10 + 20 + 10
 // paletteExit is the deep-dive exit (P10): a fast lane never dead-ends. It
 // sits at the list's bottom edge, under the scrollport and inside the
 // list's 52vh, and stays in the keyboard's order.
-func (s *Shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
+func (s *Shell) paletteExit(p *paletteState, r *paletteRow) {
 	k := &s.k
 	selected := p.sel == r.value
-	row := ui.ButtonBase(c.Key("see-all")).PaddingX(16).PaddingY(10).Shrink(0).Label(r.title).
-		Cursor(ui.CursorPointer).Background(k.Card).BorderWidth(1, 0, 0, 0).BorderColor(theme.WithAlpha(k.Border, 0.6))
-	if s.pointerSelects(c, p, row, r.value) {
+	// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(theme.WithAlpha(k.Border, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	row := ui.ButtonBase().Key("see-all").Style(style.Padding(10, 16, 10, 16), style.NoShrink(true), style.Cursor(style.CursorPointer), style.Background(k.Card), style.BorderColor(theme.WithAlpha(k.Border, 0.6)), style.BorderWidth(1, 0, 0, 0)).Label(r.title)
+
+	if s.pointerSelects(p, row, r.value) {
 		selected = true
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		s.runPalette(r.onSelect)
-	}
+	})
 	ink := k.MutedForeground
 	if selected {
 		ink = k.Foreground
 	}
 	row.Children(func() {
-		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("search")).FontSize(15).TextColor(ink)
-			textSM.on(ui.Text(c, r.title)).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
-			ui.Spacer(c)
-			textSM.on(ui.Text(c, "→")).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+		ui.Row().Style(style.Grow(1), style.Gap(12), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("search")).Style(style.FontSize(15), style.TextColor(ink))
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text(r.title)).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			ui.Spacer()
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("→")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 		})
 	})
 }
@@ -523,11 +569,11 @@ func (s *Shell) warmLibrary() (tracks []types.SavedTrack, artists []types.Artist
 // paletteRows builds every row of the open palette, in the order the
 // keyboard walks them: the library group, the commands, the catalog's four
 // groups, and the exit row last.
-func (s *Shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
+func (s *Shell) paletteRows(p *paletteState) []paletteRow {
 	q := strings.ToLower(strings.TrimSpace(p.query))
 	lib, libIDs := s.libraryRows(q)
 	rows := append(lib, s.commandRows(q)...)
-	rows = append(rows, s.catalogRows(c, p, q, libIDs)...)
+	rows = append(rows, s.catalogRows(p, q, libIDs)...)
 	// The exit row is gated until it has company: alone, it would take the
 	// selection and Enter would navigate instead of play (P8).
 	if utf16Len(q) >= 2 && (len(lib) > 0 || p.have) {
@@ -682,8 +728,8 @@ func (s *Shell) commandRows(q string) []paletteRow {
 // catalogRows is the four groups of the debounced catalog search. Rows
 // already in the library group are dropped (P4), as are the blank entries
 // Spotify's search can return.
-func (s *Shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary map[string]bool) []paletteRow {
-	s.runPaletteSearch(c, p, strings.TrimSpace(p.query))
+func (s *Shell) catalogRows(p *paletteState, q string, inLibrary map[string]bool) []paletteRow {
+	s.runPaletteSearch(p, strings.TrimSpace(p.query))
 	if !p.have {
 		return nil
 	}
@@ -767,7 +813,8 @@ func (s *Shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 // as the 0.8.x app set the flag before arming the timer. The results on screen
 // stay until the next ones land: only a query under two characters clears
 // them.
-func (s *Shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
+func (s *Shell) runPaletteSearch(p *paletteState, q string) {
+	c := ui.Current()
 	if utf16Len(q) < 2 {
 		p.have, p.loading, p.sent, p.results = false, false, "", groupedResults{}
 		return
@@ -775,6 +822,7 @@ func (s *Shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
 	if q != p.sent {
 		p.loading = true
 		if wait := paletteDebounce - c.Now().Sub(p.typedAt); wait > 0 {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(wait)
 			return
 		}

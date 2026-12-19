@@ -1,9 +1,12 @@
 package window
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// The side panels stand in one place, the queue's, so one is open at a
+	// time: opening another closes it (aria.fm-0hrx.24).
+)
 
-// The side panels stand in one place, the queue's, so one is open at a
-// time: opening another closes it (aria.fm-0hrx.24).
 const (
 	panelQueue      = "queue"
 	panelDevices    = "devices"
@@ -69,12 +72,12 @@ const (
 // Its shadow falls on the page beside it and is cut at the bar, which it
 // does not darken; the room the shadow is drawn in lets the pointer
 // through. The shell draws it after the bar, which sets barNow.
-func (s *Shell) sidePanel(c *ui.Context, key string, fn func()) {
+func (s *Shell) sidePanel(key string, fn func()) {
 	k := &s.k
-	ui.Box(c.Key(key + "-frame")).Absolute().Top(0).Right(0).Bottom(s.barNow).Width(panelW + panelShade).
-		Clip().PassThrough().Children(func() {
-		ui.Column(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Width(panelW).Background(k.Card).
-			BorderWidth(0, 0, 0, 1).BorderColor(k.Border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(fn)
+	// TODO(mygo 1.0): .Bottom(s.barNow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Bottom(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Key(key+"-frame").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(s.barNow), style.Width(panelW+panelShade), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
+		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Width(panelW), style.Background(k.Card), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.BorderWidth(0, 0, 0, 1)).Children(fn)
 	})
 }

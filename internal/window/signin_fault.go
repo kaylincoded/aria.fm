@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,24 +53,25 @@ func signInFaultCopy(err error) (line string, again bool) {
 // hangs from a box of no height: the column over it is centered in the
 // window, and one that grew by a line would move the button under the
 // pointer that had just pressed it.
-func (s *Shell) signInFault(c *ui.Context, width float32) {
+func (s *Shell) signInFault(width float32) {
 	line, again := signInFaultCopy(s.conn.signInFault)
 	if line == "" {
 		return
 	}
 	k := &s.k
-	ui.Box(c.Key("sign-in-fault")).Height(0).Children(func() {
-		ui.Row(c).Absolute().Top(20).Left(0).Width(width).Gap(16).AlignItems(ui.Center).Children(func() {
-			textPx(13).on(ui.Text(c, line)).LineHeight(1.5).TextColor(k.Foreground).Grow(1).MinWidth(0)
+	ui.Box().Key("sign-in-fault").Style(style.Height(0)).Children(func() {
+		ui.Row().Style(style.Position(style.Absolute), style.Top(20), style.Left(0), style.Width(width), style.Gap(16), style.Align(style.Center)).Children(func() {
+			textPx(13).on(ui.Text(line)).LineHeight(1.5).TextColor(k.Foreground).Grow(1).MinWidth(0)
 			if !again {
 				return
 			}
-			b := ui.ButtonBase(c.Key("sign-in-again")).Label(signInAgain).Disabled(s.conn.busy)
-			if b.Clicked() {
+			b := ui.ButtonBase().Key("sign-in-again").Label(signInAgain).Disabled(s.conn.busy)
+			b.OnClick(func() {
 				s.signIn()
-			}
-			b.Opacity(dim(s.conn.busy, 0.4)).Children(func() {
-				textPx(13).on(ui.Text(c, signInAgain)).LineHeight(1.5).TextColor(k.Foreground).Underline()
+			})
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			b.Style(ui.LiveOpacity(dim(s.conn.busy, 0.4))).Children(func() {
+				textPx(13).on(ui.Text(signInAgain)).LineHeight(1.5).TextColor(k.Foreground).Underline()
 			})
 		})
 	})

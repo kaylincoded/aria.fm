@@ -3,6 +3,7 @@ package window
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -38,32 +39,41 @@ func (s *Shell) pendingWhatsNew() {
 	})
 }
 
-func (s *Shell) whatsNewModal(c *ui.Context, w float32) {
+func (s *Shell) whatsNewModal(w float32) {
+	c := ui.Current()
 	k := &s.k
 	st := featureState(s, "whats-new", func() *whatsNew { return &whatsNew{} })
 	if st.notes == nil {
 		return
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, wh := c.Size()
-	d := ui.DialogBase(c, &st.open, func(backdrop, panel ui.Element) {
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep st.open in a *ui.Signal and pass it
+	d := ui.DialogBase(&st.open, func(backdrop, panel ui.Element) {
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
 		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 		// Height is bounded too: notes can be any length, and in a short
 		// window the centered modal would clip at both ends.
-		s.body(panel).Width(440).MaxWidth(0.9*w).MaxHeight(0.9*wh).PaddingX(24).PaddingY(24).Radius(rounded).
-			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label("What's new in " + st.notes.Version)
-		x := ui.ButtonBase(c.Key("close")).Absolute().Top(12).Right(12).Padding(4).Radius(rounded).
+		// TODO(mygo 1.0): .MaxHeight(0.9 * wh) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		s.body(panel).Style(style.Width(440), style.MaxWidth(0.9*w), style.MaxHeight(0.9*wh), style.Padding(24, 24, 24, 24), style.Radius(rounded), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Label("What's new in " + st.notes.Version)
+		x := ui.ButtonBase().Key("close").Style(style.Position(style.Absolute), style.Top(12), style.Right(12), style.Padding(4), style.Radius(rounded)).
 			Label("Close what's new")
 		ink := theme.WithAlpha(k.MutedForeground, 0.8)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if x.Hovered() {
 			ink = k.Foreground
 		}
-		if x.Clicked() {
+		// TODO(mygo 1.0): this handler changes st.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		x.OnClick(func() {
 			st.open = false
-		}
-		x.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
-		s.whatsNewContent(c, st.notes)
+		})
+		x.Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("x")).Style(style.FontSize(16), style.TextColor(ink))
+		})
+		s.whatsNewContent(st.notes)
 	})
 	// Every dismiss path — Escape, a click outside, the X — records the
 	// version as seen, so the modal fires once per version.
@@ -77,37 +87,42 @@ func (s *Shell) whatsNewModal(c *ui.Context, w float32) {
 
 // whatsNewContent is the modal's body, which Preferences ▸ About embeds as
 // it is.
-func (s *Shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
+func (s *Shell) whatsNewContent(notes *whatsnew.Notes) {
 	k := &s.k
 	// MinHeight(0) so this can shrink inside a height-bounded parent;
 	// without it a flex child refuses to go below its content and the list
 	// never scrolls.
-	ui.Column(c).Grow(1).MinHeight(0).Gap(20).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(20)).Children(func() {
 		// Outside the scroller so the heading stays put and the scrollbar
 		// doesn't pass under the close button.
-		textLG.on(ui.Text(c, "What's new in "+notes.Version).Shrink(0)).FontWeight(300).TextColor(k.Foreground)
+		// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textLG.on(ui.Text("What's new in "+notes.Version).Style(style.NoShrink(true))).Style(style.FontWeight(300), style.TextColor(k.Foreground))
 		// The padding keeps the scrollbar off the text. No max height here:
 		// the parent supplies the bound.
-		list := ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 12, 0, 0)
-		list.PaddingEnd(12 + s.gutterWhileOverflowing(c, "whats-new", list))
+		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 12, 0, 0))
+		// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
+		list.PaddingEnd(12 + s.gutterWhileOverflowing("whats-new", list))
 		list.Children(func() {
-			ui.Column(c).Gap(16).Children(func() {
+			ui.Column().Style(style.Gap(16)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, b := range notes.Bullets {
 					emoji, headline, body := splitBullet(b)
-					ui.Row(c).Key(i).Gap(12).AlignItems(ui.Start).Children(func() {
+					ui.Row().Key(i).Style(style.Gap(12), style.Align(style.Start)).Children(func() {
 						if emoji != "" {
 							// leading-none: a 20px line. An emoji's glyphs
 							// are taller than that and MyGo won't draw a
 							// line shorter than its glyphs, so the line is
 							// this box and the glyph is centered on it.
-							ui.Row(c).Height(textXL.px).Shrink(0).Margin(2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-								textXL.on(ui.Text(c, emoji)).LineHeight(1)
+							ui.Row().Style(style.Height(textXL.px), style.NoShrink(true), style.Margin(2, 0, 0, 0), style.Align(style.Center)).Children(func() {
+								textXL.on(ui.Text(emoji)).Style(style.LineHeight(1))
 							})
 						}
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							textBase.on(ui.Text(c, headline)).FontWeight(300).LineHeight(1.375).TextColor(k.Foreground)
+						ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							textBase.on(ui.Text(headline)).Style(style.FontWeight(300), style.LineHeight(1.375), style.TextColor(k.Foreground))
 							if body != "" {
-								textSM.on(ui.Text(c, body)).LineHeight(1.625).TextColor(theme.WithAlpha(k.MutedForeground, 0.85))
+								// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								textSM.on(ui.Text(body)).Style(style.LineHeight(1.625), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.85)))
 							}
 						})
 					})
@@ -116,7 +131,8 @@ func (s *Shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 		})
 		// Link is already the accent color, underlined under the pointer,
 		// which is what text-primary hover:underline asks for.
-		textXS.on(ui.Link(c, "Full changelog", notes.ChangelogURL).Shrink(0)).TextColor(k.Primary)
+		// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textXS.on(ui.Link("Full changelog", notes.ChangelogURL).Style(style.NoShrink(true))).Style(style.TextColor(k.Primary))
 	})
 }
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // The volume slider is `.slider.slider-quiet w-24`: Chromium paints the
@@ -17,7 +17,7 @@ func TestVolumeTrackSpansTheSlider(t *testing.T) {
 	if !ok || box.W != 96 {
 		t.Fatalf("the volume slider is %v, want the bar's w-24", box)
 	}
-	hex := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	hex := func(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 	cy := box.Y + box.H/2
 	probe := func(x float32) string {
 		px := tt.Image().RGBAAt(int(x), int(cy))

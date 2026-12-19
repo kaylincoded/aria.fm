@@ -3,6 +3,7 @@ package window
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -44,6 +45,7 @@ func cardsAcross(room, gap float32) int {
 	return max(2, int((room+gap)/(cardMin+gap)))
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // cardGrid is Grid, built as a list of rows so a library of thousands of
 // albums costs only the rows in view. A ragged last row keeps its columns'
 // width, as CSS grid's does, and whatever empty builds shows while there
@@ -57,23 +59,24 @@ func cardsAcross(room, gap float32) int {
 // already in hand and ask for none; the frame after, which the list builds
 // because its rows changed, has the rows in view and asks for theirs
 // (aria.fm-i24e.24, firstRows).
-func (s *Shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card func(i int), empty func()) {
+func (s *Shell) cardGrid(st *ui.ListState, w float32, n int, card func(i int), empty func()) {
 	px := libraryPadX(w)
 	cols := s.pageColumns(w)
 	rows := (n + cols - 1) / cols
 	st.Key = func(row int) any { return row * cols }
-	ui.List(c, st, rows, s.art.firstRows(st, func(row int) {
-		ui.Row(c).Gap(cardGap).AlignItems(ui.Start).Children(func() {
+	ui.List(st, rows, s.art.firstRows(st, func(row int) {
+		ui.Row().Style(style.Gap(cardGap), style.Align(style.Start)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for col := range cols {
 				i := row*cols + col
-				ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 					if i < n {
 						card(i)
 					}
 				})
 			}
 		})
-	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(cardGap).Children(func() {
+	})).Style(style.Grow(1), style.Padding(4, px+scrollGutter, 24, px), style.Gap(cardGap)).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}
@@ -83,13 +86,13 @@ func (s *Shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card
 // cardRows is Grid for a page that holds its own scroll and knows its
 // items are few — a search's page of twenty. The Library's tabs use
 // cardGrid instead, which builds only the rows in view (aria.fm-epux.4).
-func (s *Shell) cardRows(c *ui.Context, key string, cols, n int, card func(i int)) {
-	ui.Column(c.Key(key)).Gap(cardGap).Children(func() {
+func (s *Shell) cardRows(key string, cols, n int, card func(i int)) {
+	ui.Column().Key(key).Style(style.Gap(cardGap)).Children(func() {
 		for row := range (n + cols - 1) / cols {
-			ui.Row(c).Key(row).Gap(cardGap).AlignItems(ui.Start).Children(func() {
+			ui.Row().Key(row).Style(style.Gap(cardGap), style.Align(style.Start)).Children(func() {
 				for col := range cols {
 					i := row*cols + col
-					ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 						if i < n {
 							card(i)
 						}
@@ -103,41 +106,44 @@ func (s *Shell) cardRows(c *ui.Context, key string, cols, n int, card func(i int
 // albumCard is AlbumCard: the cover over the title and the artists, with
 // the release year after them. Its hover is a panel behind the tile, not a
 // cover zoom, as the artist page's album grid is (aria.fm-x8xt).
-func (s *Shell) albumCard(c *ui.Context, a *types.Album, q string) {
+func (s *Shell) albumCard(a *types.Album, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("album-" + a.ID)).Padding(8).Radius(rounded).Justify(ui.Start).
-		Label(a.Name).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase().Key("album-"+a.ID).Style(style.Padding(8), style.Radius(rounded), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(a.Name)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(theme.WithAlpha(k.Secondary, 0.4))
 	}
-	if b.Clicked() {
+	b.OnClick(func() {
 		s.hintAlbum(a)
 		s.navAlbum(a.ID)
-	}
+	})
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if b.RightClicked() {
 		s.openAlbumMenu(b, a)
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, artURL(a.Images, "large"), a.Name, rounded, false, false, func() {
-				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			s.cardCover(artURL(a.Images, "large"), a.Name, rounded, false, false, func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(thinIcon("disc-3", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
 			})
-			textSM.on(emph(c, a.Name, q, k.Foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
-			textXS.on(ui.RichText(c, albumLineSpans(a, q, theme.WithAlpha(k.MutedForeground, 0.8))...)).SingleLine().MinWidth(0)
+			textSM.on(emph(a.Name, q, k.Foreground, false)).Style(style.SingleLine(true), style.MinWidth(0), style.Margin(8, 0, 0, 0))
+			textXS.on(ui.Spans(albumLineSpans(a, q, theme.WithAlpha(k.MutedForeground, 0.8)))).Style(style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 }
 
 // albumLineSpans is AlbumCard's second line: the artists emphasized, then
 // the release year, in one truncating line.
-func albumLineSpans(a *types.Album, q string, ink ui.Color) []ui.Span {
+func albumLineSpans(a *types.Album, q string, ink style.Color) []ui.Span {
 	names := artistNames(a.Artists)
 	if names == "" {
 		names = "—"
 	}
 	spans := emphSpans(names, q, ink, true)
 	if year := releaseYearOf(a.ReleaseDate); year != "" {
-		spans = append(spans, ui.Span{Text: " · " + year, Color: ink})
+		spans = append(spans, ui.Span{Text: " · " + year, Style: style.TextColor(ink)})
 	}
 	return spans
 }
@@ -163,44 +169,47 @@ func releaseYearOf(d string) string {
 // artistCard is ArtistCard: a round cover, the name centered under it, and
 // "Artist" under that. It has no fallback glyph — an artist without a
 // photo shows the empty circle.
-func (s *Shell) artistCard(c *ui.Context, a *types.Artist, q string) {
+func (s *Shell) artistCard(a *types.Artist, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("artist-" + a.ID)).Justify(ui.Start).Label(a.Name)
-	if b.Clicked() {
+	b := ui.ButtonBase().Key("artist-" + a.ID).Style(style.Justify(style.Start)).Label(a.Name)
+	b.OnClick(func() {
 		s.hintArtist(a)
 		s.navArtist(a.ID)
-	}
+	})
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if b.RightClicked() {
 		s.openArtistMenu(b, a)
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, artURL(a.Images, "large"), a.Name, roundFull, true, b.Hovered(), nil)
-			textSM.on(emph(c, a.Name, q, k.Foreground, false)).SingleLine().
-				FillWidth().TextAlign(ui.Center).Margin(8, 0, 0, 0)
-			textXS.on(ui.Text(c, "Artist")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-				SingleLine().FillWidth().TextAlign(ui.Center)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+			s.cardCover(artURL(a.Images, "large"), a.Name, roundFull, true, b.Hovered(), nil)
+			textSM.on(emph(a.Name, q, k.Foreground, false)).Style(style.SingleLine(true), style.Width(style.Fill), style.TextAlign(style.Center), style.Margin(8, 0, 0, 0))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Artist")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.SingleLine(true), style.Width(style.Fill), style.TextAlign(style.Center))
 		})
 	})
 }
 
 // playlistCard is PlaylistCard: the cover, the title, and who it is by.
-func (s *Shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
+func (s *Shell) playlistCard(p *types.Playlist, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("playlist-" + p.ID)).Justify(ui.Start).Label(p.Name)
-	if b.Clicked() {
+	b := ui.ButtonBase().Key("playlist-" + p.ID).Style(style.Justify(style.Start)).Label(p.Name)
+	b.OnClick(func() {
 		s.hintPlaylist(p)
 		s.navPlaylist(p.ID)
-	}
+	})
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if b.RightClicked() {
 		s.openMenu(b, func() []menuItem {
 			return s.playlistMenu(p, func() { s.editPlaylist(p) }, func() { s.deletePlaylist(p) })
 		})
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, artURL(p.Images, "large"), p.Name, rounded, true, b.Hovered(), nil)
-			textSM.on(emph(c, p.Name, q, k.Foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+			s.cardCover(artURL(p.Images, "large"), p.Name, rounded, true, b.Hovered(), nil)
+			textSM.on(emph(p.Name, q, k.Foreground, false)).Style(style.SingleLine(true), style.MinWidth(0), style.Margin(8, 0, 0, 0))
 			// display_name || id (lib/legacy.ts), then the dash.
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -209,8 +218,8 @@ func (s *Shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 			if owner == "" {
 				owner = "—"
 			}
-			textXS.on(ui.Text(c, "by "+owner)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-				SingleLine().MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("by "+owner)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 }
@@ -220,20 +229,22 @@ func (s *Shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 // card's hover (group-hover:scale-105), and hover whether it is hovered: the
 // cover is decoded for the square as the hover shows it, so the pointer finds
 // it sharp and decodes nothing (aria.fm-i24e.32).
-func (s *Shell) cardCover(c *ui.Context, url, alt string, radius float32, zooms, hover bool, fallback func()) {
+func (s *Shell) cardCover(url, alt string, radius float32, zooms, hover bool, fallback func()) {
 	k := &s.k
-	box := ui.Box(c).Key("cover").AspectRatio(1).FillWidth().Radius(radius).Background(k.Secondary).Clip().
-		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Justify(ui.Center).AlignItems(ui.Center)
+	// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Box().Key("cover").Style(style.AspectRatio(1), style.Width(style.Fill), style.Radius(radius), style.Background(k.Secondary), style.Overflow(style.Clip), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}), style.Justify(style.Center), style.Align(style.Center))
 	box.Children(func() {
 		side := box.LayoutBounds().W
 		if zooms {
 			side *= cardZoom
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if bmp := s.art.sized(url, side); bmp != nil {
 			// alt is the image's accessible name, not a tooltip: a browser
 			// shows no alt text on hover (aria.fm-i24e.19.48).
-			img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Label(alt)
+			img := ui.Image(bmp).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(alt)
 			if zooms && hover {
+				// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 				img.Scale(cardZoom, cardZoom)
 			}
 			return
@@ -249,17 +260,19 @@ const cardZoom = 1.05
 
 // skeletonGrid is Skeleton.tsx's SkeletonGrid: placeholder cards while a
 // tab's whole-library fetch is out, n of them cols to a row.
-func (s *Shell) skeletonGrid(c *ui.Context, cols, n int, round bool) {
+func (s *Shell) skeletonGrid(cols, n int, round bool) {
 	k := &s.k
 	radius := float32(rounded)
 	if round {
 		radius = roundFull
 	}
-	s.cardRows(c, "skeleton", cols, n, func(int) {
-		ui.Box(c).AspectRatio(1).FillWidth().Radius(radius).Background(k.Secondary).
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
-		ui.Box(c).Height(12).WidthPercent(75).Radius(roundSM).Background(k.Secondary).Margin(8, 0, 0, 0)
-		ui.Box(c).Height(10).WidthPercent(50).Radius(roundSM).Background(theme.WithAlpha(k.Secondary, 0.6)).Margin(6, 0, 0, 0)
+	s.cardRows("skeleton", cols, n, func(int) {
+		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.AspectRatio(1), style.Width(style.Fill), style.Radius(radius), style.Background(k.Secondary), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}))
+		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(12), style.Width(style.Percent(75)), style.Radius(roundSM), style.Background(k.Secondary), style.Margin(8, 0, 0, 0))
+		// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Secondary, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(10), style.Width(style.Percent(50)), style.Radius(roundSM), style.Background(theme.WithAlpha(k.Secondary, 0.6)), style.Margin(6, 0, 0, 0))
 	})
 }
 

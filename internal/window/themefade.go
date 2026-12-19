@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -36,27 +37,30 @@ func (s *Shell) fadeTheme(ref string) {
 
 // stepThemeFade sets the tokens for this frame of a cross-fade, and asks
 // for the next one until it ends.
-func (s *Shell) stepThemeFade(c *ui.Context) {
+func (s *Shell) stepThemeFade() {
+	c := ui.Current()
 	t := s.theme()
 	f := t.fade
 	if f == nil {
 		return
 	}
 	p := float32(c.Now().Sub(f.at)) / float32(themeFadeDur)
-	if p >= 1 || reduceMotion(c) {
+	if p >= 1 || reduceMotion() {
 		s.k, t.fade = f.to, nil
 		return
 	}
 	s.k = lerpTokens(f.from, f.to, themeFadeEase(max(p, 0)))
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(16 * time.Millisecond)
 }
 
-func lerpColor(a, b ui.Color, t float32) ui.Color {
+func lerpColor(a, b style.Color, t float32) style.Color {
 	if a == b {
 		return a
 	}
 	l := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
-	return ui.Color{R: l(a.R, b.R), G: l(a.G, b.G), B: l(a.B, b.B), A: l(a.A, b.A)}
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{R: l(a.R, b.R), G: l(a.G, b.G), B: l(a.B, b.B), A: l(a.A, b.A)}
 }
 
 // lerpTokens blends every token, field for field.

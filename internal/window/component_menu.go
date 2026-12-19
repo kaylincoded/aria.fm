@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -108,6 +109,7 @@ func (s *Shell) menuStamp() menuStamp {
 // while the menu is open.
 func (s *Shell) openMenu(el ui.Element, build func() []menuItem) {
 	b := el.Bounds()
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	px, py, _ := el.PointerPosition()
 	prev := s.menu
 	// The new menu is in place before its first build, so the checks that
@@ -164,18 +166,22 @@ func (s *Shell) menuEnsure(k libKind, id string) {
 
 // drawMenu is ContextMenu.tsx: a card at the pointer, kept inside the
 // window, with one level of submenus opening beside their row.
-func (s *Shell) drawMenu(c *ui.Context) {
+func (s *Shell) drawMenu() {
+	c := ui.Current()
 	s.refreshMenu()
 	if !s.menu.open {
 		return
 	}
 	m := &s.menu
 	now := c.Now()
-	s.menuTimer(c, now)
+	s.menuTimer(now)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		// A press anywhere else or a right-click closes it.
-		catcher := ui.ButtonBase(c.Key("menu-catcher")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label("Close menu")
+		catcher := ui.ButtonBase().Key("menu-catcher").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label("Close menu")
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 		if catcher.Clicked() || catcher.RightClicked() {
 			s.closeMenu()
 			return
@@ -186,14 +192,16 @@ func (s *Shell) drawMenu(c *ui.Context) {
 		// short at the window's edge and ran past it (aria.fm-i24e.33).
 		const minW, maxW = 220, 280
 		x, y := m.x, m.y
-		w, h := s.menuWidth(c, m.items, minW, maxW, false), menuHeight(m.items)
+		w, h := s.menuWidth(m.items, minW, maxW, false), menuHeight(m.items)
 		if x+w > ww-4 {
 			x = max(4, ww-w-4)
 		}
 		if y+h > wh-4 {
 			y = max(4, wh-h-4)
 		}
-		panel := s.menuPanel(c, "menu", m.items, minW, maxW, false).Absolute().Left(x).Top(y).FocusRing(false)
+		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		panel := s.menuPanel("menu", m.items, minW, maxW, false).Style(style.Position(style.Absolute), style.Left(x), style.Top(y)).FocusRing(false)
 		// The menu takes the keyboard, as ContextMenu's document-level
 		// keydown listener does wherever the focus is (aria.fm-i24e.19.16).
 		// Its keys are the panel's shortcuts, so the panel holds the focus
@@ -203,14 +211,19 @@ func (s *Shell) drawMenu(c *ui.Context) {
 		// has noted who had it, and MyGo hands it back as the menu closes.
 		switch m.frames {
 		case 0:
+			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 			c.Invalidate()
 		case 1:
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			panel.Focus()
 		}
 		m.frames++
 		// With the focus moved off the panel (Tab), the keys still reach
 		// the menu as the overlay on top.
-		key := func(k ui.Key) bool { return panel.Shortcut(0, k) || catcher.OverlayShortcut(0, k) }
+		key := func(k ui.Key) bool {
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
+			return panel.Shortcut(0, k) || catcher.OverlayShortcut(0, k)
+		}
 		s.menuKeys(key)
 		if !m.open {
 			return
@@ -239,16 +252,20 @@ func (s *Shell) drawMenu(c *ui.Context) {
 			// Taller than the window (a listener with many playlists), the
 			// submenu keeps to it and scrolls; the 0.8.x app's ran off the
 			// bottom, out of reach (aria.fm-i24e.19.48, PARITY.md).
-			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Top(sy).
-				MaxHeight(wh - 16)
+			// TODO(mygo 1.0): .Top(sy) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .MaxHeight(wh - 16) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			sub := s.menuPanel("submenu", m.items[m.sub].submenu, subMin, 260, true).Style(style.Position(style.Absolute), style.Top(sy), style.MaxHeight(wh-16))
 			if m.subFlip {
+				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 				sub.Right(ww - (x - 4))
 			} else {
+				// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 				sub.Left(x + rootW + 4)
 			}
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			overSub = sub.Hovered()
 		}
-		s.menuPointer(c, panel, m.seen, overSub, now)
+		s.menuPointer(panel, m.seen, overSub, now)
 	})
 }
 
@@ -308,12 +325,14 @@ func (s *Shell) openSubmenu(i int) {
 }
 
 // menuTimer runs the pending submenu open or close once it is due.
-func (s *Shell) menuTimer(c *ui.Context, now time.Time) {
+func (s *Shell) menuTimer(now time.Time) {
+	c := ui.Current()
 	m := &s.menu
 	if !m.timer {
 		return
 	}
 	if left := m.timerAt.Sub(now); left > 0 {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(left)
 		return
 	}
@@ -331,7 +350,8 @@ func (m *menuState) schedule(row int, at time.Time) { m.timer, m.timerRow, m.tim
 // (ContextMenu.tsx:336-352, 366-367), from where the pointer was last frame
 // and where it is now: the leaves first, then the enters, as a browser
 // sends them.
-func (s *Shell) menuPointer(c *ui.Context, panel ui.Element, hover int, overSub bool, now time.Time) {
+func (s *Shell) menuPointer(panel ui.Element, hover int, overSub bool, now time.Time) {
+	c := ui.Current()
 	m := &s.menu
 	was := *m
 	hasSub := func(i int) bool { return i >= 0 && i < len(m.items) && m.items[i].submenu != nil }
@@ -362,14 +382,17 @@ func (s *Shell) menuPointer(c *ui.Context, panel ui.Element, hover int, overSub 
 	m.hover, m.overSub = hover, overSub
 	// trackPointer, after the handlers: they read the travel up to this
 	// move, as an enter is sent ahead of the move it comes with.
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	if px, _, over := panel.PointerPosition(); over && now.Sub(m.ptrAt) >= menuPtrSample {
 		px += panel.Bounds().X // clientX
 		m.ptrDX, m.ptrX, m.ptrAt = px-m.ptrX, px, now
 	}
 	if m.timer {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(max(m.timerAt.Sub(now), time.Millisecond))
 	}
 	if m.active != was.active || m.sub != was.sub {
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		c.Invalidate() // drawn before the handlers ran
 	}
 }
@@ -385,41 +408,49 @@ func (m *menuState) heading() bool {
 
 // menuPanel is the menu's card and its rows. Building the root panel notes
 // the row the pointer is on in seen, -1 for none.
-func (s *Shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, maxW float32, nested bool) ui.Element {
+func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nested bool) ui.Element {
 	k := &s.k
 	m := &s.menu
 	if !nested {
 		m.seen = -1
 	}
 	// The submenu is a scroller, for when it is taller than the window.
-	card := ui.Column(c)
+	card := ui.Column()
 	if nested {
-		card = ui.Scroll(c)
+		card = ui.ScrollView()
 	}
-	return textXS.on(s.body(card).Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
-		Background(k.Card).BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))).Children(func() {
+	// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return textXS.on(s.body(card).Key(key).Style(style.MinWidth(minW), style.MaxWidth(maxW), style.Padding(6), style.Radius(roundMD), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}))).Children(func() {
 		for i, it := range items {
 			if it.sep {
-				ui.Box(c).Key(i).Height(1).Margin(4, -6, 4, -6).Background(theme.WithAlpha(k.Border, 0.6))
+				// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Border, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Key(i).Style(style.Height(1), style.Margin(4, -6, 4, -6), style.Background(theme.WithAlpha(k.Border, 0.6)))
 				continue
 			}
-			row := ui.ButtonBase(c.Key(i)).Height(menuRowH).PaddingX(8).Radius(6).Label(it.label).Disabled(it.disabled)
+			row := ui.ButtonBase().Key(i).Style(style.Height(menuRowH), style.Padding(0, 8, 0, 8), style.Radius(6)).Label(it.label).Disabled(it.disabled)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			hovered := !it.disabled && row.Hovered()
 			switch {
 			case it.disabled:
-				row.Opacity(0.4)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				row.Style(ui.LiveOpacity(0.4))
 			case nested && hovered:
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(theme.WithAlpha(k.Foreground, 0.1))
 			case !nested && (m.active == i || m.sub == i):
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(theme.WithAlpha(k.Foreground, 0.1))
 			case hovered:
 				// The pointer rests here and the arrows have moved on
 				// (hover:bg-foreground/5).
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(theme.WithAlpha(k.Foreground, 0.05))
 			}
 			if !nested && hovered {
 				m.seen = i
 			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if row.Clicked() && !it.disabled {
 				s.activate(it, i)
 			}
@@ -428,23 +459,28 @@ func (s *Shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 				ink = k.Destructive
 			}
 			row.Children(func() {
-				ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Row(c).Width(14).Justify(ui.Center).Children(func() {
+				ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Row().Style(style.Width(14), style.Justify(style.Center)).Children(func() {
 						if it.check {
-							ui.Icon(c, icon("check")).FontSize(12).TextColor(k.Success)
+							// TODO(mygo 1.0): .TextColor(k.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Icon(icon("check")).Style(style.FontSize(12), style.TextColor(k.Success))
 						}
 					})
 					if it.icon != "" {
-						ui.Row(c).Width(14).Justify(ui.Center).Opacity(0.8).Children(func() {
-							ui.Icon(c, icon(it.icon)).FontSize(14).TextColor(ink)
+						ui.Row().Style(style.Width(14), style.Justify(style.Center), style.Opacity(0.8)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Icon(icon(it.icon)).Style(style.FontSize(14), style.TextColor(ink))
 						})
 					}
-					ui.Text(c, it.label).TextColor(ink).Grow(1).MinWidth(0).SingleLine()
+					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(it.label).Style(style.TextColor(ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					switch {
 					case it.trailing == "submenu" && !nested:
-						ui.Icon(c, icon("chevron-right")).FontSize(12).TextColor(ink).Opacity(0.6)
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(icon("chevron-right")).Style(style.FontSize(12), style.TextColor(ink), style.Opacity(0.6))
 					case it.trailing == "external":
-						ui.Icon(c, icon("external-link")).FontSize(10).TextColor(ink).Opacity(0.6)
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(icon("external-link")).Style(style.FontSize(10), style.TextColor(ink), style.Opacity(0.6))
 					}
 				})
 			})
@@ -459,13 +495,15 @@ const menuRowH = 28 // py-1.5 around text-xs
 // max-w. The menu is placed by it before it is laid out, where the 0.8.x
 // app measured the card it had painted hidden; a card already against the
 // window's edge is laid out narrower, so its own box can't be asked.
-func (s *Shell) menuWidth(c *ui.Context, items []menuItem, minW, maxW float32, nested bool) float32 {
+func (s *Shell) menuWidth(items []menuItem, minW, maxW float32, nested bool) float32 {
+	c := ui.Current()
 	var widest float32
 	for _, it := range items {
 		if it.sep {
 			continue
 		}
-		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Style: style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking))})
 		w += 8 + 14 + 8 + 8 // px-2 around the check's column, gap-2, the label
 		if it.icon != "" {
 			w += 14 + 8

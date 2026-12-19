@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -14,6 +15,8 @@ import (
 
 func init() { registerPage("album", (*Shell).albumPage) }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // albumState is AlbumPage's per-route state: where the list is scrolled,
 // the focus-track hint it consumes, the row it still has to center, and
 // the primary artist's photo the hero backdrop is drawn from.
@@ -51,7 +54,8 @@ type albumState struct {
 
 // albumPage is AlbumPage.tsx: the cover and its hero, then every track of
 // the album in a panel over the backdrop.
-func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
+func (s *Shell) albumPage(r route, w float32) {
+	c := ui.Current()
 	k := &s.k
 	st := pageState(s, r, func() *albumState { return &albumState{} })
 	// The hint is consumed on arrival, as takeFocusTrack does on mount; a
@@ -76,13 +80,14 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	}
 	// Only the full skeleton when there is nothing at all: the entity cache
 	// usually has the album the moment the page opens.
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a == nil {
-		ui.Scroll(c).Grow(1).Padding(24, px+scrollGutter, 24, px).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.Padding(24, px+scrollGutter, 24, px)).Children(func() {
 			if !done {
-				s.detailSkeleton(c, w)
+				s.detailSkeleton(w)
 				return
 			}
-			s.pageFault(c, err, func() { s.forget("album:" + r.id); s.forget("album-rest:" + r.id) })
+			s.pageFault(err, func() { s.forget("album:" + r.id); s.forget("album-rest:" + r.id) })
 		})
 		return
 	}
@@ -154,7 +159,7 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	aimAt := -1
 	if st.center != "" {
 		aimAt = slices.IndexFunc(tracks, func(t types.Track) bool { return t.URI == st.center })
-		if aimAt < 0 || st.aim.step(c, &st.scroll, &st.list, aimAt, 1, listGap) {
+		if aimAt < 0 || st.aim.step(&st.scroll, &st.list, aimAt, 1, listGap) {
 			st.center = ""
 		}
 	}
@@ -168,7 +173,7 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	// The listener's own plays of the album and of each of its tracks
 	// (aria.fm-wl67.8).
 	own, plays := s.ownOf(&st.own, c.Now(), "", a.URI, tracks)
-	room := playsRoom(c)
+	room := playsRoom()
 	n := len(tracks)
 	var tail func()
 	waiting := n == 0 && !done
@@ -177,19 +182,20 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	} else if st.sawSkeleton && st.rowsAt.IsZero() {
 		st.rowsAt = c.Now()
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case waiting:
-		tail = func() { s.albumPanel(c, st, true, true, func() { s.skeletonList(c, 8) }) }
+		tail = func() { s.albumPanel(st, true, true, func() { s.skeletonList(8) }) }
 	case paging:
 		tail = func() {
-			s.albumPanel(c, st, n == 0, true, func() {
-				textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
+			s.albumPanel(st, n == 0, true, func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text("Loading…")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.TextAlign(style.Center), style.Padding(12, 0, 12, 0), style.AlignSelf(style.Stretch))
 			})
 		}
 	case n == 0:
 		// An album with no tracks keeps its empty card.
-		tail = func() { s.albumPanel(c, st, true, true, func() {}) }
+		tail = func() { s.albumPanel(st, true, true, func() {}) }
 	}
 	// The last track closes the panel unless one of those tails does, and
 	// "More by" stands under the closed panel (aria.fm-0hrx.16).
@@ -204,23 +210,24 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 			st.moreAt = c.Now()
 		}
 		if shown, more := moreBy(all, a, s.pageColumns(w)); len(shown) > 0 {
-			tail = func() { s.moreByShelf(c, st, by, shown, more, w) }
+			tail = func() { s.moreByShelf(st, by, shown, more, w) }
 		}
 	}
 	// Where each disc of an album of several begins.
 	heads := discHeads(tracks)
-	list := s.headedList(c, &st.list, n,
+	list := s.headedList(&st.list, n,
 		func(i int) string { return albumRowKey(&tracks[i]) },
 		func() {
-			s.albumHero(c, a, totalMs, count, own, w, func(meta ui.Element) {
+			s.albumHero(a, totalMs, count, own, w, func(meta ui.Element) {
 				// The counts wait for the album, as the rows do: the hint
 				// knows the tracks' number but not their length, and its
 				// line changed under the eye as the rows came in.
 				if waiting {
-					meta.Opacity(0)
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					meta.Style(ui.LiveOpacity(0))
 					return
 				}
-				sectionIn(c, meta, st.rowsAt, 0)
+				sectionIn(meta, st.rowsAt, 0)
 			})
 		},
 		func(i int) {
@@ -229,13 +236,13 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 			if num == 0 {
 				num = i + 1
 			}
-			s.albumPanel(c, st, i == 0, i == n-1 && closes, func() {
+			s.albumPanel(st, i == 0, i == n-1 && closes, func() {
 				if heads != nil && heads[i] > 0 {
-					s.discHeading(c, heads[i], i == 0)
+					s.discHeading(heads[i], i == 0)
 				}
-				row := ui.Column(c).Key("track")
+				row := ui.Column().Key("track")
 				row.Children(func() {
-					s.trackRow(c, "row", t, trackRowOpts{
+					s.trackRow("row", t, trackRowOpts{
 						trackNumber:  num,
 						hideArtists:  singleArtistAlbum(a, t),
 						hideAlbum:    true,
@@ -251,7 +258,7 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 				})
 				st.aim.saw(i, aimAt, row.Bounds())
 			})
-		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px)
+		}, tail).TrackScroll(&st.scroll).Style(style.Grow(1), style.Padding(24, px+scrollGutter, 24, px))
 	st.aim.view = list.Bounds()
 	// The frost keeps the last box known: a page built again after a frame
 	// without its list (covered, or new) has none for a frame (aria.fm-6hos).
@@ -282,13 +289,13 @@ func discHeads(tracks []types.Track) []int {
 // slice of the panel: the queue panel's heading, at the rows' own inset.
 // The first stands under the panel's top; the others take a little air
 // from the disc before.
-func (s *Shell) discHeading(c *ui.Context, disc int, first bool) {
+func (s *Shell) discHeading(disc int, first bool) {
 	top := float32(16)
 	if first {
 		top = 6
 	}
-	text10.on(ui.Text(c.Key("disc"), "DISC "+itoa(disc))).Padding(top, 12, 6, 12).
-		LetterSpacing(1).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8))
+	// TODO(mygo 1.0): .TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	text10.on(ui.Text("DISC "+itoa(disc)).Key("disc")).Style(style.Padding(top, 12, 6, 12), style.LetterSpacing(1), style.TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8)))
 }
 
 // moreBy is what "More by" shows of an artist's releases, which come
@@ -319,18 +326,20 @@ func moreBy(all []types.Album, a *types.Album, cols int) (shown []types.Album, m
 
 // moreByShelf is the row under an album's tracks: the artist's other
 // albums as the artist page's cards, and "Show all" opening that page.
-func (s *Shell) moreByShelf(c *ui.Context, st *albumState, by *types.Artist, shown []types.Album, more bool, w float32) {
-	sectionFade(c, ui.Column(c.Key("more-by")), st.moreAt, 0).Padding(40, 0, 0, 0).Gap(16).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textLG.on(ui.Text(c, "More by "+by.Name)).FontWeight(300).SingleLine().Grow(1).Basis(0).MinWidth(0)
-			if more && s.outlinePill(c, "more-by-all", "Show all").AlignSelf(ui.Center).Shrink(0).Clicked() {
+func (s *Shell) moreByShelf(st *albumState, by *types.Artist, shown []types.Album, more bool, w float32) {
+	sectionFade(ui.Column().Key("more-by"), st.moreAt, 0).Style(style.Padding(40, 0, 0, 0), style.Gap(16)).Children(func() {
+		ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			textLG.on(ui.Text("More by "+by.Name)).Style(style.FontWeight(300), style.SingleLine(true), style.Grow(1), style.Basis(0), style.MinWidth(0))
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			if more && s.outlinePill("more-by-all", "Show all").Style(style.AlignSelf(style.Center), style.NoShrink(true)).Clicked() {
 				s.hintArtist(by)
 				s.navArtist(by.ID)
 			}
 		})
-		ui.Grid(c).Columns(s.pageColumns(w)).Gap(cardGap).Children(func() {
+		// TODO(mygo 1.0): .Columns(s.pageColumns(w)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Columns(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Columns(style.Repeat(s.pageColumns(w), style.Fr(1))), style.Gap(cardGap)).Children(func() {
 			for i := range shown {
-				s.artistAlbumCard(c, "more-"+shown[i].ID, &shown[i])
+				s.artistAlbumCard("more-"+shown[i].ID, &shown[i])
 			}
 		})
 	})
@@ -342,7 +351,7 @@ func (s *Shell) moreByShelf(c *ui.Context, st *albumState, by *types.Artist, sho
 // first and last are the slices that carry its top and its bottom; the
 // ones between carry gap-0.5 under their row. Fills snap to whole pixels,
 // so the slices meet without a seam.
-func (s *Shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn func()) {
+func (s *Shell) albumPanel(st *albumState, first, last bool, fn func()) {
 	k := &s.k
 	var top, bottom, topEdge, bottomEdge, topRound, bottomRound float32
 	bottom = listGap
@@ -352,14 +361,18 @@ func (s *Shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn f
 	if last {
 		bottom, bottomEdge, bottomRound = 8, 1, rounded
 	}
-	panel := ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
-		Background(theme.WithAlpha(k.Card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(theme.WithAlpha(k.Border, 0.5))
-	s.frostSlice(c, panel, st.heroURL, st.frostView, topRound, bottomRound)
+	// TODO(mygo 1.0): .Padding(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Radius(topRound) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Card, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderWidth(topEdge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(theme.WithAlpha(k.Border, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := ui.Column().Key("panel").Style(style.Padding(top, 8, bottom, 8), style.Overflow(style.Clip), style.Background(theme.WithAlpha(k.Card, 0.4)), style.BorderColor(theme.WithAlpha(k.Border, 0.5)), style.BorderWidth(topEdge, 1, bottomEdge, 1), style.Radius(topRound, topRound, bottomRound, bottomRound))
+	s.frostSlice(panel, st.heroURL, st.frostView, topRound, bottomRound)
 	// Rows arriving over the skeleton enter on the sections' beat
 	// (rowsAt): what the panel holds, not the panel, which stays as the
 	// skeleton had it, its fill and frost whole.
 	panel.Children(func() {
-		sectionIn(c, ui.Column(c).Key("in"), st.rowsAt, 0).Children(fn)
+		sectionIn(ui.Column().Key("in"), st.rowsAt, 0).Children(fn)
 	})
 }
 
@@ -369,15 +382,17 @@ func (s *Shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn f
 // slices of a panel show one picture and it stays put as they scroll
 // across it. stage is the list's box, which the hero layer is aligned to;
 // top and bottom are the slice's corner radii.
-func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stage ui.Rect, top, bottom float32) {
+func (s *Shell) frostSlice(slice ui.Element, heroURL string, stage ui.Rect, top, bottom float32) {
+	c := ui.Current()
 	bmp := s.art.frost(heroURL)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
 	// A slice built after the frost has loaded shows it at once (imgFade):
 	// a row scrolled into view doesn't fade in again. The fade follows the
 	// bitmap alone, so a frost in hand, as coming from the album's artist,
 	// starts whole rather than fading in again behind a first frame with no
 	// list box to place it by (aria.fm-nkch).
-	fade := imgFade(c, slice, bmp != nil)
+	fade := imgFade(slice, bmp != nil)
 	if bmp == nil {
 		return
 	}
@@ -386,7 +401,7 @@ func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stag
 	// frost drew off until it ended (aria.fm-nkch); with no list box yet,
 	// on the page's first frames, it went missing (aria.fm-6hos).
 	place := frostPlacer(bmp, stage, ww, wh)
-	tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
+	tint := style.RGBA(255, 255, 255, frostOpacity*fade)
 	slice.Draw(func(p *ui.Painter, r ui.Rect) {
 		at, ok := place(p)
 		if !ok {
@@ -414,28 +429,31 @@ func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stag
 // albumHero is AlbumPage's header: the cover, the type, the name, the
 // artists, the counts and Play. A right-click anywhere on it opens the
 // album's menu.
-func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, own *history.Own, w float32, meta func(ui.Element)) {
+func (s *Shell) albumHero(a *types.Album, totalMs, count int, own *history.Own, w float32, meta func(ui.Element)) {
+	c := ui.Current()
 	k := &s.k
 	sm := w >= bpSM
 	gap, cover := float32(16), float32(112)
 	if sm {
 		gap, cover = 24, 192
 	}
-	header := ui.Row(c).Key("header").Margin(0, 0, 32, 0).Gap(gap).AlignItems(ui.Stretch)
+	header := ui.Row().Key("header").Style(style.Margin(0, 0, 32, 0), style.Gap(gap), style.Align(style.Stretch))
 	// The header's onContextMenu, which a right-click on the artist links
 	// and on Play bubbles to as well (aria.fm-i24e.19.48).
 	menu := func(el ui.Element) { s.openMenu(el, func() []menuItem { return s.albumPageMenu(a) }) }
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if header.RightClicked() {
 		menu(header)
 	}
 	header.Children(func() {
-		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(cover), style.Height(cover), style.NoShrink(true), style.Radius(rounded), style.Overflow(style.Clip), style.Background(k.Secondary), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if bmp := s.art.sized(artURL(a.Images, "large"), cover); bmp != nil {
-				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
+				ui.Image(bmp).Fit(ui.Cover).Style(style.Width(cover), style.Height(cover))
 			}
 		})
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(8).Justify(ui.End).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(8), style.Justify(style.End)).Children(func() {
 			// Hero secondary text is foreground-alpha, not the muted token
 			// (aria.fm-jwpx): muted-foreground is calibrated for the
 			// near-black page and washes out over a light cover.
@@ -448,29 +466,33 @@ func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, own
 			if note := releaseNote(a.ReleaseDate, a.ReleaseDatePrecision, c.Now()); note != "" {
 				kind += " · " + note
 			}
-			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
-				TextColor(theme.WithAlpha(k.Foreground, 0.55))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text10.on(ui.Text(strings.ToUpper(kind))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(k.Foreground, 0.55)))
 			size := text2XL
 			if sm {
 				size = text4XL
 			}
-			title := size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).MinWidth(0)
+			title := size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.MinWidth(0))
 			if sm {
+				// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(true) in the element's Style, given a signal or a function of the state
 				title.SingleLine()
 			} else {
+				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 				title.MaxLines(2)
 			}
-			s.heroArtists(c, a.Artists, w, menu)
-			meta(textXS.on(ui.Text(c, strings.Join(nonEmpty(
+			s.heroArtists(a.Artists, w, menu)
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			meta(textXS.on(ui.Text(strings.Join(nonEmpty(
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum"))
+			), " · "))).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.65)), style.FontFeatures("tnum")))
 			// The listener's own plays of the album, in the room beside
 			// the cover (aria.fm-wl67.8).
-			s.ownRow(c, own, a.Name, s.pageWidth(w)-2*libraryPadX(w)-scrollGutter-cover-gap)
-			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				if play := s.playButton(c, a.URI); play.RightClicked() {
+			s.ownRow(own, a.Name, s.pageWidth(w)-2*libraryPadX(w)-scrollGutter-cover-gap)
+			ui.Row().Style(style.Margin(12, 0, 0, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
+				if play := s.playButton(a.URI); play.RightClicked() {
 					menu(play)
 				}
 			})
@@ -485,37 +507,43 @@ func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, own
 // it takes (aria.fm-i24e.19.39).
 //
 // menu opens the header's menu at a link, for a right-click on one.
-func (s *Shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu func(el ui.Element)) {
+func (s *Shell) heroArtists(as []types.Artist, w float32, menu func(el ui.Element)) {
 	k := &s.k
 	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
 	// and the comma after it are one item, so a line never starts with a
 	// comma.
-	space := spaceWidth(c, textSM.px)
-	ui.Row(c).Key("hero-artists").MinWidth(0).Wrap().AlignItems(ui.Baseline).Children(func() {
+	space := spaceWidth(textSM.px)
+	ui.Row().Key("hero-artists").Style(style.MinWidth(0), style.Wrap(true), style.Align(style.Baseline)).Children(func() {
 		for i := range as {
 			a := &as[i]
-			ui.Row(c).Key(i).MaxWidthPercent(100).AlignItems(ui.Baseline).Children(func() {
-				b := ui.ButtonBase(c.Key("link")).MinWidth(0).Shrink(1).Label(a.Name)
-				if b.Clicked() {
+			ui.Row().Key(i).Style(style.MaxWidth(style.Percent(100)), style.Align(style.Baseline)).Children(func() {
+				b := ui.ButtonBase().Key("link").Style(style.MinWidth(0), style.Shrink(1)).Label(a.Name)
+				b.OnClick(func() {
 					s.hintArtist(a)
 					s.navArtist(a.ID)
-				}
+				})
+				// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 				if b.RightClicked() {
 					menu(b)
 				}
 				ink := theme.WithAlpha(k.Foreground, 0.85)
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if b.Hovered() {
 					ink = k.Foreground
 					s.warmArtist(a.ID)
 				}
 				b.Children(func() {
-					l := textSM.on(ui.Text(c, a.Name)).TextColor(ink).SingleLine().MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					l := textSM.on(ui.Text(a.Name)).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if b.Hovered() {
+						// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
 						l.Underline()
 					}
 				})
 				if i < len(as)-1 {
-					textSM.on(ui.Text(c, ",")).TextColor(theme.WithAlpha(k.Foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textSM.on(ui.Text(",")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.NoShrink(true), style.Margin(0, space, 0, 0))
 				}
 			})
 		}
@@ -525,25 +553,30 @@ func (s *Shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu fu
 // playButton is the hero's Play: it starts the album or playlist in its
 // own context, so the rest of it follows. It returns the button, whose
 // right-click is the header's.
-func (s *Shell) playButton(c *ui.Context, contextURI string) ui.Element {
+func (s *Shell) playButton(contextURI string) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("play-context")).PaddingX(16).PaddingY(8).Radius(roundFull).
+	b := ui.ButtonBase().Key("play-context").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull)).
 		Label("Play")
 	bg := k.Primary
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
 		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
-	if b.Clicked() {
+	b.OnClick(func() {
 		s.playInContext(contextURI, "")
-	}
+	})
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	b.Background(bg).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.pendingPlayURI == contextURI {
-				loaderSpin(c, 14, k.PrimaryFg)
+				loaderSpin(14, k.PrimaryFg)
 			} else {
-				ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.PrimaryFg)
+				// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(solidIcon("play")).Style(style.FontSize(14), style.TextColor(k.PrimaryFg))
 			}
-			textSM.on(ui.Text(c, "Play")).TextColor(k.PrimaryFg)
+			// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("Play")).Style(style.TextColor(k.PrimaryFg))
 		})
 	})
 	return b
@@ -552,21 +585,25 @@ func (s *Shell) playButton(c *ui.Context, contextURI string) ui.Element {
 // detailSkeleton is the hero and rows a detail page shows while it has
 // nothing at all: AlbumPage's and PlaylistPage's placeholder, which are
 // the same markup.
-func (s *Shell) detailSkeleton(c *ui.Context, w float32) {
+func (s *Shell) detailSkeleton(w float32) {
 	k := &s.k
 	gap, cover := float32(16), float32(112)
 	if w >= bpSM {
 		gap, cover = 24, 192
 	}
-	ui.Row(c).Margin(0, 0, 32, 0).Gap(gap).Children(func() {
-		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Background(k.Secondary)
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(12).Justify(ui.End).Children(func() {
-			ui.Box(c).Size(80, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.6))
-			ui.Box(c).Height(32).WidthPercent(66).Radius(rounded).Background(k.Secondary)
-			ui.Box(c).Height(12).WidthPercent(33).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.6))
+	ui.Row().Style(style.Margin(0, 0, 32, 0), style.Gap(gap)).Children(func() {
+		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(cover), style.Height(cover), style.NoShrink(true), style.Radius(rounded), style.Background(k.Secondary))
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(12), style.Justify(style.End)).Children(func() {
+			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Secondary, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(80), style.Height(12), style.Radius(rounded), style.Background(theme.WithAlpha(k.Secondary, 0.6)))
+			// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Height(32), style.Width(style.Percent(66)), style.Radius(rounded), style.Background(k.Secondary))
+			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Secondary, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Height(12), style.Width(style.Percent(33)), style.Radius(rounded), style.Background(theme.WithAlpha(k.Secondary, 0.6)))
 		})
 	})
-	s.skeletonRows(c, 10)
+	s.skeletonRows(10)
 }
 
 // albumRowKey is the key an album row is kept under: the track's id, or

@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -20,6 +21,7 @@ func init() { registerPage("stats-top", (*Shell).statsTopPage) }
 // scrolled; there are no pages to turn. It is a detail page, so the bar
 // above it has Back, which returns to the Overview where it was left.
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // statsTopState is what a ranking's page keeps between frames.
 type statsTopState struct {
 	// kind is the ranking shown: the route's, until the page changes it.
@@ -67,7 +69,8 @@ func statsTopKey(kind history.TopKind, period string, by history.Order, today ti
 	return "stats:top:" + string(kind) + ":" + period + ":" + itoa(int(by)) + ":" + today.Format(time.DateOnly) + ":" + itoa(offset)
 }
 
-func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
+func (s *Shell) statsTopPage(r route, w float32) {
+	c := ui.Current()
 	k := &s.k
 	st := pageState(s, r, func() *statsTopState { return &statsTopState{kind: history.TopKind(r.id)} })
 	v := &s.statsView
@@ -127,7 +130,7 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 		// ranking before or none.
 		if st.top != st.of {
 			st.top = st.of
-			st.list.ScrollTo(0, ui.Start)
+			st.list.ScrollTo(0, style.Start)
 			moved = true
 		}
 	}
@@ -146,6 +149,7 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 	// until now is the ranking before's end, not this one's.
 	if _, last := st.list.Visible(); more && !loading && !moved && last >= lines-statsTopAhead {
 		st.pages++
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		c.Invalidate()
 	}
 
@@ -161,19 +165,19 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 	uris := statsTrackURIs(items)
 	by := v.by
 
-	ui.Column(c.Key("stats-top-page")).Grow(1).MinHeight(0).Children(func() {
+	ui.Column().Key("stats-top-page").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		// The header is not part of what scrolls, as the Stats page's is
 		// not (aria.fm-wl67.21), and is laid out as that one is.
-		ui.Column(c.Key("stats-top-header")).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.Background).Children(func() {
-			ui.Row(c.Key("stats-top-title")).Height(statsControl).Margin(0, 0, 24, 0).AlignItems(ui.Start).
-				Justify(ui.SpaceBetween).Gap(16).Children(func() {
-				text2XL.on(ui.Text(c, title)).FontWeight(300).SingleLine().MinWidth(0)
-				s.statsPlayButton(c, tracks)
+		// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("stats-top-header").Style(style.NoShrink(true), style.Padding(24, px+scrollGutter, 16, px), style.Background(k.Background)).Children(func() {
+			ui.Row().Key("stats-top-title").Style(style.Height(statsControl), style.Margin(0, 0, 24, 0), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(16)).Children(func() {
+				text2XL.on(ui.Text(title)).Style(style.FontWeight(300), style.SingleLine(true), style.MinWidth(0))
+				s.statsPlayButton(tracks)
 			})
 			kinds := func() {
-				s.statsGroup(c, "kind", func() {
+				s.statsGroup("kind", func() {
 					for _, kind := range statsRankings {
-						if s.statsChoice(c, w, "kind-"+string(kind.kind), kind.label, st.kind == kind.kind) {
+						if s.statsChoice(w, "kind-"+string(kind.kind), kind.label, st.kind == kind.kind) {
 							st.kind = kind.kind
 						}
 					}
@@ -181,11 +185,11 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 			}
 			// The period and the order go under the kinds where they do
 			// not fit beside them.
-			ui.Row(c.Key("stats-top-controls")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("stats-top-controls").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 				kinds()
-				ui.Spacer(c)
-				ui.Row(c.Key("stats-top-own")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-					s.statsChoices(c, v, w, today)
+				ui.Spacer()
+				ui.Row().Key("stats-top-own").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					s.statsChoices(v, w, today)
 				})
 			})
 		})
@@ -200,44 +204,44 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 		// which the first page has.
 		var genres statsGenreList
 		if st.kind == history.KindGenres {
-			genres = statsGenreListOf(c, items, by, s.statsGenreCell(w, per))
+			genres = statsGenreListOf(items, by, s.statsGenreCell(w, per))
 		}
 		tail := func() {
-			ui.Column(c.Key("stats-top-tail")).Padding(24-gap, 0, 0, 0).Children(func() {
+			ui.Column().Key("stats-top-tail").Style(style.Padding(24-gap, 0, 0, 0)).Children(func() {
 				switch {
 				case failed != nil:
-					s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Couldn't read your listening history", formatError(failed, "Could not read the history"), nil)
 				case loading && len(items) == 0:
-					s.skeletonRows(c, 8)
+					s.skeletonRows(8)
 				case loading || more:
-					s.skeletonRows(c, 2)
+					s.skeletonRows(2)
 				case len(items) == 0 && st.kind == history.KindGenres:
 					// Plays there may be: what is missing is a genre for
 					// any of them, not yet asked about or never filed.
-					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 						"No genres to show.", "Genres come from the artists you played, as your music service files them.", nil)
 				case len(items) == 0:
-					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+					s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing played "+v.quiet(today)+".", "A longer period has more.", nil)
 				}
 			})
 		}
 		kind := st.kind
 		key := func(i int) string { return string(kind) }
-		s.headedList(c, &st.list, lines, key, func() { ui.Box(c.Key("stats-top-head")) }, func(i int) {
+		s.headedList(&st.list, lines, key, func() { ui.Box().Key("stats-top-head") }, func(i int) {
 			from := i * per
 			n := min(per, len(items)-from)
 			switch kind {
 			case history.KindTracks:
-				s.statsTrackLine(c, items, uris, from, per, by, w)
+				s.statsTrackLine(items, uris, from, per, by, w)
 			case history.KindGenres:
-				s.statsGenreLine(c, items, from, per, genres, by)
+				s.statsGenreLine(items, from, per, genres, by)
 			case history.KindAlbums:
-				s.statsCardRow(c, "stats-top-albums", per, n, func(j int) { s.statsAlbumCard(c, &items[from+j], from+j+1, by) })
+				s.statsCardRow("stats-top-albums", per, n, func(j int) { s.statsAlbumCard(&items[from+j], from+j+1, by) })
 			default:
-				s.statsCardRow(c, "stats-top-artists", per, n, func(j int) { s.statsArtistCard(c, &items[from+j], from+j+1, by) })
+				s.statsCardRow("stats-top-artists", per, n, func(j int) { s.statsArtistCard(&items[from+j], from+j+1, by) })
 			}
-		}, tail).Grow(1).MinHeight(0).Padding(max(0, statsBodyTop-gap), px+scrollGutter, 48, px).Gap(gap)
+		}, tail).Style(style.Grow(1), style.MinHeight(0), style.Padding(max(0, statsBodyTop-gap), px+scrollGutter, 48, px), style.Gap(gap))
 	})
 }

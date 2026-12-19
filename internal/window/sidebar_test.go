@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -153,7 +154,7 @@ func TestADoubleClickOnTheSidebarsEdge(t *testing.T) {
 	for _, x := range []float32{railW - 4, railW - 1, railW, railW + 2} {
 		tt.Move(x, y)
 		settle(tt)
-		if got := tt.Cursor(); got == ui.CursorResizeColumn {
+		if got := tt.Cursor(); got == style.CursorResizeColumn {
 			t.Errorf("at x=%v beside the rail the pointer is the resize cursor", x)
 		}
 	}
@@ -186,11 +187,12 @@ func TestTheSidebarsEdgeIsQuiet(t *testing.T) {
 	restLine, restBeside := px(line), px(beside)
 	tt.Move(edge.X+edge.W/2, 400)
 	settle(tt)
-	if got := tt.Cursor(); got != ui.CursorResizeColumn {
+	if got := tt.Cursor(); got != style.CursorResizeColumn {
 		t.Errorf("on the edge the cursor is %v, want the column-resize cursor", got)
 	}
 	// Over the border it stands on.
-	ink := toRGBA(over(theme.WithAlpha(k.MutedForeground, 0.4), ui.Color{R: restLine.R, G: restLine.G, B: restLine.B, A: 255}))
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	ink := toRGBA(over(theme.WithAlpha(k.MutedForeground, 0.4), style.Color{R: restLine.R, G: restLine.G, B: restLine.B, A: 255}))
 	if got := px(line); got == restLine || !nearRGBA(got, ink) {
 		t.Errorf("hovered, the edge's line is %v (%v at rest), want %v", got, restLine, ink)
 	}

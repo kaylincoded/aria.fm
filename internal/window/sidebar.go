@@ -1,6 +1,7 @@
 package window
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -59,7 +60,7 @@ func (s *Shell) setSidebar(rail bool, wide float32) {
 // would (aria.fm-0hrx.26). Its Expand button brings the labels back. A
 // drag that pulls the labels into the rail keeps its handle until it lets
 // go, so the same drag can pull them out again.
-func (s *Shell) sidebarEdge(c *ui.Context, w float32) {
+func (s *Shell) sidebarEdge(w float32) {
 	k := &s.k
 	rail := s.sidebarCollapsed(w)
 	if rail && !s.sidebarPulling {
@@ -73,14 +74,16 @@ func (s *Shell) sidebarEdge(c *ui.Context, w float32) {
 	// arrows would go on resizing after a drag in place of seeking. Tab
 	// comes to it after the page and before the bar: what is placed by
 	// hand takes its turn after its siblings.
-	h := ui.ButtonBase(c.Key("sidebar-edge")).Absolute().Top(0).Bottom(0).Left(at - 4).Width(7).
-		Label("Resize sidebar").Cursor(ui.CursorResizeColumn).KeepFocus()
+	// TODO(mygo 1.0): .Left(at - 4) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	h := ui.ButtonBase().Key("sidebar-edge").Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(at-4), style.Width(7), style.Cursor(style.CursorResizeColumn)).Label("Resize sidebar").KeepFocus()
 	// Dragged, not Pressed, says the edge is held: a press stops being
 	// one as the pointer leaves the 7 DIPs it began on, and goes on
 	// dragging. The sidebar follows where the pointer is in the window,
 	// not the sum of its moves, so a move a frame misses or reads twice
 	// leaves it nowhere but under the pointer (aria.fm-0hrx.26).
+	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 	_, _, held := h.Dragged()
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	px, _, _ := h.PointerPosition()
 	x := h.Bounds().X + px
 	switch {
@@ -102,6 +105,8 @@ func (s *Shell) sidebarEdge(c *ui.Context, w float32) {
 			s.setSidebar(sidebarPulled(x + s.sidebarGrab))
 		}
 	}
+	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 	switch {
 	case h.DoubleClicked() && !rail:
 		s.setSidebar(true, 0)
@@ -115,9 +120,12 @@ func (s *Shell) sidebarEdge(c *ui.Context, w float32) {
 		s.setSidebar(false, min(at+sidebarStep, sidebarMax))
 		s.saveUIPrefs()
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if h.Hovered() || held || h.FocusVisible() {
 		h.Children(func() {
-			ui.Box(c).Absolute().Top(0).Bottom(0).Left(3).Width(1).Background(theme.WithAlpha(k.MutedForeground, 0.4))
+			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(3), style.Width(1), style.Background(theme.WithAlpha(k.MutedForeground, 0.4)))
 		})
 	}
 }

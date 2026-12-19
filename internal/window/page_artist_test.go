@@ -1,6 +1,7 @@
 package window
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"fmt"
@@ -250,7 +251,7 @@ func TestPopularRowsTakeThePointerOverTheFrost(t *testing.T) {
 	x, y := r.X+r.W-20, r.Y+r.H/2
 	tt.Move(x, y)
 	tt.Frame()
-	if tt.Cursor() != ui.CursorPointer {
+	if tt.Cursor() != style.CursorPointer {
 		t.Errorf("hovering a popular row: cursor %v, want the pointer", tt.Cursor())
 	}
 	shot(t, tt, "artist-popular-hover")
@@ -429,13 +430,14 @@ func TestColdArtistSectionsDoNotWaitLongForAFrost(t *testing.T) {
 func TestArtistSectionsFadeWithoutRising(t *testing.T) {
 	RegisterFonts()
 	var since time.Time
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		if since.IsZero() {
 			since = c.Now()
 		}
-		ui.Column(c).Fill().Background(ui.RGBA(0, 0, 0, 1)).Padding(40).Children(func() {
-			sectionFade(c, ui.Column(c.Key("section")), since, 0).Children(func() {
-				ui.Text(c, "Popular").FontSize(32).TextColor(ui.RGBA(255, 255, 255, 1))
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(0, 0, 0, 1)), style.Padding(40)).Children(func() {
+			sectionFade(ui.Column().Key("section"), since, 0).Children(func() {
+				ui.Text("Popular").Style(style.FontSize(32), style.TextColor(style.RGBA(255, 255, 255, 1)))
 			})
 		})
 	}, 400, 200)

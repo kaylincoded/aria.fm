@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -112,7 +113,7 @@ func (s *Shell) dismissToast(id int) {
 }
 
 // toastGlyphs maps ToastIcon to its lucide glyph and color.
-func (s *Shell) toastGlyph(icon string) (string, ui.Color) {
+func (s *Shell) toastGlyph(icon string) (string, style.Color) {
 	k := &s.k
 	switch icon {
 	case "check":
@@ -136,7 +137,8 @@ func (s *Shell) toastGlyph(icon string) (string, ui.Color) {
 }
 
 // drawToasts is the toast stack: top right, newest last.
-func (s *Shell) drawToasts(c *ui.Context) {
+func (s *Shell) drawToasts() {
+	c := ui.Current()
 	k := &s.k
 	now := c.Now()
 	// Start each new toast's countdown, expire, and arm sticky toasts at the
@@ -166,14 +168,18 @@ func (s *Shell) drawToasts(c *ui.Context) {
 		return
 	}
 	if !soonest.IsZero() {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(soonest.Sub(now))
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		// max-w-sm: 384 is the most the stack takes, not what it takes. It
 		// is as wide as its widest toast, and from right-4 it has the rest
 		// of the window to be that in (aria.fm-i24e.19.32).
-		s.body(ui.Column(c)).Absolute().Top(16).Right(16).MaxWidth(min(384, w-16)).Gap(8).Children(func() {
+		// TODO(mygo 1.0): .MaxWidth(min(384, w-16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		s.body(ui.Column()).Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.MaxWidth(min(384, w-16)), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, t := range live {
 				s.rig.toast(t.msg)
 				border, ink := k.Border, k.Foreground
@@ -184,35 +190,43 @@ func (s *Shell) drawToasts(c *ui.Context) {
 					border = theme.WithAlpha(k.Warning, 0.5)
 				}
 				id := t.id
-				box := ui.Row(c).Key(id).PaddingX(12).PaddingY(8).Radius(roundMD).Background(k.Card).
-					BorderWidth(1).BorderColor(border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
-					Gap(8).AlignItems(ui.Start)
+				// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .BorderColor(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				box := ui.Row().Key(id).Style(style.Padding(8, 12, 8, 12), style.Radius(roundMD), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.Gap(8), style.Align(style.Start))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if t.sticky && t.until.IsZero() && box.Hovered() {
 					s.armToast(id, now)
 				}
 				box.Children(func() {
 					glyph, color := s.toastGlyph(t.icon)
-					toastGlyphEl(c, glyph, color).Margin(2, 0, 0, 0)
-					textXS.on(ui.Text(c, t.msg)).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
+					toastGlyphEl(glyph, color).Style(style.Margin(2, 0, 0, 0))
+					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text(t.msg)).Style(style.TextColor(ink), style.Grow(1), style.Basis(0), style.MinWidth(0))
 					if act := t.act; act != nil && t.action != "" {
-						a := ui.ButtonBase(c.Key("action")).Shrink(0).Label(t.action)
-						if a.Clicked() {
+						a := ui.ButtonBase().Key("action").Style(style.NoShrink(true)).Label(t.action)
+						a.OnClick(func() {
 							s.dismissToast(id)
 							act()
-						}
+						})
 						a.Children(func() {
-							textXS.on(ui.Text(c, t.action)).TextColor(ink).FontWeight(500).Underline()
+							// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							textXS.on(ui.Text(t.action)).Style(style.TextColor(ink), style.FontWeight(500), style.Underline(true))
 						})
 					}
-					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")
+					x := ui.ButtonBase().Key("dismiss").Style(style.Padding(2), style.Margin(-2)).Label("Dismiss")
 					op := float32(0.7)
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if x.Hovered() {
 						op = 1
 					}
-					if x.Clicked() {
+					x.OnClick(func() {
 						s.dismissToast(id)
-					}
-					x.Opacity(op).Children(func() { ui.Icon(c, icon("x")).FontSize(12).TextColor(ink) })
+					})
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					x.Style(ui.LiveOpacity(op)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(icon("x")).Style(style.FontSize(12), style.TextColor(ink))
+					})
 				})
 			}
 		})
@@ -229,9 +243,9 @@ func (s *Shell) armToast(id int, now time.Time) {
 
 // toastGlyphEl is the toast's leading glyph; the spinner icon spins
 // (animate-spin), the rest stand still.
-func toastGlyphEl(c *ui.Context, glyph string, ink ui.Color) ui.Element {
+func toastGlyphEl(glyph string, ink style.Color) ui.Element {
 	if glyph == "loader-2" {
-		return loaderSpin(c, 13, ink)
+		return loaderSpin(13, ink)
 	}
-	return ui.Icon(c, icon(glyph)).FontSize(13).TextColor(ink).Shrink(0)
+	return ui.Icon(icon(glyph)).Style(style.FontSize(13), style.TextColor(ink), style.NoShrink(true))
 }

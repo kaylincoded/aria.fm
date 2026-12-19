@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -72,7 +73,7 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	var builds atomic.Int64
-	tt := ui.NewTester(func(c *ui.Context) { builds.Add(1); s.view(c) }, 1280, 800)
+	tt := ui.NewTester(func() { builds.Add(1); s.view() }, 1280, 800)
 	loadFixture(s, tt.Now(), true)
 	settle(tt)
 	frame := func() time.Duration {
@@ -275,21 +276,23 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 // share their state, and a click fires both.)
 func TestHeadedListKeysCarryThePosition(t *testing.T) {
 	RegisterFonts()
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	var st ui.ListState
 	s := &Shell{art: newArtwork(func(func()) {})}
 	clicked := map[int]int{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.headedList(c, &st, 5,
+	tt := ui.NewTester(func() {
+		s.headedList(&st, 5,
 			func(int) string { return "track:same" },
-			func() { ui.Text(c, "head") },
+			func() { ui.Text("head") },
 			func(i int) {
-				b := ui.ButtonBase(c.Key("row")).Label(fmt.Sprintf("row %d", i))
-				if b.Clicked() {
+				b := ui.ButtonBase().Key("row").Label(fmt.Sprintf("row %d", i))
+				// TODO(mygo 1.0): this handler changes clicked[i], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				b.OnClick(func() {
 					clicked[i]++
-				}
-				b.Children(func() { ui.Text(c, fmt.Sprintf("row %d", i)).Padding(8) })
+				})
+				b.Children(func() { ui.Textf("row %d", i).Style(style.Padding(8)) })
 			},
-			func() { ui.Text(c, "tail") }).Grow(1)
+			func() { ui.Text("tail") }).Style(style.Grow(1))
 	}, 400, 600)
 	tt.Frame()
 	for _, want := range []string{"head", "row 0", "row 4", "tail"} {
@@ -329,7 +332,7 @@ func TestCoveredPageIsNotBuiltAndKeepsItsPlace(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1100, 420, true)
 		builds := 0
 		draw := pages[c.r.kind]
-		pages[c.r.kind] = func(s *Shell, cx *ui.Context, r route, w float32) { builds++; draw(s, cx, r, w) }
+		pages[c.r.kind] = func(s *Shell, r route, w float32) { builds++; draw(s, r, w) }
 		t.Cleanup(func() { pages[c.r.kind] = draw })
 		s.navigate(c.r)
 		restPage(tt)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -457,7 +458,7 @@ func pillAt(t *testing.T, tt *ui.Tester, word string) (left, mid float32) {
 }
 
 // inkNear reports whether a pixel near ink is in the row y from x0 to x1.
-func inkNear(tt *ui.Tester, x0, x1, y float32, ink ui.Color) bool {
+func inkNear(tt *ui.Tester, x0, x1, y float32, ink style.Color) bool {
 	img := tt.Image()
 	for x := int(x0); x < int(x1); x++ {
 		for dy := -3; dy <= 3; dy++ {
@@ -511,8 +512,8 @@ func TestTheChangePillsTakeTheThemesColors(t *testing.T) {
 		}
 		check("the theme's colors")
 		// Another theme's pair is drawn as it is given.
-		s.k.Positive, s.k.PositiveTint = ui.Hex("#3b82f6"), ui.RGBA(59, 130, 246, 0.2)
-		s.k.Negative, s.k.NegativeTint = ui.Hex("#eab308"), ui.RGBA(234, 179, 8, 0.2)
+		s.k.Positive, s.k.PositiveTint = style.Hex("#3b82f6"), style.RGBA(59, 130, 246, 0.2)
+		s.k.Negative, s.k.NegativeTint = style.Hex("#eab308"), style.RGBA(234, 179, 8, 0.2)
 		tt.Frame()
 		arrive(tt)
 		check("colors set on the tokens")

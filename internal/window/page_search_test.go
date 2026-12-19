@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -325,18 +326,18 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 // searchFieldBorder is the color of the Search field's top border at the
 // window's middle: the first pixel down from the title that isn't the
 // page's background.
-func searchFieldBorder(t *testing.T, s *Shell, tt *ui.Tester) ui.Color {
+func searchFieldBorder(t *testing.T, s *Shell, tt *ui.Tester) style.Color {
 	t.Helper()
 	img := tt.Image()
 	sc := float32(img.Bounds().Dx()) / 1280
 	bg := s.k.Background
 	for y := int(100 * sc); y < int(125*sc); y++ {
 		if px := img.RGBAAt(int(700*sc), y); px.R != bg.R || px.G != bg.G || px.B != bg.B {
-			return ui.RGB(px.R, px.G, px.B)
+			return style.RGB(px.R, px.G, px.B)
 		}
 	}
 	t.Fatal("no field border between y 100 and 125")
-	return ui.Color{}
+	return style.Color{}
 }
 
 // Focused, the Search field's border lightens to muted-foreground at 40%:

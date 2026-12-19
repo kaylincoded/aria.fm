@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -44,12 +45,13 @@ func historyExportName(now time.Time) string {
 	return "aria.fm-history-" + now.Format(time.DateOnly) + ".csv"
 }
 
-func (s *Shell) historyTab(c *ui.Context, p *prefs) {
-	ui.Column(c).Gap(16).Children(func() {
+func (s *Shell) historyTab(p *prefs) {
+	c := ui.Current()
+	ui.Column().Style(style.Gap(16)).Children(func() {
 		keep := !p.settings.History.Off
-		s.prefsRow(c, "keep-history", "Keep my listening history",
+		s.prefsRow("keep-history", "Keep my listening history",
 			"The history aria.fm gathers is stored on this computer only. Turning this off stops recording; what is already there stays until you delete it.", func() {
-				if s.toggleSwitch(c, "keep-history-toggle", keep, "Keep my listening history") && p.loaded {
+				if s.toggleSwitch("keep-history-toggle", keep, "Keep my listening history") && p.loaded {
 					p.settings.History.Off = keep
 					s.prefsSave("SetKeepHistory", "Couldn't save setting",
 						func() { p.settings.History.Off = !keep },
@@ -58,18 +60,20 @@ func (s *Shell) historyTab(c *ui.Context, p *prefs) {
 			})
 
 		if chooseSaveFile != nil {
-			s.prefsRow(c, "export-history", "Export",
+			s.prefsRow("export-history", "Export",
 				"Everything aria.fm has recorded, as one file you can open anywhere.", func() {
-					if s.prefsButton(c, "history-export", "download", "Export", p.historyBusy).Clicked() && !p.historyBusy {
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+					if s.prefsButton("history-export", "download", "Export", p.historyBusy).Clicked() && !p.historyBusy {
 						s.exportHistory(p, historyExportName(c.Now()))
 					}
 				})
 		}
 
-		s.prefsRow(c, "delete-history", "Delete history",
+		s.prefsRow("delete-history", "Delete history",
 			"All of it or a range of dates, from aria.fm's copy. The record your music service keeps is not affected. This cannot be undone.", func() {
 				off := p.historyBusy || p.confirmingDelete
-				if s.prefsButton(c, "history-delete", "trash-2", "Delete", off).Clicked() && !off {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if s.prefsButton("history-delete", "trash-2", "Delete", off).Clicked() && !off {
 					// The question starts over each time it is put: all of
 					// it, counted afresh.
 					p.confirmingDelete = true
@@ -78,7 +82,7 @@ func (s *Shell) historyTab(c *ui.Context, p *prefs) {
 				}
 			})
 		if p.confirmingDelete {
-			s.historyDelete(c, p)
+			s.historyDelete(p)
 		}
 	})
 }
@@ -88,7 +92,8 @@ func (s *Shell) historyTab(c *ui.Context, p *prefs) {
 // many plays that is, and the two ways out. A range is chosen in the
 // calendar that chooses dates everywhere, both its days included, and the
 // question waits for them. The red button says how many plays go.
-func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
+func (s *Shell) historyDelete(p *prefs) {
+	c := ui.Current()
 	k := &s.k
 	today := dayNoon(c.Now())
 	ranged := p.deleteRange
@@ -138,15 +143,16 @@ func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
 	default:
 		ask, do = "Delete the "+plural(n, "play")+" "+days+" from the listening history?", "Delete "+plural(n, "play")
 	}
-	ui.Column(c.Key("delete-history-confirm")).Gap(8).Children(func() {
+	ui.Column().Key("delete-history-confirm").Style(style.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !empty {
-			ui.Row(c.Key("delete-history-what")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				s.statsGroup(c, "delete-what", func() {
-					if s.statsChoice(c, bpSM, "delete-all", "All of it", !ranged) && !p.historyBusy {
+			ui.Row().Key("delete-history-what").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				s.statsGroup("delete-what", func() {
+					if s.statsChoice(bpSM, "delete-all", "All of it", !ranged) && !p.historyBusy {
 						p.deleteRange = false
 						s.forgetUnder("history-count")
 					}
-					if s.statsChoice(c, bpSM, "delete-range", "A range of dates", ranged) && !p.historyBusy {
+					if s.statsChoice(bpSM, "delete-range", "A range of dates", ranged) && !p.historyBusy {
 						p.deleteRange = true
 					}
 				})
@@ -158,7 +164,8 @@ func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
 				if chosen {
 					label = periodWords(p.deleteFrom, p.deleteTo, today)
 				}
-				if b := s.prefsButton(c, "history-delete-dates", "calendar", label, p.historyBusy); b.Clicked() && !p.historyBusy {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if b := s.prefsButton("history-delete-dates", "calendar", label, p.historyBusy); b.Clicked() && !p.historyBusy {
 					s.openDates(b, "history-delete", true, p.deleteFrom, p.deleteTo, func(from, to time.Time) {
 						p.deleteFrom, p.deleteTo = from, to
 						s.forgetUnder("history-count")
@@ -168,51 +175,67 @@ func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
 		}
 		// Two lines high whether the question takes one or two, so its
 		// buttons are where they were when the days change.
-		ui.Row(c.Key("delete-history-ask")).MinHeight(2 * textXS.line).Gap(8).AlignItems(ui.Center).Children(func() {
-			textXS.on(ui.Text(c, ask)).TextColor(theme.WithAlpha(k.Foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
+		ui.Row().Key("delete-history-ask").Style(style.MinHeight(2*textXS.line), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(ask)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.8)), style.Grow(1), style.Basis(0), style.MinWidth(0))
 			if do != "" {
-				confirm := ui.ButtonBase(c.Key("history-delete-confirm")).Shrink(0).PaddingX(12).PaddingY(4).Radius(rounded).
+				confirm := ui.ButtonBase().Key("history-delete-confirm").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(rounded)).
 					Label(do).Disabled(p.historyBusy)
 				bg := k.Destructive
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if confirm.Hovered() {
 					bg = theme.WithAlpha(k.Destructive, 0.9)
 				}
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if confirm.Clicked() && !p.historyBusy {
 					s.deleteHistory(p)
 				}
-				confirm.Background(bg).Opacity(dim(p.historyBusy, 0.3)).Children(func() {
-					textXS.on(ui.Text(c, do)).FontFeatures("tnum").TextColor(k.DestructiveFg).NoWrap()
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				confirm.Background(bg).Style(ui.LiveOpacity(dim(p.historyBusy, 0.3))).Children(func() {
+					// TODO(mygo 1.0): .TextColor(k.DestructiveFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text(do)).Style(style.FontFeatures("tnum"), style.TextColor(k.DestructiveFg), style.NoWrap(true))
 				})
 			}
-			cancel := ui.ButtonBase(c.Key("history-delete-cancel")).Shrink(0).PaddingX(12).PaddingY(4).Label(out).
+			cancel := ui.ButtonBase().Key("history-delete-cancel").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12)).Label(out).
 				Disabled(p.historyBusy)
 			ink := theme.WithAlpha(k.MutedForeground, 0.8)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if cancel.Hovered() {
 				ink = k.Foreground
 			}
-			if cancel.Clicked() {
+			// TODO(mygo 1.0): this handler changes p.confirmingDelete, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			cancel.OnClick(func() {
 				p.confirmingDelete = false
-			}
-			cancel.Children(func() { textXS.on(ui.Text(c, out)).TextColor(ink) })
+			})
+			cancel.Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(out)).Style(style.TextColor(ink))
+			})
 		})
 	})
 }
 
 // prefsButton is the outlined button of a Preferences row, as the Cache
 // tab's Clear cache is: a glyph and a word.
-func (s *Shell) prefsButton(c *ui.Context, key, glyph, label string, disabled bool) ui.Element {
+func (s *Shell) prefsButton(key, glyph, label string, disabled bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).PaddingX(12).PaddingY(6).Radius(rounded).
-		BorderWidth(1).BorderColor(k.Border).Label(label).Disabled(disabled)
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	b := ui.ButtonBase().Key(key).Style(style.Padding(6, 12, 6, 12), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border)).Label(label).Disabled(disabled)
 	ink := theme.WithAlpha(k.MutedForeground, 0.9)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() && !disabled {
 		ink = k.Foreground
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		b.BorderColor(theme.WithAlpha(k.Border, 0.8))
 	}
-	b.Opacity(dim(disabled, 0.3)).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon(glyph)).FontSize(12).TextColor(ink)
-			textXS.on(ui.Text(c, label)).TextColor(ink)
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	b.Style(ui.LiveOpacity(dim(disabled, 0.3))).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon(glyph)).Style(style.FontSize(12), style.TextColor(ink))
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(label)).Style(style.TextColor(ink))
 		})
 	})
 	return b

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -19,13 +20,15 @@ func rowStage(t *testing.T, o trackRowOpts, tracks ...*types.Track) (*Shell, *ui
 	s, _, _ := newTestShell(t, 900, 500, false)
 	played := &[]string{}
 	o.onPlay = func(uri string) { *played = append(*played, uri) }
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Padding(24).Children(func() {
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(s.k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans), style.Padding(24)).Children(func() {
 			for i, tr := range tracks {
-				s.trackRow(c, "row-"+itoa(i), tr, o, 900)
+				s.trackRow("row-"+itoa(i), tr, o, 900)
 			}
 		})
-		s.drawToasts(c)
+		s.drawToasts()
 	}, 900, 500)
 	settle(tt)
 	return s, tt, played

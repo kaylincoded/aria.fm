@@ -186,6 +186,7 @@ type chromeView struct {
 	windowBlurred bool
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // frameView is what the frame being built measured or read, which the
 // handlers that run inside it use; each frame sets it again.
 type frameView struct {

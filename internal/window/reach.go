@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -189,11 +190,12 @@ func (s *Shell) parked() bool { return s.transportMode() != transportLive }
 // The duration is a button: pressed, it is the time left, and pressed again
 // the duration (aria.fm-0hrx.18). A withheld position has no time left to
 // count from, so that readout stays as it was, a text and no button.
-func (s *Shell) positionReadout(c *ui.Context, t *types.Track) {
+func (s *Shell) positionReadout(t *types.Track) {
+	c := ui.Current()
 	k := &s.k
 	ms, lastKnown, vouched := progressReading(s.st.positionMs(c.Now()), s.transportMode())
-	mono := func(text string, ink ui.Color) ui.Element {
-		return text10.on(ui.Text(c, text).Font(fontMono)).FontFeatures("tnum").TextColor(ink).SingleLine()
+	mono := func(text string, ink style.Color) ui.Element {
+		return text10.on(ui.Text(text).Style(style.Font(fontMono))).Style(style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
 	}
 	if !vouched {
 		readout := unvouchedTime + " / " + fmtTime(t.DurationMs)
@@ -213,14 +215,16 @@ func (s *Shell) positionReadout(c *ui.Context, t *types.Track) {
 	mono(fmtTime(ms)+" /", ink)
 	// The space after the stroke is the button's, so the pointer has no
 	// gap to fall into between the two.
-	b := ui.ButtonBase(c.Key("time-end")).Label(label).Tooltip(label).KeepFocus()
+	b := ui.ButtonBase().Key("time-end").Label(label).Tooltip(label).KeepFocus()
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
 		ink = k.Foreground
 	}
 	b.Children(func() { mono(" "+end, ink) })
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes s.timeLeft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		s.timeLeft = !s.timeLeft
-	}
+	})
 }
 
 // retryConnect asks the backend to reconnect now, under the busy flag

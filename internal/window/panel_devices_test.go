@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -24,7 +25,7 @@ func devicesShell(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 }
 
 // inkIn is whether anything in r is drawn in the color.
-func inkIn(tt *ui.Tester, r ui.Rect, c ui.Color) bool {
+func inkIn(tt *ui.Tester, r ui.Rect, c style.Color) bool {
 	img, want := tt.Image(), toRGBA(c)
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {

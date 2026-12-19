@@ -4,6 +4,7 @@ import (
 	"aria.fm/app"
 	"aria.fm/pkg/types"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"fmt"
@@ -170,7 +171,7 @@ func TestCursorStaysOnButtons(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-1"})
 	settle(tt)
-	at := func(label string) ui.Cursor {
+	at := func(label string) style.CursorShape {
 		t.Helper()
 		r, ok := tt.Find(label)
 		if !ok {
@@ -181,7 +182,7 @@ func TestCursorStaysOnButtons(t *testing.T) {
 		return tt.Cursor()
 	}
 	for _, label := range []string{"Back", "Pause", "Next", "Library", "Collapse sidebar", "Toggle queue", "Dayseeker"} {
-		if got := at(label); got == ui.CursorPointer {
+		if got := at(label); got == style.CursorPointer {
 			t.Errorf("%s shows the hand; buttons keep the arrow", label)
 		}
 	}
@@ -190,7 +191,7 @@ func TestCursorStaysOnButtons(t *testing.T) {
 	r, _ := tt.Find("Sleeptalk")
 	tt.Move(r.X+r.W-20, r.Y+r.H/2) // the row's duration, not its title link
 	tt.Frame()
-	if tt.Cursor() != ui.CursorPointer {
+	if tt.Cursor() != style.CursorPointer {
 		t.Errorf("a playable row: cursor %v, want the hand (cursor-pointer)", tt.Cursor())
 	}
 }

@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -177,7 +178,8 @@ type shaderField struct {
 // then holds its current colors rather than snapping to the default);
 // screen is blendMode "screen" rather than "normal", and opacity the
 // canvas's.
-func (s *Shell) shaderBackdrop(c *ui.Context, key string, colors *palette, screen bool, opacity float32) {
+func (s *Shell) shaderBackdrop(key string, colors *palette, screen bool, opacity float32) {
+	c := ui.Current()
 	st := featureState(s, "shader:"+key, func() *shaderField {
 		return &shaderField{cur: defaultPalette, target: defaultPalette}
 	})
@@ -193,7 +195,7 @@ func (s *Shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 	// (aria.fm-i24e.19.43).
 	blurred := s.windowBlurred
 	// pointer-events-none: the field is behind the page and takes nothing.
-	ui.Box(c.Key("shader-" + key)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Key("shader-"+key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if !fieldAccelerated(p) {
 			return // the static photo/scrim fallback, as without WebGL
 		}

@@ -4,7 +4,7 @@ import (
 	"image"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"aria.fm/internal/theme"
 )
@@ -78,7 +78,7 @@ func TestEmphFollowsAThemeFade(t *testing.T) {
 }
 
 // countColor is how many pixels of area are exactly c.
-func countColor(img *image.RGBA, area image.Rectangle, c ui.Color) int {
+func countColor(img *image.RGBA, area image.Rectangle, c style.Color) int {
 	n := 0
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {

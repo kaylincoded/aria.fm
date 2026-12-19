@@ -1,6 +1,7 @@
 package window
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -9,6 +10,8 @@ import (
 
 func init() { registerPage("station", (*Shell).stationPage) }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // stationState is what StationPage keeps between frames: where the list is
 // scrolled, and what its centering effect last ran for.
 type stationState struct {
@@ -25,7 +28,7 @@ type stationState struct {
 // point-in-time snapshot of a radio station. Both the header Play button
 // and a row click start the station in the order shown. The station is
 // dynamic, so this list is a preview, not a playlist.
-func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
+func (s *Shell) stationPage(r route, w float32) {
 	k := &s.k
 	st := pageState(s, r, func() *stationState { return &stationState{} })
 	seed := r.id
@@ -33,12 +36,13 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 	view, done, err := load(s, key, func(b Backend) (*types.StationView, error) { return b.GetStation(seed) })
 	loading := !done
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if done && err != nil {
-		ui.Scroll(c).Grow(1).MinHeight(0).Padding(32, scrollGutter, 32, 0).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(32, scrollGutter, 32, 0)).Children(func() {
 			// Try again runs the fetch for the same seed again, as
 			// reloadKey does. The station that lands is a new one, which
 			// the centering reads.
-			s.pageFault(c, err, func() { s.forget(key) })
+			s.pageFault(err, func() { s.forget(key) })
 		})
 		return
 	}
@@ -70,7 +74,7 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 	if view != nil && cur != "" && (view != st.aimedView || cur != st.aimedURI) {
 		st.aimedView, st.aimedURI = view, cur
 		if i := lastRowOf(tracks, cur); i >= 0 {
-			st.list.ScrollTo(1+i, ui.Center)
+			st.list.ScrollTo(1+i, style.Center)
 		}
 	}
 	// Play the station in the exact order shown, not a fresh StartRadio
@@ -83,35 +87,43 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 	// The page is one windowed list: the header, a row for each track, and
 	// what closes it (component_tracklist.go, aria.fm-i24e.19.9).
 	head := func() {
-		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32-listGap, 0).Children(func() {
-			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).
-				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("header").Style(style.Gap(24), style.Margin(0, 0, 32-listGap, 0)).Children(func() {
+			// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(192), style.Height(192), style.NoShrink(true), style.Radius(rounded), style.Overflow(style.Clip), style.Background(k.Secondary), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 				if bmp := s.art.sized(cover, 192); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+					ui.Image(bmp).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 				} else {
-					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(48).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(thinIcon("radio", 1.25)).Style(style.FontSize(48), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
 				}
 			})
 			// Hero text: the same rule as the album and artist headers
 			// (aria.fm-jwpx) — foreground alpha over the artwork.
-			ui.Column(c).Grow(1).MinWidth(0).Gap(8).Justify(ui.End).Children(func() {
-				text10.on(ui.Text(c, "RADIO")).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.Foreground, 0.55))
-				text4XL.on(ui.Text(c, name)).FontWeight(300).LineHeight(1.25).SingleLine().MinWidth(0)
-				textSM.on(ui.Text(c, "An endless mix of similar tracks.")).TextColor(theme.WithAlpha(k.Foreground, 0.75))
-				ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-					b := ui.ButtonBase(c.Key("play-station")).PaddingX(16).PaddingY(8).Radius(roundFull).
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Justify(style.End)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				text10.on(ui.Text("RADIO")).Style(style.LetterSpacing(0.1*text10.px), style.TextColor(theme.WithAlpha(k.Foreground, 0.55)))
+				text4XL.on(ui.Text(name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.SingleLine(true), style.MinWidth(0))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text("An endless mix of similar tracks.")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.75)))
+				ui.Row().Style(style.Margin(12, 0, 0, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+					b := ui.ButtonBase().Key("play-station").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull)).
 						Label("Play").Disabled(loading)
 					bg := k.Primary
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if b.Hovered() {
 						bg = theme.WithAlpha(k.Primary, 0.9)
 					}
-					if b.Clicked() {
+					b.OnClick(func() {
 						s.playStation(seed, uris)
-					}
-					b.Background(bg).Opacity(dim(loading, 0.5)).Children(func() {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.PrimaryFg)
-							textSM.on(ui.Text(c, "Play")).TextColor(k.PrimaryFg)
+					})
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					b.Background(bg).Style(ui.LiveOpacity(dim(loading, 0.5))).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Icon(solidIcon("play")).Style(style.FontSize(14), style.TextColor(k.PrimaryFg))
+							// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							textSM.on(ui.Text("Play")).Style(style.TextColor(k.PrimaryFg))
 						})
 					})
 				})
@@ -119,22 +131,24 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 		})
 	}
 	var tail func()
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case len(tracks) == 0 && loading:
-		tail = func() { s.skeletonList(c, 10) }
+		tail = func() { s.skeletonList(10) }
 	case len(tracks) == 0:
 		tail = func() {
-			textSM.on(ui.Text(c, "No tracks for this station.")).
-				TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Margin(12, 0, 12, 0)
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("No tracks for this station.")).
+				Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.Margin(12, 0, 12, 0))
 		}
 	}
-	s.headedList(c, &st.list, len(tracks),
+	s.headedList(&st.list, len(tracks),
 		func(i int) string { return tracks[i].URI },
 		head,
 		func(i int) {
 			t := &tracks[i]
 			isCur := cur == t.URI
-			s.trackRow(c, "row", t, trackRowOpts{
+			s.trackRow("row", t, trackRowOpts{
 				wrapTitle: true,
 				current:   isCur,
 				playing:   isCur && s.st.playing,
@@ -145,7 +159,7 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 				onPlay:       func(uri string) { s.playStationFrom(seed, uris, uri) },
 				onAddToQueue: s.addToQueue,
 			}, w)
-		}, tail).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(24, 24+scrollGutter, 24, 24).Gap(listGap)
+		}, tail).TrackScroll(&st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(24, 24+scrollGutter, 24, 24), style.Gap(listGap))
 }
 
 // lastRowOf is the row currentRowRef ends up on: every current row sets

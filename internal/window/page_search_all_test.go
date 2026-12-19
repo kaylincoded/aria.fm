@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -493,7 +494,7 @@ func TestSearchTabReadsOnAsItIsScrolled(t *testing.T) {
 	}
 
 	// The cards read on the same way, a line of them a row of the list.
-	p.list.ScrollTo(0, ui.Start)
+	p.list.ScrollTo(0, style.Start)
 	settle(tt)
 	tap(t, tt, "All")
 	// A page of albums is four lines, which is no further from its end
@@ -606,7 +607,7 @@ func TestSearchNewQueryStartsItsListsOver(t *testing.T) {
 	if p.pages["track"] < 2 {
 		t.Fatalf("the Tracks tab did not read on: pages %v", p.pages)
 	}
-	p.list.ScrollTo(0, ui.Start)
+	p.list.ScrollTo(0, style.Start)
 	settle(tt)
 	p.refocus = true
 	settle(tt)

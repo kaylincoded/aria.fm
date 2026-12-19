@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -109,7 +110,8 @@ func abs32(v float32) float32 {
 // stays mounted: the first readout appears in place and every later one
 // slides in. Parked, it is hidden rather than only transparent. With less
 // motion asked for it appears and goes at once.
-func (s *Shell) zoomHud(c *ui.Context, _ float32) {
+func (s *Shell) zoomHud(_ float32) {
+	c := ui.Current()
 	k := &s.k
 	z := s.zoom()
 	now := c.Now()
@@ -119,6 +121,7 @@ func (s *Shell) zoomHud(c *ui.Context, _ float32) {
 	// carries it, as the browser's does.
 	chord := func(key ui.Key, shifted bool) bool {
 		for _, mod := range []ui.Modifiers{ui.Ctrl, ui.Super, ui.Ctrl | ui.Super} {
+			// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 			if c.Shortcut(mod, key) || (shifted && c.Shortcut(mod|ui.Shift, key)) {
 				return true
 			}
@@ -145,26 +148,35 @@ func (s *Shell) zoomHud(c *ui.Context, _ float32) {
 	left := zoomHold - now.Sub(z.announced)
 	shown := left > 0
 	if shown {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(left)
 	}
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		w, _ := c.Size()
-		s.body(ui.Row(c)).Key("zoom-hud").Absolute().Top(0).Left(0).Width(w).Justify(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		s.body(ui.Row()).Key("zoom-hud").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Justify(style.Center)).Children(func() {
 			// bg-card/90 over a backdrop-blur-md (backdropblur.go).
-			pill := ui.Row(c).PaddingX(14).PaddingY(6).Gap(6).Radius(roundFull).AlignItems(ui.Center).
-				BorderWidth(1).BorderColor(k.Border).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
+			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			pill := ui.Row().Style(style.Padding(6, 14, 6, 14), style.Gap(6), style.Radius(roundFull), style.Align(style.Center), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}))
 			y, o, a := float32(12), float32(1), zoomIn
 			if !shown {
 				y, o, a = -1.6*zoomPillH, 0, zoomOut
 			}
-			if !reduceMotion(c) {
+			if !reduceMotion() {
+				// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 				y, o = pill.AnimateTo("y", y, a), pill.AnimateTo("o", o, a)
 			}
-			pill.Translate(0, y).Opacity(o).Hidden(!shown && pill.Settled("y") && pill.Settled("o"))
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+			// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
+			pill.Translate(0, y).Style(ui.LiveOpacity(o)).Hidden(!shown && pill.Settled("y") && pill.Settled("o"))
 			backdropBlur(pill, 12, theme.WithAlpha(k.Card, 0.9), -1).Children(func() {
 				// Labeled: a bare "125%" could be volume or anything else.
-				textXS.on(ui.Text(c, "Scale:")).TextColor(k.MutedForeground)
-				textXS.on(ui.Text(c, zoomLabel(z.factor))).FontFeatures("tnum").TextColor(theme.WithAlpha(k.Foreground, 0.9))
+				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text("Scale:")).Style(style.TextColor(k.MutedForeground))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(zoomLabel(z.factor))).Style(style.FontFeatures("tnum"), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
 			})
 		})
 	})

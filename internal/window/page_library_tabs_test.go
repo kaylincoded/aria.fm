@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -196,7 +197,7 @@ func TestSavedTracksPageAsTheListScrolls(t *testing.T) {
 		t.Fatalf("the Library opened with %d tracks, want %d", got, savedTracksPageSize)
 	}
 	for range 3 {
-		s.songs.list.ScrollTo(len(s.songs.tracks)-1, ui.End)
+		s.songs.list.ScrollTo(len(s.songs.tracks)-1, style.End)
 		settle(tt)
 	}
 	if got := len(s.songs.tracks); got <= savedTracksPageSize {
@@ -261,14 +262,14 @@ func TestShuffleMatchesPlaysTheMatches(t *testing.T) {
 // scroller, as they did in the 0.8.x app.
 func TestTabSwitchScrollsToTop(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.songs.list.ScrollTo(40, ui.Start)
+	s.songs.list.ScrollTo(40, style.Start)
 	settle(tt)
 	if first, _ := s.songs.list.Visible(); first == 0 {
 		t.Fatal("the Songs list didn't scroll")
 	}
 	s.selectTab("albums")
 	settle(tt)
-	s.tabList("albums").ScrollTo(3, ui.Start)
+	s.tabList("albums").ScrollTo(3, style.Start)
 	settle(tt)
 	s.selectTab("songs")
 	settle(tt)

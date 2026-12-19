@@ -33,7 +33,9 @@ func titleBarStyle() mygo.TitleBarStyle {
 // the sidebar's band and the back bar, and whatever starts at the window's
 // left edge starts right of the lights (decided over the TSX's pt-10, which
 // left the sidebar's band and the back bar different heights).
-func (s *Shell) readLights(c *ui.Context) {
+func (s *Shell) readLights() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
 	s.lightsOn = darwinShell && bar.Height > 0
 	s.lightsLeft = bar.Left
@@ -47,8 +49,12 @@ func (s *Shell) readLights(c *ui.Context) {
 // their clicks.
 func (s *Shell) brandBand(e ui.Element, px float32, atTop bool) ui.Element {
 	if !atTop || !s.lightsOn {
+		// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		return e.Height(bandH).PaddingX(px)
 	}
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 	return e.Height(titleBandH).Padding(0, px, 0, s.lightsLeft+px).DragWindow()
 }
 

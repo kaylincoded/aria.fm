@@ -2,8 +2,6 @@ package window
 
 import (
 	"fmt"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // route is types/ui.ts's Route: the two primaries, and the detail pages
@@ -175,7 +173,7 @@ func (n *nav) switchTo(kind string) {
 
 // pageFunc draws a route's page into the content area. w is the window's
 // width, which the breakpoints read (bpXS…bpLG).
-type pageFunc func(s *Shell, c *ui.Context, r route, w float32)
+type pageFunc func(s *Shell, r route, w float32)
 
 // pages maps a route kind to the page drawing it. Each page's file
 // registers itself in init, so a page is one new file and no edit elsewhere.

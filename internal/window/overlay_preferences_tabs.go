@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/audio/eq"
@@ -23,7 +24,7 @@ const gib = 1024 * 1024 * 1024
 // cacheTab owns the audio cache limit slider, Apply and Clear cache. The
 // slider is in GiB integers (range 0–50, where 0 = Unlimited) for
 // Spotix-parity; values are persisted in bytes.
-func (s *Shell) cacheTab(c *ui.Context, p *prefs) {
+func (s *Shell) cacheTab(p *prefs) {
 	k := &s.k
 	stats, statsDone, _ := load(s, "cache-stats", func(b Backend) (types.CacheStats, error) {
 		return b.GetCacheStats(), nil
@@ -31,118 +32,152 @@ func (s *Shell) cacheTab(c *ui.Context, p *prefs) {
 	persisted := bytesToGiB(p.settings.Cache.AudioLimitBytes)
 	dirty := p.draftGiB != persisted
 
-	ui.Column(c).Gap(24).Children(func() {
-		ui.Column(c).Gap(8).Children(func() {
-			ui.Row(c).AlignItems(ui.Baseline).Justify(ui.SpaceBetween).Children(func() {
-				textSM.on(ui.Text(c, "Audio cache limit")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-				textXS.on(ui.Text(c, formatGiBLabel(p.draftGiB)).Font(fontMono)).
-					TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
+	ui.Column().Style(mygostyle.Gap(24)).Children(func() {
+		ui.Column().Style(mygostyle.Gap(8)).Children(func() {
+			ui.Row().Style(mygostyle.Align(mygostyle.Baseline), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text("Audio cache limit")).Style(mygostyle.FontWeight(500), mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(formatGiBLabel(p.draftGiB)).Style(mygostyle.Font(fontMono))).
+					Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
 			})
-			s.cacheSlider(c, p)
-			ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
+			s.cacheSlider(p)
+			ui.Row().Style(mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 				for _, caption := range []string{"0 — UNLIMITED", "50 GIB"} {
-					text10.on(ui.Text(c, caption).Key(caption).Font(fontMono)).LetterSpacing(1).
-						TextColor(theme.WithAlpha(k.MutedForeground, 0.5))
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					text10.on(ui.Text(caption).Key(caption).Style(mygostyle.Font(fontMono))).Style(mygostyle.LetterSpacing(1), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.5)))
 				}
 			})
-			textXS.on(ui.Text(c, "Audio you've played is kept on disk, so hearing it again doesn't download it again. "+
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Audio you've played is kept on disk, so hearing it again doesn't download it again. "+
 				"Past this size, whatever you played longest ago is deleted first. Changing the limit "+
 				"reconnects to Spotify, which stops playback for a moment.").
-				Margin(4, 0, 0, 0)).LineHeight(1.625).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
-			ui.Row(c).Margin(8, 0, 0, 0).Gap(8).Children(func() {
-				apply := s.primaryButton(c, "cache-apply", "Apply", textSM, rounded, !dirty || p.busy)
+				Style(mygostyle.Margin(4, 0, 0, 0))).Style(mygostyle.LineHeight(1.625), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
+			ui.Row().Style(mygostyle.Margin(8, 0, 0, 0), mygostyle.Gap(8)).Children(func() {
+				apply := s.primaryButton("cache-apply", "Apply", textSM, rounded, !dirty || p.busy)
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if apply.Clicked() && dirty && !p.busy {
 					s.applyCacheLimit(p)
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if dirty {
-					b := ui.ButtonBase(c.Key("cache-reset")).PaddingX(12).PaddingY(6).Label("Reset").
+					b := ui.ButtonBase().Key("cache-reset").Style(mygostyle.Padding(6, 12, 6, 12)).Label("Reset").
 						Disabled(p.busy)
 					ink := theme.WithAlpha(k.MutedForeground, 0.8)
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if b.Hovered() {
 						ink = k.Foreground
 					}
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 					if b.Clicked() && !p.busy {
 						p.draftGiB = persisted
 					}
-					b.Children(func() { textSM.on(ui.Text(c, "Reset")).TextColor(ink) })
+					b.Children(func() {
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						textSM.on(ui.Text("Reset")).Style(mygostyle.TextColor(ink))
+					})
 				}
 			})
 		})
 
-		s.prefsRule(c, "cache-rule")
+		s.prefsRule("cache-rule")
 
-		ui.Column(c).Gap(8).Children(func() {
-			textSM.on(ui.Text(c, "Storage")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+		ui.Column().Style(mygostyle.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("Storage")).Style(mygostyle.FontWeight(500), mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case statsDone && stats.Enabled:
-				ui.Column(c).Children(func() {
-					textXS.on(ui.Text(c, "used "+fmtBytes(stats.UsedBytes)+" · "+itoa(stats.FileCount)+" files").
-						Font(fontMono)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
+				ui.Column().Children(func() {
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text("used " + fmtBytes(stats.UsedBytes) + " · " + itoa(stats.FileCount) + " files").
+						Style(mygostyle.Font(fontMono))).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
 					// The breakdown: cover art and audio call for different
 					// responses, so a single total isn't actionable
 					// (aria.fm-5eld).
 					if len(stats.Parts) > 0 {
-						ui.Column(c).Margin(4, 0, 0, 0).Children(func() {
+						ui.Column().Style(mygostyle.Margin(4, 0, 0, 0)).Children(func() {
 							for _, part := range stats.Parts {
 								line := part.Name + " " + fmtBytes(part.UsedBytes)
 								if part.LimitBytes > 0 {
 									line += " / " + fmtBytes(part.LimitBytes)
 								}
-								textXS.on(ui.Text(c, line).Key(part.Name).Font(fontMono)).
-									TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+								// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								textXS.on(ui.Text(line).Key(part.Name).Style(mygostyle.Font(fontMono))).
+									Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 							}
 						})
 					}
-					textXS.on(ui.Text(c, stats.Path).Margin(4, 0, 0, 0).Font(fontMono)).
-						TextColor(theme.WithAlpha(k.MutedForeground, 0.5)).SingleLine().MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text(stats.Path).Style(mygostyle.Margin(4, 0, 0, 0), mygostyle.Font(fontMono))).
+						Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.5)), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 				})
 			case statsDone:
-				textXS.on(ui.Text(c, "cache unavailable on this system")).
-					TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text("cache unavailable on this system")).
+					Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.confirmingClear {
-				ui.Row(c).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-					textXS.on(ui.Text(c, "Remove all cached audio, cover art and metadata? Active playback will restart.")).TextColor(theme.WithAlpha(k.Foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
-					confirm := ui.ButtonBase(c.Key("cache-confirm")).PaddingX(12).PaddingY(4).Radius(rounded).
+				ui.Row().Style(mygostyle.Margin(4, 0, 0, 0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text("Remove all cached audio, cover art and metadata? Active playback will restart.")).Style(mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.8)), mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0))
+					confirm := ui.ButtonBase().Key("cache-confirm").Style(mygostyle.Padding(4, 12, 4, 12), mygostyle.Radius(rounded)).
 						Label("Confirm").Disabled(p.busy)
 					bg := k.Destructive
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if confirm.Hovered() {
 						bg = theme.WithAlpha(k.Destructive, 0.9)
 					}
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 					if confirm.Clicked() && !p.busy {
 						s.clearCache(p)
 					}
-					confirm.Background(bg).Opacity(dim(p.busy, 0.3)).Children(func() {
-						textXS.on(ui.Text(c, "Confirm")).TextColor(k.DestructiveFg)
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					confirm.Background(bg).Style(ui.LiveOpacity(dim(p.busy, 0.3))).Children(func() {
+						// TODO(mygo 1.0): .TextColor(k.DestructiveFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						textXS.on(ui.Text("Confirm")).Style(mygostyle.TextColor(k.DestructiveFg))
 					})
-					cancel := ui.ButtonBase(c.Key("cache-cancel")).PaddingX(12).PaddingY(4).Label("Cancel").
+					cancel := ui.ButtonBase().Key("cache-cancel").Style(mygostyle.Padding(4, 12, 4, 12)).Label("Cancel").
 						Disabled(p.busy)
 					ink := theme.WithAlpha(k.MutedForeground, 0.8)
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if cancel.Hovered() {
 						ink = k.Foreground
 					}
-					if cancel.Clicked() {
+					// TODO(mygo 1.0): this handler changes p.confirmingClear, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					cancel.OnClick(func() {
 						p.confirmingClear = false
-					}
-					cancel.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
+					})
+					cancel.Children(func() {
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						textXS.on(ui.Text("Cancel")).Style(mygostyle.TextColor(ink))
+					})
 				})
 			} else {
 				disabled := p.busy || !statsDone || !stats.Enabled
-				b := ui.ButtonBase(c.Key("cache-clear")).AlignSelf(ui.Start).PaddingX(12).PaddingY(6).
-					Radius(rounded).BorderWidth(1).BorderColor(k.Border).Label("Clear cache").
+				// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				b := ui.ButtonBase().Key("cache-clear").Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Padding(6, 12, 6, 12), mygostyle.Radius(rounded), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.Border)).Label("Clear cache").
 					Disabled(disabled)
 				ink := theme.WithAlpha(k.MutedForeground, 0.9)
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if b.Hovered() && !disabled {
 					ink = k.Foreground
+					// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 					b.BorderColor(theme.WithAlpha(k.Border, 0.8))
 				}
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if b.Clicked() && !disabled {
 					p.confirmingClear = true
 				}
-				b.Opacity(dim(disabled, 0.3)).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icon("trash-2")).FontSize(12).TextColor(ink)
-						textXS.on(ui.Text(c, "Clear cache")).TextColor(ink)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				b.Style(ui.LiveOpacity(dim(disabled, 0.3))).Children(func() {
+					ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(icon("trash-2")).Style(mygostyle.FontSize(12), mygostyle.TextColor(ink))
+						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						textXS.on(ui.Text("Clear cache")).Style(mygostyle.TextColor(ink))
 					})
 				})
 			}
@@ -157,15 +192,17 @@ func (s *Shell) cacheTab(c *ui.Context, p *prefs) {
 // accent up to the thumb. The thumb is 16px, its center traveling from 8
 // inside the box to 8 inside it, and its disc is painted half a pixel
 // inside that: 15 across.
-func (s *Shell) cacheSlider(c *ui.Context, p *prefs) {
+func (s *Shell) cacheSlider(p *prefs) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("cache-limit"), &p.draftGiB, 0, 50).Step(1).Height(16).PaddingX(8).
+	// TODO(mygo 1.0): ui.SliderBase takes a signal in 1.0, not a pointer: keep p.draftGiB in a *ui.Signal and pass it
+	sl := ui.SliderBase(&p.draftGiB, 0, 50, ui.SliderOptions{Step: 1}).Key("cache-limit").Style(mygostyle.Height(16), mygostyle.Padding(0, 8, 0, 8)).
 		Label("Audio cache limit").Disabled(p.busy)
 	if d := modifiedArrow(sl); d != 0 && !p.busy {
 		p.draftGiB = stepSlider(p.draftGiB, d, 1, 0, 50)
 	}
 	at := float32(p.draftGiB / 50)
-	sl.Opacity(dim(p.busy, 0.5)).Draw(func(pt *ui.Painter, r ui.Rect) {
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	sl.Style(ui.LiveOpacity(dim(p.busy, 0.5))).Draw(func(pt *ui.Painter, r ui.Rect) {
 		y := r.Y + r.H/2
 		thumb := r.X + 8 + (r.W-16)*at
 		track := ui.Rect{X: r.X + 1, Y: y - 4, W: r.W - 2, H: 8}
@@ -182,13 +219,13 @@ func (s *Shell) cacheSlider(c *ui.Context, p *prefs) {
 // control to the light one, and the brand rose, which is every theme's
 // accent, does not (2.99:1): the track is light on every theme.
 var (
-	rangeTrack = ui.Hex("#efefef")
-	rangeEdge  = ui.Hex("#767676")
+	rangeTrack = mygostyle.Hex("#efefef")
+	rangeEdge  = mygostyle.Hex("#767676")
 )
 
 // rangeBar is one run of the stock range's track: a pill in fill with the
 // hairline around it, which Chromium lays at half strength over the fill.
-func rangeBar(pt *ui.Painter, r ui.Rect, fill ui.Color) {
+func rangeBar(pt *ui.Painter, r ui.Rect, fill mygostyle.Color) {
 	pt.Fill(r, lerpColor(fill, rangeEdge, 0.5), r.H/2)
 	pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, fill, r.H/2-1)
 }
@@ -245,70 +282,83 @@ func formatGiBLabel(gib float64) string {
 }
 
 // accountTab shows the signed-in user's profile and a sign-out shortcut.
-func (s *Shell) accountTab(c *ui.Context, p *prefs) {
+func (s *Shell) accountTab(p *prefs) {
 	k := &s.k
 	profile, done, err := load(s, "account-profile", func(b Backend) (*webapi.CurrentUser, error) {
 		return b.GetAccountProfile()
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if done && err != nil {
 		// EmptyState.tsx, which the error case is the tab's only use of.
-		ui.Column(c).PaddingY(64).PaddingX(24).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("user")).FontSize(32).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
-			textSM.on(ui.Text(c, "Couldn't load account")).TextColor(theme.WithAlpha(k.Foreground, 0.8)).TextAlign(ui.Center)
-			textXS.on(ui.Text(c, formatError(err, ""))).MaxWidth(384).LineHeight(1.625).
-				TextColor(theme.WithAlpha(k.MutedForeground, 0.6)).TextAlign(ui.Center)
+		ui.Column().Style(mygostyle.Padding(64, 24, 64, 24), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("user")).Style(mygostyle.FontSize(32), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("Couldn't load account")).Style(mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.8)), mygostyle.TextAlign(mygostyle.Center))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(formatError(err, ""))).Style(mygostyle.MaxWidth(384), mygostyle.LineHeight(1.625), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)), mygostyle.TextAlign(mygostyle.Center))
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !done || profile == nil {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(64, 64).Radius(roundFull).Background(k.Secondary)
-			ui.Column(c).Gap(8).Children(func() {
-				ui.Box(c).Size(160, 16).Radius(rounded).Background(k.Secondary)
-				ui.Box(c).Size(112, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.6))
+		ui.Row().Style(mygostyle.Gap(16), mygostyle.Align(mygostyle.Center)).Children(func() {
+			// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(mygostyle.Width(64), mygostyle.Height(64), mygostyle.Radius(roundFull), mygostyle.Background(k.Secondary))
+			ui.Column().Style(mygostyle.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(mygostyle.Width(160), mygostyle.Height(16), mygostyle.Radius(rounded), mygostyle.Background(k.Secondary))
+				// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Secondary, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(mygostyle.Width(112), mygostyle.Height(12), mygostyle.Radius(rounded), mygostyle.Background(theme.WithAlpha(k.Secondary, 0.6)))
 			})
 		})
 		return
 	}
 
-	ui.Column(c).Gap(24).Children(func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(mygostyle.Gap(24)).Children(func() {
+		ui.Row().Style(mygostyle.Gap(16), mygostyle.Align(mygostyle.Center)).Children(func() {
 			// profile.images[0], the picture sign-in warmed (warmAccount).
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if bmp := s.art.get(firstImage(profile.Images)); bmp != nil {
-				ui.Image(c, bmp).Size(64, 64).Fit(ui.Cover).Radius(roundFull).
-					Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.3))
+				ui.Image(bmp).Fit(ui.Cover).Style(mygostyle.Width(64), mygostyle.Height(64), mygostyle.Radius(roundFull), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: mygostyle.RGBA(0, 0, 0, 0.3)}))
 			} else {
-				ui.Row(c).Size(64, 64).Radius(roundFull).Background(k.Secondary).
-					Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon("user")).FontSize(26).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+				// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(mygostyle.Width(64), mygostyle.Height(64), mygostyle.Radius(roundFull), mygostyle.Background(k.Secondary), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icon("user")).Style(mygostyle.FontSize(26), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 				})
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
 				name := profile.DisplayName
 				if name == "" {
 					name = profile.ID
 				}
-				textLG.on(ui.Text(c, name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
+				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textLG.on(ui.Text(name)).Style(mygostyle.TextColor(k.Foreground), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if profile.Email != "" {
-					textXS.on(ui.Text(c, profile.Email)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-						SingleLine().MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textXS.on(ui.Text(profile.Email)).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 				}
 			})
 		})
 
-		ui.Column(c).Children(func() {
-			s.definitionRow(c, "plan", "Plan", planLabel(profile.Product), "")
-			s.definitionRow(c, "country", "Country", theme.OrDefault(profile.Country, "—"), "tnum")
-			s.definitionRow(c, "user-id", "User ID", profile.ID, "mono")
+		ui.Column().Children(func() {
+			s.definitionRow("plan", "Plan", planLabel(profile.Product), "")
+			s.definitionRow("country", "Country", theme.OrDefault(profile.Country, "—"), "tnum")
+			s.definitionRow("user-id", "User ID", profile.ID, "mono")
 		})
 
-		b := ui.ButtonBase(c.Key("sign-out")).AlignSelf(ui.Start).PaddingX(16).PaddingY(6).Radius(rounded).
-			BorderWidth(1).BorderColor(k.Border).Label("Sign out").Disabled(p.signingOut)
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		b := ui.ButtonBase().Key("sign-out").Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Padding(6, 16, 6, 16), mygostyle.Radius(rounded), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.Border)).Label("Sign out").Disabled(p.signingOut)
 		ink := theme.WithAlpha(k.MutedForeground, 0.9)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() && !p.signingOut {
 			ink = k.Foreground
+			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			b.BorderColor(theme.WithAlpha(k.Border, 0.8))
 		}
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		if b.Clicked() && !p.signingOut {
 			p.signingOut = true
 			s.prefsSave("SignOut", "Sign out failed", func() { p.signingOut = false }, s.b.SignOut)
@@ -317,8 +367,10 @@ func (s *Shell) accountTab(c *ui.Context, p *prefs) {
 		if p.signingOut {
 			label = "Signing out…"
 		}
-		b.Opacity(dim(p.signingOut, 0.4)).Children(func() {
-			textXS.on(ui.Text(c, label)).TextColor(ink)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		b.Style(ui.LiveOpacity(dim(p.signingOut, 0.4))).Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(label)).Style(mygostyle.TextColor(ink))
 		})
 	})
 }
@@ -326,19 +378,23 @@ func (s *Shell) accountTab(c *ui.Context, p *prefs) {
 // definitionRow is the <dl> both Account and About lay their facts out in.
 // style is the value's: "tnum" for a figure, "mono" for an identifier,
 // which is also smaller and never pushes the term off the row.
-func (s *Shell) definitionRow(c *ui.Context, key, term, value, style string) {
+func (s *Shell) definitionRow(key, term, value, style string) {
 	k := &s.k
 	// `flex justify-between` with no items-center: a value in a shorter
 	// line (the mono text-xs id) starts at the top of the row.
-	ui.Row(c).Key(key).PaddingY(8).Justify(ui.SpaceBetween).Gap(16).AlignItems(ui.Start).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-		textSM.on(ui.Text(c, term)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		v := textSM.on(ui.Text(c, value)).TextColor(theme.WithAlpha(k.Foreground, 0.9)).SingleLine().MinWidth(0)
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key(key).Style(mygostyle.Padding(8, 0, 8, 0), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Gap(16), mygostyle.Align(mygostyle.Start), mygostyle.BorderColor(k.Border), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textSM.on(ui.Text(term)).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		v := textSM.on(ui.Text(value)).Style(mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.9)), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 		switch style {
 		case "tnum":
+			// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
 			v.FontFeatures("tnum")
 		case "mono":
-			textXS.on(v.Font(fontMono)).MaxWidthPercent(55)
+			// TODO(mygo 1.0): .Font is an attribute now: put s.Font(…) in the element's Style, given a signal or a function of the state
+			textXS.on(v.Font(fontMono)).Style(mygostyle.MaxWidth(mygostyle.Percent(55)))
 		}
 	})
 }
@@ -355,7 +411,7 @@ func planLabel(product string) string {
 
 // aboutTab shows version, project links, license and the manual
 // self-update control.
-func (s *Shell) aboutTab(c *ui.Context, p *prefs) {
+func (s *Shell) aboutTab(p *prefs) {
 	k := &s.k
 	version, _, _ := load(s, "version", func(b Backend) (string, error) { return b.GetVersion(), nil })
 	managed, _, _ := load(s, "managed-install", func(b Backend) (bool, error) { return b.IsManagedInstall(), nil })
@@ -364,159 +420,199 @@ func (s *Shell) aboutTab(c *ui.Context, p *prefs) {
 	// dismissal. None authored (dev builds) means no entry point.
 	notes, _, _ := load(s, "whats-new", func(b Backend) (*whatsnew.Notes, error) { return b.GetWhatsNew(), nil })
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.showNotes && notes != nil {
-		ui.Column(c).Gap(16).Children(func() {
-			b := ui.ButtonBase(c.Key("notes-back")).AlignSelf(ui.Start).Label("Back")
+		ui.Column().Style(mygostyle.Gap(16)).Children(func() {
+			b := ui.ButtonBase().Key("notes-back").Style(mygostyle.AlignSelf(mygostyle.Start)).Label("Back")
 			ink := theme.WithAlpha(k.MutedForeground, 0.8)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
 				ink = k.Foreground
 			}
-			if b.Clicked() {
+			// TODO(mygo 1.0): this handler changes p.showNotes, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			b.OnClick(func() {
 				p.showNotes = false
-			}
-			b.Children(func() { textXS.on(ui.Text(c, "← Back")).TextColor(ink) })
-			s.whatsNewContent(c, notes)
+			})
+			b.Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text("← Back")).Style(mygostyle.TextColor(ink))
+			})
+			s.whatsNewContent(notes)
 		})
 		return
 	}
 
-	ui.Column(c).Gap(20).Children(func() {
-		ui.Column(c).Children(func() {
-			textXL.on(ui.Text(c, "aria.fm")).FontWeight(300).TextColor(k.Foreground)
-			textXS.on(ui.Text(c, theme.OrDefault(version, "—")).Margin(2, 0, 0, 0).Font(fontMono)).
-				FontFeatures("tnum").TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
+	ui.Column().Style(mygostyle.Gap(20)).Children(func() {
+		ui.Column().Children(func() {
+			// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXL.on(ui.Text("aria.fm")).Style(mygostyle.FontWeight(300), mygostyle.TextColor(k.Foreground))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text(theme.OrDefault(version, "—")).Style(mygostyle.Margin(2, 0, 0, 0), mygostyle.Font(fontMono))).
+				Style(mygostyle.FontFeatures("tnum"), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if notes != nil {
 				// mt-1.5 on a button left inline: its text-xs line sits on
 				// the baseline of the body's line around it, which shows 3
 				// under it (the 5 above are inside the margin).
 				above, below := textBase.holding(textXS)
-				b := ui.ButtonBase(c.Key("show-notes")).AlignSelf(ui.Start).Margin(max(6, above), 0, below, 0).
+				// TODO(mygo 1.0): .Margin(max(6, above)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				b := ui.ButtonBase().Key("show-notes").Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Margin(max(6, above), 0, below, 0)).
 					Label("What's new in " + notes.Version)
-				if b.Clicked() {
+				b.OnClick(func() {
 					p.showNotes = true
-				}
+				})
 				b.Children(func() {
-					l := textXS.on(ui.Text(c, "What's new in "+notes.Version)).TextColor(k.Primary)
+					// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					l := textXS.on(ui.Text("What's new in " + notes.Version)).Style(mygostyle.TextColor(k.Primary))
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if b.Hovered() {
+						// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
 						l.Underline()
 					}
 				})
 			}
 		})
-		textSM.on(ui.Text(c, "A native Spotify desktop client, built on librespot. MIT licensed.")).LineHeight(1.625).TextColor(theme.WithAlpha(k.MutedForeground, 0.85))
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textSM.on(ui.Text("A native Spotify desktop client, built on librespot. MIT licensed.")).Style(mygostyle.LineHeight(1.625), mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.85)))
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if managed {
-			textXS.on(ui.Text(c, "Updates are managed by your package manager.")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("Updates are managed by your package manager.")).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
 		} else {
-			s.updateControls(c, p)
+			s.updateControls(p)
 		}
 
-		ui.Column(c).Children(func() {
-			s.definitionLink(c, "repository", "Repository", "gitlab.com/cmdly/aria.fm", prefsRepoURL)
-			s.definitionRow(c, "license", "License", "MIT", "")
-			s.noticesRow(c)
-			s.definitionLink(c, "privacy", "Privacy", "aria.fm/privacy", prefsPrivacyURL)
-			s.reportProblemRow(c)
+		ui.Column().Children(func() {
+			s.definitionLink("repository", "Repository", "gitlab.com/cmdly/aria.fm", prefsRepoURL)
+			s.definitionRow("license", "License", "MIT", "")
+			s.noticesRow()
+			s.definitionLink("privacy", "Privacy", "aria.fm/privacy", prefsPrivacyURL)
+			s.reportProblemRow()
 		})
 	})
 }
 
 // reportProblemRow is About's way to the bug report (aria.fm-gxdu.5), set
 // out as the rows above it are.
-func (s *Shell) reportProblemRow(c *ui.Context) {
+func (s *Shell) reportProblemRow() {
 	k := &s.k
-	ui.Row(c).Key("report").PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-		textSM.on(ui.Text(c, "Something wrong?")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		b := ui.ButtonBase(c.Key("report-problem")).Label("Report a problem")
-		if b.Clicked() {
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("report").Style(mygostyle.Padding(8, 0, 8, 0), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Gap(16), mygostyle.BorderColor(k.Border), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textSM.on(ui.Text("Something wrong?")).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
+		b := ui.ButtonBase().Key("report-problem").Label("Report a problem")
+		b.OnClick(func() {
 			s.openReport("")
-		}
+		})
 		b.Children(func() {
-			l := textSM.on(ui.Text(c, "Report a problem")).TextColor(k.Primary)
+			// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			l := textSM.on(ui.Text("Report a problem")).Style(mygostyle.TextColor(k.Primary))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
+				// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
 				l.Underline()
 			}
 		})
 	})
 }
 
-func (s *Shell) definitionLink(c *ui.Context, key, term, label, url string) {
+func (s *Shell) definitionLink(key, term, label, url string) {
 	k := &s.k
-	ui.Row(c).Key(key).PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-		textSM.on(ui.Text(c, term)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		textSM.on(ui.Link(c, label, url)).TextColor(k.Primary)
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key(key).Style(mygostyle.Padding(8, 0, 8, 0), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Gap(16), mygostyle.BorderColor(k.Border), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textSM.on(ui.Text(term)).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
+		// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textSM.on(ui.Link(label, url)).Style(mygostyle.TextColor(k.Primary))
 	})
 }
 
 // updateControls is About's check-and-apply: the check, what it found, and
 // the three ways a found update ends.
-func (s *Shell) updateControls(c *ui.Context, p *prefs) {
+func (s *Shell) updateControls(p *prefs) {
 	k := &s.k
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(mygostyle.Gap(8)).Children(func() {
+		ui.Row().Style(mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 			label := "Check for updates"
 			if p.checking {
 				label = "Checking…"
 			}
 			disabled := p.checking || p.applying
-			b := ui.ButtonBase(c.Key("check-update")).PaddingX(16).PaddingY(6).Radius(rounded).
-				BorderWidth(1).BorderColor(k.Border).Label(label).Disabled(disabled)
+			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			b := ui.ButtonBase().Key("check-update").Style(mygostyle.Padding(6, 16, 6, 16), mygostyle.Radius(rounded), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.Border)).Label(label).Disabled(disabled)
 			ink := theme.WithAlpha(k.MutedForeground, 0.9)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() && !disabled {
 				ink = k.Foreground
+				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 				b.BorderColor(theme.WithAlpha(k.Border, 0.8))
 			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if b.Clicked() && !disabled {
 				s.checkForUpdate(p)
 			}
-			b.Opacity(dim(disabled, 0.4)).Children(func() {
-				textXS.on(ui.Text(c, label)).TextColor(ink)
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			b.Style(ui.LiveOpacity(dim(disabled, 0.4))).Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(label)).Style(mygostyle.TextColor(ink))
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.info != nil && !p.info.Available && !p.applied && p.info.Status != updater.StatusNoAsset {
-				textXS.on(ui.Text(c, "You're up to date.")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text("You're up to date.")).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
 			}
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.info != nil && !p.info.Available && !p.applied && p.info.Status == updater.StatusNoAsset {
-			ui.Column(c).Gap(4).Children(func() {
-				textXS.on(ui.Text(c, p.info.Version+" is available, but this install can't update itself.")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-				textXS.on(ui.Link(c, "Download it from the releases page", prefsRepoURL+"/-/releases")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Underline()
+			ui.Column().Style(mygostyle.Gap(4)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(p.info.Version + " is available, but this install can't update itself.")).Style(mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Link("Download it from the releases page", prefsRepoURL+"/-/releases")).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), mygostyle.Underline(true))
 			})
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.info != nil && p.info.Available && !p.applied {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				textXS.on(ui.Text(c, p.info.Version+" available")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+			ui.Row().Style(mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(p.info.Version + " available")).Style(mygostyle.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
 				label := "Download & install"
 				if p.applying {
 					label = "Downloading…"
 				}
-				b := s.primaryButton(c, "apply-update", label, textXS, roundFull, p.applying)
+				b := s.primaryButton("apply-update", label, textXS, roundFull, p.applying)
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if b.Clicked() && !p.applying {
 					s.applyUpdate(p)
 				}
 			})
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.applied {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				textXS.on(ui.Text(c, appliedUpdateCopy(p.info, s.relaunch != nil))).TextColor(k.Success)
+			ui.Row().Style(mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(appliedUpdateCopy(p.info, s.relaunch != nil))).Style(mygostyle.TextColor(k.Success))
 				// On macOS the bundle was replaced under the running
 				// process, so only a restart applies the update
 				// (aria.fm-qcdr).
 				if (p.info == nil || p.info.Method != "installer") && s.relaunch != nil {
-					b := ui.ButtonBase(c.Key("restart-now")).PaddingX(12).PaddingY(4).Radius(rounded).Label("Restart now")
+					b := ui.ButtonBase().Key("restart-now").Style(mygostyle.Padding(4, 12, 4, 12), mygostyle.Radius(rounded)).Label("Restart now")
 					bg := k.Primary
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if b.Hovered() {
 						bg = theme.WithAlpha(k.Primary, 0.9)
 					}
-					if b.Clicked() {
+					b.OnClick(func() {
 						s.relaunch()
-					}
+					})
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					b.Background(bg).Children(func() {
-						textXS.on(ui.Text(c, "Restart now")).TextColor(k.PrimaryFg)
+						// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						textXS.on(ui.Text("Restart now")).Style(mygostyle.TextColor(k.PrimaryFg))
 					})
 				}
 			})
@@ -575,7 +671,7 @@ func (s *Shell) applyUpdate(p *prefs) {
 // 10-band parametric EQ (aria.fm-q47y), whose presets and band frequencies
 // come from the Go backend. Slider drags persist on a trailing-edge
 // debounce: SetEQ writes settings.json on every call.
-func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
+func (s *Shell) playbackTab(p *prefs) {
 	presets, _, _ := load(s, "eq-presets", func(b Backend) ([]eq.Preset, error) { return b.GetEQPresets(), nil })
 	bands, _, _ := load(s, "eq-bands", func(b Backend) ([]float64, error) { return b.GetEQBands(), nil })
 
@@ -588,11 +684,11 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 	normalisation := theme.OrDefault(p.settings.Playback.Normalisation, "off") != "off"
 	enabled := p.settings.Audio.EQ.Enabled
 
-	ui.Column(c).Gap(16).Children(func() {
-		s.prefsRow(c, "autoplay", "Autoplay similar songs",
+	ui.Column().Style(mygostyle.Gap(16)).Children(func() {
+		s.prefsRow("autoplay", "Autoplay similar songs",
 			"When an album, playlist or queue runs out, playback goes on with songs like them.",
 			func() {
-				if s.toggleSwitch(c, "autoplay-toggle", autoplay, "Autoplay similar songs") && p.loaded {
+				if s.toggleSwitch("autoplay-toggle", autoplay, "Autoplay similar songs") && p.loaded {
 					previous := p.settings.Playback.Autoplay
 					next := "on"
 					if autoplay {
@@ -605,12 +701,12 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 				}
 			})
 
-		s.prefsRule(c, "autoplay-rule")
+		s.prefsRule("autoplay-rule")
 
-		s.prefsRow(c, "normalisation", "Volume normalization",
+		s.prefsRow("normalisation", "Volume normalization",
 			"Evens out the loudness of different songs.",
 			func() {
-				if s.toggleSwitch(c, "normalisation-toggle", normalisation, "Volume normalization") && p.loaded {
+				if s.toggleSwitch("normalisation-toggle", normalisation, "Volume normalization") && p.loaded {
 					previous := p.settings.Playback.Normalisation
 					next := "auto"
 					if normalisation {
@@ -625,15 +721,16 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 
 		// The level is where normalization aims, so without normalization
 		// it is dimmed and takes no press (aria.fm-0hrx.17).
-		ui.Column(c).Key("volume-level-dim").Opacity(dim(!normalisation, 0.5)).Children(func() {
-			s.prefsRow(c, "volume-level", "Volume level",
+		// TODO(mygo 1.0): .Opacity(dim(!normalisation, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("volume-level-dim").Style(mygostyle.Opacity(dim(!normalisation, 0.5))).Children(func() {
+			s.prefsRow("volume-level", "Volume level",
 				"Loud for a noisy room, Quiet for a still one. Normal is what most music is mastered for.",
-				func() { s.volumeLevels(c, p, normalisation) })
+				func() { s.volumeLevels(p, normalisation) })
 		})
 
 		mono := p.settings.Audio.Mono
-		s.prefsRow(c, "mono", "Mono audio", "Plays the same sound in both ears.", func() {
-			if s.toggleSwitch(c, "mono-toggle", mono, "Mono audio") && p.loaded {
+		s.prefsRow("mono", "Mono audio", "Plays the same sound in both ears.", func() {
+			if s.toggleSwitch("mono-toggle", mono, "Mono audio") && p.loaded {
 				p.settings.Audio.Mono = !mono
 				s.prefsSave("SetMonoAudio", "Couldn't save setting",
 					func() { p.settings.Audio.Mono = mono },
@@ -641,36 +738,38 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 			}
 		})
 
-		s.prefsRule(c, "normalisation-rule")
+		s.prefsRule("normalisation-rule")
 
-		s.prefsRow(c, "equalizer", "Equalizer",
+		s.prefsRow("equalizer", "Equalizer",
 			eqPresetCount+" presets, or your own curve saved by name.", func() {
-				if s.toggleSwitch(c, "eq-toggle", enabled, "Equalizer") && p.loaded {
-					s.commitEQ(c, p, !enabled, p.settings.Audio.EQ.Preset, p.gains)
+				if s.toggleSwitch("eq-toggle", enabled, "Equalizer") && p.loaded {
+					s.commitEQ(p, !enabled, p.settings.Audio.EQ.Preset, p.gains)
 				}
 			})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if enabled {
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				textSM.on(ui.Text(c, "Preset")).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
-				ui.Row(c).Key("preset-controls").Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-					s.curveControl(c, p)
-					s.presetSelect(c, p, presets)
+			ui.Row().Style(mygostyle.Gap(16), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(s.k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textSM.on(ui.Text("Preset")).Style(mygostyle.TextColor(theme.WithAlpha(s.k.Foreground, 0.9)))
+				ui.Row().Key("preset-controls").Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+					s.curveControl(p)
+					s.presetSelect(p, presets)
 				})
 			})
-			s.curveNameRow(c, p)
-			s.eqStrip(c, p, bands)
+			s.curveNameRow(p)
+			s.eqStrip(p, bands)
 		}
 
-		s.prefsRule(c, "equalizer-rule")
+		s.prefsRule("equalizer-rule")
 
 		// Stored as "off" so a file from before the switch plays everything
 		// (aria.fm-0hrx.14). The rows on screen follow at once.
 		allow := !p.settings.Playback.ExplicitOff
-		s.prefsRow(c, "explicit", "Allow explicit content",
+		s.prefsRow("explicit", "Allow explicit content",
 			"Off skips songs marked explicit, and says so when it does.",
 			func() {
-				if s.toggleSwitch(c, "explicit-toggle", allow, "Allow explicit content") && p.loaded {
+				if s.toggleSwitch("explicit-toggle", allow, "Allow explicit content") && p.loaded {
 					next := !allow
 					p.settings.Playback.ExplicitOff = !next
 					s.setExplicitOff(!next)
@@ -688,39 +787,44 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 // eqStrip is the fader strip: a dB scale on the left, then one vertical
 // fader per band, classic graphic-EQ layout. The filled span runs from the
 // 0 dB midpoint to the thumb (center-detent).
-func (s *Shell) eqStrip(c *ui.Context, p *prefs, bands []float64) {
+func (s *Shell) eqStrip(p *prefs, bands []float64) {
 	k := &s.k
-	ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
+	ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Start)).Children(func() {
 		// The ends sit half a line outside the track (-top-1.5, -bottom-1.5),
 		// so +12 and −12 line up with the travel's ends rather than with
 		// the text above and below them.
-		ui.Column(c).Size(32, 120).Shrink(0).Justify(ui.SpaceBetween).AlignItems(ui.End).Children(func() {
+		ui.Column().Style(mygostyle.Width(32), mygostyle.Height(120), mygostyle.NoShrink(true), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Align(mygostyle.End)).Children(func() {
 			for i, mark := range []string{"+12", "0", "−12"} {
-				l := text10.on(ui.Text(c, mark).Key(mark).Font(fontMono)).
-					TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				l := text10.on(ui.Text(mark).Key(mark).Style(mygostyle.Font(fontMono))).
+					Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
 				switch i {
 				case 0:
+					// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 					l.Margin(-6, 0, 0, 0)
 				case 2:
+					// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 					l.Margin(0, 0, -6, 0)
 				}
 			}
 		})
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i := range p.gains {
 			label := bandLabel(bandAt(bands, i))
-			ui.Column(c).Key(i).Gap(4).AlignItems(ui.Center).Children(func() {
-				s.eqFader(c, p, i, label)
-				text10.on(ui.Text(c, label).Font(fontMono)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
+			ui.Column().Key(i).Style(mygostyle.Gap(4), mygostyle.Align(mygostyle.Center)).Children(func() {
+				s.eqFader(p, i, label)
+				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				text10.on(ui.Text(label).Style(mygostyle.Font(fontMono))).Style(mygostyle.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
 			})
 		}
 	})
 }
 
-func (s *Shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
+func (s *Shell) eqFader(p *prefs, i int, label string) {
 	k := &s.k
 	// cursor: pointer, as .eq-fader gives it.
-	sl := ui.SliderBase(c.Key("band-"+itoa(i)), &p.gains[i], -12, 12).Step(0.5).Vertical().Cursor(ui.CursorPointer).
-		Size(24, 120).PaddingY(6).Label(label + " Hz gain").Tooltip(eqTooltip(label, p.gains[i]))
+	// TODO(mygo 1.0): ui.SliderBase takes a signal in 1.0, not a pointer: keep p.gains[i] in a *ui.Signal and pass it
+	sl := ui.SliderBase(&p.gains[i], -12, 12, ui.SliderOptions{Step: 0.5, Orientation: ui.Vertical}).Key("band-"+itoa(i)).Style(mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Width(24), mygostyle.Height(120), mygostyle.Padding(6, 0, 6, 0)).Label(label + " Hz gain").Tooltip(eqTooltip(label, p.gains[i]))
 	// Map dB (-12…+12) to a fraction of the track from the 0 dB midpoint.
 	off := float32(p.gains[i] / 24)
 	from, to := 0.5+min(0, off), 0.5+max(0, off)
@@ -731,6 +835,7 @@ func (s *Shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
 		pt.Fill(ui.Rect{X: x - 2, Y: y0 + h*(1-to), W: 4, H: h * (to - from)}, k.Primary, 2)
 		pt.Fill(ui.Rect{X: x - 6, Y: y0 + h*(1-to-from) + h/2 - 6, W: 12, H: 12}, k.Foreground, 6)
 	})
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 	changed := sl.Changed()
 	if d := modifiedArrow(sl); d != 0 {
 		if v := stepSlider(p.gains[i], d, 0.5, -12, 12); v != p.gains[i] {
@@ -738,7 +843,7 @@ func (s *Shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
 		}
 	}
 	if changed {
-		s.commitEQ(c, p, p.settings.Audio.EQ.Enabled, "custom", p.gains)
+		s.commitEQ(p, p.settings.Audio.EQ.Enabled, "custom", p.gains)
 	}
 }
 
@@ -787,24 +892,28 @@ func volumeLevel(raw string) string {
 
 // volumeLevels is the Loud / Normal / Quiet choice, in hintModes' grammar.
 // Not live, it shows the stored choice and takes no press.
-func (s *Shell) volumeLevels(c *ui.Context, p *prefs, live bool) {
+func (s *Shell) volumeLevels(p *prefs, live bool) {
 	k := &s.k
 	current := volumeLevel(p.settings.Playback.VolumeLevel)
-	ui.Row(c).Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.Border).
-		Background(theme.WithAlpha(k.Background, 0.6)).Children(func() {
+	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Background, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Padding(2), mygostyle.Radius(rounded), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.Border), mygostyle.Background(theme.WithAlpha(k.Background, 0.6))).Children(func() {
 		for _, m := range []struct{ level, label string }{
 			{"loud", "Loud"}, {"normal", "Normal"}, {"quiet", "Quiet"},
 		} {
-			b := ui.ButtonBase(c.Key("level-" + m.level)).PaddingX(10).PaddingY(4).Radius(roundMD).
+			b := ui.ButtonBase().Key("level-"+m.level).Style(mygostyle.Padding(4, 10, 4, 10), mygostyle.Radius(roundMD)).
 				Label(m.label).Disabled(!live)
 			ink := k.MutedForeground
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			switch {
 			case current == m.level:
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(k.Secondary)
 				ink = k.Foreground
 			case live && b.Hovered():
 				ink = k.Foreground
 			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if live && b.Clicked() && p.loaded && current != m.level {
 				next, previous := m.level, p.settings.Playback.VolumeLevel
 				p.settings.Playback.VolumeLevel = next
@@ -812,13 +921,17 @@ func (s *Shell) volumeLevels(c *ui.Context, p *prefs, live bool) {
 					func() { p.settings.Playback.VolumeLevel = previous },
 					func() error { return s.b.SetVolumeLevel(next) })
 			}
-			b.Children(func() { textXS.on(ui.Text(c, m.label)).TextColor(ink).NoWrap() })
+			b.Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(m.label)).Style(mygostyle.TextColor(ink), mygostyle.NoWrap(true))
+			})
 		}
 	})
 }
 
 // commitEQ shows the change at once and arms the debounce.
-func (s *Shell) commitEQ(c *ui.Context, p *prefs, enabled bool, preset string, gains []float64) {
+func (s *Shell) commitEQ(p *prefs, enabled bool, preset string, gains []float64) {
+	c := ui.Current()
 	if !p.loaded {
 		return
 	}
@@ -831,11 +944,13 @@ func (s *Shell) commitEQ(c *ui.Context, p *prefs, enabled bool, preset string, g
 // flushEQ is the trailing edge of the debounce: the frame that arrives
 // after the last change writes it. The Preferences overlay runs it every
 // frame, so the write does not wait on the Playback tab being drawn again.
-func (s *Shell) flushEQ(c *ui.Context, p *prefs) {
+func (s *Shell) flushEQ(p *prefs) {
+	c := ui.Current()
 	if p.eqDue.IsZero() {
 		return
 	}
 	if left := p.eqDue.Sub(c.Now()); left > 0 {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(left)
 		return
 	}
@@ -885,7 +1000,7 @@ func (s *Shell) saveEQ(p *prefs) {
 
 // presetSelect is a listbox styled like the app's context menus, as the
 // 0.8.x app's was: a native popup is an OS-level menu that cannot be themed.
-func (s *Shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
+func (s *Shell) presetSelect(p *prefs, presets []eq.Preset) {
 	k := &s.k
 	value := p.settings.Audio.EQ.Preset
 	// The presets, then the curves the listener kept by name
@@ -894,20 +1009,27 @@ func (s *Shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 	options, _ := eqChoices(value, presets, curves)
 	presetLabel := func(name string) string { return eqChoiceLabel(curves, name) }
 
-	ui.Box(c).Shrink(0).Children(func() {
-		b := ui.ButtonBase(c.Key("preset")).MinWidth(136).PaddingX(10).PaddingY(6).Radius(rounded).
-			Background(k.Card).BorderWidth(1).BorderColor(k.Border).Label("EQ preset").Cursor(ui.CursorPointer)
+	ui.Box().Style(mygostyle.NoShrink(true)).Children(func() {
+		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		b := ui.ButtonBase().Key("preset").Style(mygostyle.MinWidth(136), mygostyle.Padding(6, 10, 6, 10), mygostyle.Radius(rounded), mygostyle.Background(k.Card), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.Border), mygostyle.Cursor(mygostyle.CursorPointer)).Label("EQ preset")
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() {
+			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			b.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))
 		}
-		if b.Clicked() {
+		// TODO(mygo 1.0): this handler changes p.presetOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		b.OnClick(func() {
 			p.presetOpen = !p.presetOpen
-		}
+		})
 		b.Children(func() {
-			ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				textXS.on(ui.Text(c, presetLabel(value))).TextColor(k.Foreground).SingleLine().MinWidth(0)
-				chevron := ui.Icon(c, icon("chevron-down")).FontSize(12).Shrink(0).Opacity(0.6).TextColor(k.Foreground)
+			ui.Row().Style(mygostyle.Grow(1), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				textXS.on(ui.Text(presetLabel(value))).Style(mygostyle.TextColor(k.Foreground), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
+				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				chevron := ui.Icon(icon("chevron-down")).Style(mygostyle.FontSize(12), mygostyle.NoShrink(true), mygostyle.Opacity(0.6), mygostyle.TextColor(k.Foreground))
 				if p.presetOpen {
+					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 					chevron.Rotate(180)
 				}
 			})
@@ -920,40 +1042,47 @@ func (s *Shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 		// list is inside the trigger's popover and chooses a preset instead
 		// (otherwise the row is gone before the pointer comes up).
 		defer func() {
-			if b.PressedOutside() {
+			b.OnPressOutside(func() {
 				p.presetOpen = false
-			}
+			})
 		}()
 		// The presets and an optional "Custom" row fit the modal; the
 		// listener's own curves can outgrow it, so the list is as tall as
 		// ten rows at most and scrolls past that (aria.fm-0hrx.19).
-		ui.Overlay(c, func() {
-			s.body(ui.Scroll(c)).Key("preset-list").AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight).
-				Margin(4, 0, 0, 0).MinWidth(136).MaxWidth(240).MaxHeight(presetListMax).Padding(6).Radius(roundMD).Background(k.Card).
-				BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		ui.Overlay(func() {
+			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+			s.body(ui.ScrollView()).Key("preset-list").AttachTo(b, mygostyle.AnchorBottomRight, mygostyle.AnchorTopRight).
+				Style(mygostyle.Margin(4, 0, 0, 0), mygostyle.MinWidth(136), mygostyle.MaxWidth(240), mygostyle.MaxHeight(presetListMax), mygostyle.Padding(6), mygostyle.Radius(roundMD), mygostyle.Background(k.Card), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.Border), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, name := range options {
 					selected := name == value
-					row := ui.ButtonBase(c.Key("preset-" + name)).PaddingX(10).PaddingY(6).Radius(6).
-						Label(presetLabel(name)).Cursor(ui.CursorPointer)
+					row := ui.ButtonBase().Key("preset-"+name).Style(mygostyle.Padding(6, 10, 6, 10), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(presetLabel(name))
 					ink := k.Foreground
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					switch {
 					case selected:
 						// Selected uses a tinted wash, like the rest of the
 						// app, not a solid fill.
+						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 						row.Background(theme.WithAlpha(k.Primary, 0.15))
 						ink = k.Primary
 					case row.Hovered():
+						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 						row.Background(theme.WithAlpha(k.Foreground, 0.05))
 					}
-					if row.Clicked() {
-						s.applyPreset(c, p, presets, name)
+					row.OnClick(func() {
+						s.applyPreset(p, presets, name)
 						p.presetOpen = false
-					}
+					})
 					row.Children(func() {
-						ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							textXS.on(ui.Text(c, presetLabel(name))).TextColor(ink).SingleLine().MinWidth(0)
+						ui.Row().Style(mygostyle.Grow(1), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							textXS.on(ui.Text(presetLabel(name))).Style(mygostyle.TextColor(ink), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 							if selected {
-								ui.Icon(c, icon("check")).FontSize(12).Shrink(0).TextColor(ink)
+								// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Icon(icon("check")).Style(mygostyle.FontSize(12), mygostyle.NoShrink(true), mygostyle.TextColor(ink))
 							}
 						})
 					})
@@ -970,10 +1099,10 @@ const eqPresetCount = "Nine"
 // presetListMax is ten of the preset list's 28px rows and its padding.
 const presetListMax = 10*28 + 12
 
-func (s *Shell) applyPreset(c *ui.Context, p *prefs, presets []eq.Preset, name string) {
+func (s *Shell) applyPreset(p *prefs, presets []eq.Preset, name string) {
 	if kept, ok := eqCurve(p.settings.Audio.EQCurves, name); ok {
 		p.gains = eqGains(kept.Gains)
-		s.commitEQ(c, p, p.settings.Audio.EQ.Enabled, kept.Name, p.gains)
+		s.commitEQ(p, p.settings.Audio.EQ.Enabled, kept.Name, p.gains)
 		return
 	}
 	for _, preset := range presets {
@@ -981,7 +1110,7 @@ func (s *Shell) applyPreset(c *ui.Context, p *prefs, presets []eq.Preset, name s
 			continue
 		}
 		p.gains = append([]float64(nil), preset.Gains[:]...)
-		s.commitEQ(c, p, p.settings.Audio.EQ.Enabled, name, p.gains)
+		s.commitEQ(p, p.settings.Audio.EQ.Enabled, name, p.gains)
 		return
 	}
 }
@@ -999,19 +1128,24 @@ func presetLabel(name string) string {
 }
 
 // primaryButton is the brand pill both Apply and Download & install are.
-func (s *Shell) primaryButton(c *ui.Context, key, label string, size textSize, radius float32, disabled bool) ui.Element {
+func (s *Shell) primaryButton(key, label string, size textSize, radius float32, disabled bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).PaddingX(16).PaddingY(6).Radius(radius).Label(label).
+	b := ui.ButtonBase().Key(key).Style(mygostyle.Padding(6, 16, 6, 16), mygostyle.Radius(radius)).Label(label).
 		Disabled(disabled)
 	bg := k.Primary
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() && !disabled {
 		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
 	if disabled {
-		b.Cursor(ui.CursorNotAllowed)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		b.Cursor(mygostyle.CursorNotAllowed)
 	}
-	b.Background(bg).Opacity(dim(disabled, 0.3)).Children(func() {
-		size.on(ui.Text(c, label)).TextColor(k.PrimaryFg)
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	b.Background(bg).Style(ui.LiveOpacity(dim(disabled, 0.3))).Children(func() {
+		// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		size.on(ui.Text(label)).Style(mygostyle.TextColor(k.PrimaryFg))
 	})
 	return b
 }

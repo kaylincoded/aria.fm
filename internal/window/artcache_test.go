@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -295,7 +296,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	if s.art.m[first] != nil {
 		t.Fatal("the first cover is still decoded at the end of the grid")
 	}
-	s.tabList("albums").ScrollTo(0, ui.Start)
+	s.tabList("albums").ScrollTo(0, style.Start)
 	coversIn(t, tt, s.art)
 	shot(t, tt, "artcache-grid-back-at-the-top")
 	if s.art.m[first] == nil || src.fetches(first) != 2 {

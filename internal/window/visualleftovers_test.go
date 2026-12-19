@@ -14,6 +14,7 @@ import (
 
 	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -192,7 +193,7 @@ func TestPlaylistDialogFieldsWearTheirOwnBorder(t *testing.T) {
 		r := found(t, tt, label)
 		return tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+0.5))
 	}
-	check := func(when, label string, want ui.Color) {
+	check := func(when, label string, want style.Color) {
 		t.Helper()
 		if got := edge(label); !near(got, want) {
 			t.Errorf("%s, the %s field's border is %v: want %s (with the focus %s, without %s, the foreground %s)",

@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,9 +15,9 @@ func skeletonProbe(t *testing.T, w, n int) (*Shell, *image.RGBA) {
 	RegisterFonts()
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { fn() })
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Background(ui.RGB(0, 0, 0)).Children(func() {
-			s.skeletonRows(c, n)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			s.skeletonRows(n)
 		})
 	}, w, 400)
 	tt.Frame()

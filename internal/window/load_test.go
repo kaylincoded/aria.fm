@@ -36,8 +36,8 @@ func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 		err  error
 	}
 	got := map[string]answer{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.view(c)
+	tt := ui.NewTester(func() {
+		s.view()
 		for _, who := range []string{"page", "menu"} {
 			if !mounted[who] {
 				continue

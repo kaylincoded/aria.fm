@@ -210,18 +210,18 @@ func headerHeights(t *testing.T, w int, listeners int64, own *history.Own) (head
 	if err != nil {
 		t.Fatal(err)
 	}
-	height := func(build func(c *ui.Context)) float32 {
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Children(func() {
-				build(c)
-				ui.Text(c, "END")
+	height := func(build func()) float32 {
+		tt := ui.NewTester(func() {
+			ui.Column().Children(func() {
+				build()
+				ui.Text("END")
 			})
 		}, w, 900)
 		tt.Frame()
 		return place(t, tt, "END").Y
 	}
-	header = height(func(c *ui.Context) { s.artistHeader(c, a, listeners, own, float32(w)) })
-	skeleton = height(func(c *ui.Context) { s.artistHeaderSkeleton(c, float32(w)) })
+	header = height(func() { s.artistHeader(a, listeners, own, float32(w)) })
+	skeleton = height(func() { s.artistHeaderSkeleton(float32(w)) })
 	return header, skeleton
 }
 

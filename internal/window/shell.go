@@ -6,6 +6,7 @@ import (
 
 	"aria.fm/internal/theme"
 	"aria.fm/internal/work"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -126,8 +127,10 @@ func (s *Shell) do(name, failMsg string, fn func() error) {
 	})
 }
 
-func (s *Shell) view(c *ui.Context) {
+func (s *Shell) view() {
+	c := ui.Current()
 	k := &s.k
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
 	s.beginFrame()
 	// The rig log's reading of this frame, when it is on (rig.go).
@@ -143,14 +146,14 @@ func (s *Shell) view(c *ui.Context) {
 	s.bootTheme()
 	// A picked theme's cross-fade sets this frame's tokens before anything
 	// reads them (themefade.go).
-	s.stepThemeFade(c)
+	s.stepThemeFade()
 	themeForeground = s.k.Foreground
 	if s.pendingClipboard != "" {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
 	}
 	s.warmAccount()
-	s.evictPendingPlay(c)
+	s.evictPendingPlay()
 	// The bar's clock moves only while something plays; paused, the window
 	// asks for no frames at all. The seek line glides from its own Draw,
 	// which paints without building the view, so the only thing a frame is
@@ -158,9 +161,11 @@ func (s *Shell) view(c *ui.Context) {
 	// the finest anything legible there changes (aria.fm-yvdb).
 	s.syncGlide(c.Now())
 	if s.st.clk.running && !s.st.dragging {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
-	root := s.body(ui.Column(c).Fill().Background(k.Background))
+	// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Background)))
 	// The painter tells the artwork cache the window's scale (artsize.go).
 	s.art.watch(root)
 	// Space is the transport's wherever the focus is, as the 0.8.x app's
@@ -174,20 +179,20 @@ func (s *Shell) view(c *ui.Context) {
 	//
 	// Only signed in: signed out the 0.8.x app bound no keys at all, and Space
 	// presses the stage's focused button (aria.fm-i24e.19.47).
-	s.spacePressed = s.acct.signedIn && (bare(root, ui.KeySpace) || bare(c, ui.KeySpace))
-	s.globalShortcuts(c)
-	s.focusTheme(c)
-	s.readLights(c)
+	s.spacePressed = s.acct.signedIn && (bare(root, ui.KeySpace) || bare(ui.KeySpace))
+	s.globalShortcuts()
+	s.focusTheme()
+	s.readLights()
 	root.Children(func() {
 		// Signed out, or with no credential for the service, the stage
 		// takes the whole window with no chrome (stages.go). Toasts live
 		// above App, so they survive.
-		if s.stage(c, w) {
+		if s.stage(w) {
 			// Zoom works before sign-in, so its chords and its readout do
 			// too: App.tsx binds them outside the signed-in keymap and
 			// renders ZoomHud on both stages, over the toasts.
-			s.drawToasts(c)
-			s.zoomHud(c, w)
+			s.drawToasts()
+			s.zoomHud(w)
 			return
 		}
 		// On macOS with the rail, the back bar is one title strip across
@@ -195,7 +200,7 @@ func (s *Shell) view(c *ui.Context) {
 		on := s.titleStrip(w)
 		s.stripOn = on
 		if on {
-			s.backBar(c, w, !s.lyricsOpen)
+			s.backBar(w, !s.lyricsOpen)
 		}
 		// The row, the content column and the page stack inside it are
 		// keyed, so each is the same element whatever is drawn before it
@@ -206,37 +211,37 @@ func (s *Shell) view(c *ui.Context) {
 		// page's scroll, the keyboard focus, and the page it had drawn,
 		// which lingered beside the new one for its exit
 		// (aria.fm-i24e.19.41).
-		ui.Row(c.Key("content-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Row().Key("content-row").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			if w >= bpXS {
-				s.sidebar(c, w, s.sidebarCollapsed(w), false)
+				s.sidebar(w, s.sidebarCollapsed(w), false)
 				// Placed by hand, the sidebar's edge stands over the column
 				// beside it, so the edge is pressed and not what is under.
-				s.sidebarEdge(c, w)
+				s.sidebarEdge(w)
 			}
-			ui.Column(c.Key("content")).Grow(1).MinWidth(0).Children(func() {
-				s.connectionBanner(c, w)
+			ui.Column().Key("content").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				s.connectionBanner(w)
 				if !s.lyricsOpen {
 					if !on {
-						s.backBar(c, w, true)
+						s.backBar(w, true)
 					}
-					s.pageStack(c, w)
+					s.pageStack(w)
 				} else if fn := pages["lyrics"]; fn != nil {
-					fn(s, c, route{kind: "lyrics"}, w)
+					fn(s, route{kind: "lyrics"}, w)
 				}
 			})
 		})
-		s.nowPlayingBar(c, w)
+		s.nowPlayingBar(w)
 		// The side panels stand over the page down to the bar's top, under
 		// the dialogs, menus and toasts; drawn after the bar, they know
 		// where it starts this frame (panels.go, aria.fm-0hrx.25).
 		for _, name := range panelOrder {
 			if fn := panels[name]; fn != nil {
-				fn(s, c, w)
+				fn(s, w)
 			}
 		}
 		// The off-canvas nav is z-50 over the queue's z-20, so it is drawn
 		// after it (aria.fm-i24e.19.47).
-		s.navDrawer(c, w)
+		s.navDrawer(w)
 		// Toast.tsx's stack is z-50: over the dialogs, and under the palette
 		// (z-60), the sign-out confirm and the zoom readout (z-70) and the
 		// context menu (z-60), which dim it or cover it
@@ -244,15 +249,15 @@ func (s *Shell) view(c *ui.Context) {
 		for _, over := range []bool{false, true} {
 			for _, name := range overlayOrder {
 				if fn := overlays[name]; fn != nil && overToasts[name] == over {
-					fn(s, c, w)
+					fn(s, w)
 				}
 			}
 			if !over {
-				s.drawToasts(c)
+				s.drawToasts()
 			}
 		}
-		s.drawDates(c)
-		s.drawMenu(c)
+		s.drawDates()
+		s.drawMenu()
 	})
 }
 
@@ -263,14 +268,14 @@ var overToasts = map[string]bool{"palette": true, "sign-out": true, "zoom-hud": 
 // dialogs and stages drawn over everything (preferences, credits, sign-out,
 // what's new), in overlayOrder. Their files register them in init.
 var (
-	panels       = map[string]func(s *Shell, c *ui.Context, w float32){}
-	overlays     = map[string]func(s *Shell, c *ui.Context, w float32){}
+	panels       = map[string]func(s *Shell, w float32){}
+	overlays     = map[string]func(s *Shell, w float32){}
 	overlayOrder []string
 )
 
-func registerPanel(name string, fn func(s *Shell, c *ui.Context, w float32)) { panels[name] = fn }
+func registerPanel(name string, fn func(s *Shell, w float32)) { panels[name] = fn }
 
-func registerOverlay(name string, fn func(s *Shell, c *ui.Context, w float32)) {
+func registerOverlay(name string, fn func(s *Shell, w float32)) {
 	overlays[name] = fn
 	overlayOrder = append(overlayOrder, name)
 }
@@ -281,12 +286,12 @@ func registerOverlay(name string, fn func(s *Shell, c *ui.Context, w float32)) {
 // cross-fades the new card in with a short nudge from the right and fades
 // the base out; a pop reverses it. Both ride one clock, so the opacities
 // always sum to one (aria.fm-epux.9).
-func (s *Shell) pageStack(c *ui.Context, w float32) {
+func (s *Shell) pageStack(w float32) {
 	details := s.nav.details()
 	covered := len(details) > 0
 	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{} })
 	s.navTransitioning = false
-	ui.Box(c.Key("page-stack")).Grow(1).MinHeight(0).Clip().Children(func() {
+	ui.Box().Key("page-stack").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		// The hero photo behind the detail pages, painted once for the
 		// whole stack rather than per page (aria.fm-epux.3,
 		// component_hero.go). The route it draws is held while the last
@@ -305,10 +310,11 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 		if covered {
 			m.backdrop = s.nav.current()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.backdrop.kind != "" {
 			gone := !covered && m.baseWhole
-			hero := ui.Box(c).Key("hero-layer").Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
-			hero.Hidden(gone).Children(func() { s.heroBackdrop(c, m.backdrop) })
+			hero := ui.Box().Key("hero-layer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).PassThrough(true)
+			hero.Hidden(gone).Children(func() { s.heroBackdrop(m.backdrop) })
 			if gone {
 				// The last card has left: PageStack renders nothing and its
 				// HeroBackdropLayer unmounts, fade state and all, so the
@@ -326,13 +332,16 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 		// than merely transparent, which is what the 0.8.x app's cover did
 		// for the pointer and for assistive technology both, and it keeps
 		// its state either way.
-		base := s.card(c, "base").Background(s.k.Background)
-		base.Opacity(stackFade(base, !covered))
+		// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		base := s.card("base").Style(style.Background(s.k.Background))
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		base.Style(ui.LiveOpacity(stackFade(base, !covered)))
+		// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
 		settled := base.Settled("fade")
 		m.baseWhole = !covered && settled
 		s.navTransitioning = s.navTransitioning || !settled
 		base.Disabled(covered || blocked != "").Hidden(covered && settled).
-			Children(func() { s.page(c, s.nav.stack[0], w) })
+			Children(func() { s.page(s.nav.stack[0], w) })
 
 		// The front card is the topmost one: it is interactive, opaque and
 		// at rest. Everything under it has faded out.
@@ -345,14 +354,17 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 		// photo cleared, on its way out (aria.fm-xgg0). In here it has only
 		// the other cards beside it. The layer lets the pointer through to
 		// the base where no card is.
-		ui.Box(c.Key("cards")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
+		ui.Box().Key("cards").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).PassThrough(true).Children(func() {
 			for i, r := range details {
 				front := i == len(details)-1
-				card := s.card(c, r.slot())
-				if !reduceMotion(c) {
+				card := s.card(r.slot())
+				if !reduceMotion() {
+					// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 					card.Transition(pageTransition)
 				}
-				card.Opacity(stackFade(card, front))
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				card.Style(ui.LiveOpacity(stackFade(card, front)))
+				// TODO(mygo 1.0): .Transitioning() returns a ui.Reader[bool] in 1.0: read it with Get in a binding
 				settled := card.Settled("fade") && !card.Transitioning()
 				s.navTransitioning = s.navTransitioning || !settled
 				card.Disabled(!front).Hidden(!front && settled)
@@ -362,7 +374,7 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 				// is in its pageState, its scroll with it, so it comes back as
 				// it was left.
 				if front || !settled {
-					card.Children(func() { s.page(c, r, w) })
+					card.Children(func() { s.page(r, w) })
 				}
 			}
 		})
@@ -373,7 +385,7 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 		// z-30 against the card group's z-1: it covers the detail pages
 		// too, and a child of the base would fade out with it.
 		if blocked != "" {
-			s.accountBlocked(c, blocked)
+			s.accountBlocked(blocked)
 		}
 	})
 }
@@ -390,39 +402,42 @@ type stackMotion struct {
 
 // card is one layer of the page stack: the whole content area, clipped,
 // drawing nothing of its own — the window's background is the background.
-func (s *Shell) card(c *ui.Context, key string) ui.Element {
-	return ui.Column(c).Key(key).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip()
+func (s *Shell) card(key string) ui.Element {
+	return ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Overflow(style.Clip))
 }
 
 // page draws a route, or says that nothing draws it yet.
-func (s *Shell) page(c *ui.Context, r route, w float32) {
+func (s *Shell) page(r route, w float32) {
 	if fn := pages[r.kind]; fn != nil {
 		// The page's slot asks for its loads, so a page opened anew fetches
 		// again what failed for an earlier one (load.go).
 		defer s.asking(r.slot())()
-		fn(s, c, r, w)
+		fn(s, r, w)
 		return
 	}
-	s.detailPlaceholder(c, r)
+	s.detailPlaceholder(r)
 }
 
 // detailPlaceholder is App.tsx's DetailPlaceholder: a route no page draws.
-func (s *Shell) detailPlaceholder(c *ui.Context, r route) {
+func (s *Shell) detailPlaceholder(r route) {
 	k := &s.k
-	ui.Column(c).Padding(24, 24+scrollGutter, 24, 24).Children(func() {
-		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
-			text10.on(ui.Text(c, strings.ToUpper(r.kind))).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
-			text2XL.on(ui.Text(c, "Coming soon")).FontWeight(300).Margin(4, 0, 0, 0)
-			textXS.on(ui.Text(c, "id: "+r.id).Font(fontMono)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Margin(4, 0, 0, 0)
+	ui.Column().Style(style.Padding(24, 24+scrollGutter, 24, 24)).Children(func() {
+		ui.Column().Style(style.Margin(0, 0, 24, 0)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text10.on(ui.Text(strings.ToUpper(r.kind))).Style(style.LetterSpacing(0.1*text10.px), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
+			text2XL.on(ui.Text("Coming soon")).Style(style.FontWeight(300), style.Margin(4, 0, 0, 0))
+			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textXS.on(ui.Text("id: "+r.id).Style(style.Font(fontMono))).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.Margin(4, 0, 0, 0))
 		})
-		textSM.on(ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.")).TextColor(k.MutedForeground)
+		// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textSM.on(ui.Text("This " + r.kind + " page lands in a follow-up. Press Esc or Alt+← to go back.")).Style(style.TextColor(k.MutedForeground))
 	})
 }
 
 // globalShortcuts is lib/useGlobalShortcuts.ts's keys that need no page,
 // ported whole in shortcuts.go beside the table they come from
 // (aria.fm-epux.4).
-func (s *Shell) globalShortcuts(c *ui.Context) { s.keymap(c) }
+func (s *Shell) globalShortcuts() { s.keymap() }
 
 // navArtist and the rest are the one place the menus and links navigate
 // from, as the 0.8.x app's callbacks were.
@@ -476,7 +491,8 @@ func (s *Shell) navigate(r route) {
 // Selection has no rule in globals.css, so it stays MyGo's dark highlight
 // on every desktop. The desktop's text size is not appearance and still
 // arrives, in FontSize.
-func (s *Shell) focusTheme(c *ui.Context) {
+func (s *Shell) focusTheme() {
+	c := ui.Current()
 	k := &s.k
 	t := &s.uiTheme
 	*t = *ui.DarkTheme()
@@ -530,7 +546,7 @@ func (s *Shell) pageWidth(w float32) float32 {
 // them, at the root too, and stops where the bar starts this frame
 // (barNow) instead of being a child of the row. Nothing is above the row below xs: the title strip
 // needs xs.
-func (s *Shell) navDrawer(c *ui.Context, w float32) {
+func (s *Shell) navDrawer(w float32) {
 	// The drawer also stands over the page where the labels can't stand
 	// beside it (aria.fm-0hrx.33); it closes once they can.
 	if w >= bpXS && !s.sidebarCollapsed(w) {
@@ -540,17 +556,18 @@ func (s *Shell) navDrawer(c *ui.Context, w float32) {
 		return
 	}
 	k := &s.k
-	ui.Row(c).Key("nav-drawer").Absolute().Top(0).Left(0).Right(0).Bottom(s.barNow).AlignItems(ui.Stretch).Children(func() {
-		scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(theme.WithAlpha(k.Scrim, 0.6)).Label("Close navigation")
-		if scrim.Clicked() {
+	// TODO(mygo 1.0): .Bottom(s.barNow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Bottom(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("nav-drawer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(s.barNow), style.Align(style.Stretch)).Children(func() {
+		// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Scrim, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		scrim := ui.ButtonBase().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(theme.WithAlpha(k.Scrim, 0.6))).Label("Close navigation")
+		// TODO(mygo 1.0): this handler changes s.navOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		scrim.OnClick(func() {
 			s.navOpen = false
-		}
+		})
 		// Absolute too, so it stacks over the scrim; stretched by its own
 		// top and bottom.
-		ui.Row(c).Key("drawer").Absolute().Top(0).Left(0).Bottom(0).AlignItems(ui.Stretch).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			s.sidebar(c, w, false, true)
+		ui.Row().Key("drawer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Bottom(0), style.Align(style.Stretch), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+			s.sidebar(w, false, true)
 		})
 	})
 }

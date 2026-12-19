@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -105,7 +106,7 @@ func statsMonday(day time.Time) time.Time {
 }
 
 // statsCalendar draws the span's days width across.
-func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width float32) {
+func (s *Shell) statsCalendar(st *statsState, d statsSpan, width float32) {
 	k := &s.k
 	gap := float32(6)
 	full := (width-6*gap)/7 >= statsCalFull
@@ -126,13 +127,12 @@ func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width 
 		st.month = min(max(st.month, 0), d.months())
 		month = time.Date(d.last.Year(), d.last.Month()-time.Month(st.month), 1, 12, 0, 0, 0, d.last.Location())
 		from = statsMonday(month)
-		ui.Row(c.Key("stats-month")).Height(statsCalStep).Gap(8).AlignItems(ui.Center).Children(func() {
-			if s.statsStep(c, "month-earlier", "Earlier month", "chevron-left", statsCalStep, st.month >= d.months()) {
+		ui.Row().Key("stats-month").Style(style.Height(statsCalStep), style.Gap(8), style.Align(style.Center)).Children(func() {
+			if s.statsStep("month-earlier", "Earlier month", "chevron-left", statsCalStep, st.month >= d.months()) {
 				st.month++
 			}
-			textSM.on(ui.Text(c, month.Format("January 2006"))).Grow(1).Basis(0).MinWidth(0).TextAlign(ui.Center).
-				FontFeatures("tnum").SingleLine()
-			if s.statsStep(c, "month-later", "Later month", "chevron-right", statsCalStep, st.month == 0) {
+			textSM.on(ui.Text(month.Format("January 2006"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
+			if s.statsStep("month-later", "Later month", "chevron-right", statsCalStep, st.month == 0) {
 				st.month--
 			}
 		})
@@ -143,32 +143,40 @@ func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width 
 	// the day is narrow.
 	corner := func(e ui.Element) ui.Element {
 		if full {
-			return e.Padding(5, 6, 0, 6).Justify(ui.Start).AlignItems(ui.Start)
+			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			return e.Padding(5, 6, 0, 6).Justify(style.Start).AlignItems(style.Start)
 		}
-		return e.Justify(ui.Center).AlignItems(ui.Center)
+		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
+		return e.Justify(style.Center).AlignItems(style.Center)
 	}
 	size := textXS
 	if full {
 		size = text11
 	}
-	ui.Column(c.Key("stats-calendar")).Gap(gap).Children(func() {
-		ui.Row(c.Key("stats-weekdays")).Gap(gap).Children(func() {
+	ui.Column().Key("stats-calendar").Style(style.Gap(gap)).Children(func() {
+		ui.Row().Key("stats-weekdays").Style(style.Gap(gap)).Children(func() {
 			for i, head := range heads {
 				if !full {
 					head = head[:1]
 				}
-				label := text10.on(ui.Text(c.Key(i), head)).Grow(1).Basis(0).MinWidth(0).Font(fontMono).
-					LetterSpacing(0.1 * text10.px).TextColor(k.MutedForeground).NoWrap()
+				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				label := text10.on(ui.Text(head).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.NoWrap(true))
 				if full {
+					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 					label.Padding(0, 0, 0, 6)
 				} else {
-					label.TextAlign(ui.Center)
+					// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
+					label.TextAlign(style.Center)
 				}
 			}
 		})
-		ui.Column(c.Key("stats-days")).Height(high).Gap(gap).Children(func() {
+		// TODO(mygo 1.0): .Height(high) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("stats-days").Style(style.Height(high), style.Gap(gap)).Children(func() {
 			for week := range weeks {
-				ui.Row(c).Key(week).Grow(1).Basis(0).MinHeight(0).Gap(gap).AlignItems(ui.Stretch).Children(func() {
+				ui.Row().Key(week).Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Gap(gap), style.Align(style.Stretch)).Children(func() {
 					for i := range 7 {
 						day := from.AddDate(0, 0, week*7+i)
 						date := day.Format(time.DateOnly)
@@ -176,7 +184,7 @@ func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width 
 						// another month's day is as wide as a day: it has
 						// a day's padding and edge, and nothing in them.
 						if !whole && day.Month() != month.Month() {
-							corner(ui.Row(c.Key("stats-none-" + date)).Grow(1).Basis(0).MinWidth(0)).BorderWidth(1).BorderColor(ui.Color{})
+							corner(ui.Row().Key("stats-none-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0))).BorderWidth(1).BorderColor(style.Color{})
 							continue
 						}
 						text := itoa(day.Day())
@@ -186,10 +194,10 @@ func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width 
 						// A day outside the period, or yet to come, is
 						// outlined and cannot be chosen.
 						if !d.holds(day) {
-							corner(ui.Row(c.Key("stats-off-" + date)).Grow(1).Basis(0).MinWidth(0).Radius(6).
-								BorderWidth(1).BorderColor(k.Muted)).Children(func() {
-								size.on(ui.Text(c, text)).FontFeatures("tnum").NoWrap().
-									TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+							// TODO(mygo 1.0): .BorderColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							corner(ui.Row().Key("stats-off-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.BorderWidth(1), style.BorderColor(k.Muted))).Children(func() {
+								// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 							})
 							continue
 						}
@@ -205,13 +213,13 @@ func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width 
 							}
 						}
 						label := day.Format("Mon, Jan 2") + " · " + statsMinutes(ms)
-						b := corner(ui.ButtonBase(c.Key("stats-day-" + date)).Grow(1).Basis(0).MinWidth(0).Radius(6).
-							Background(ground).Label(label).Tooltip(label).Cursor(ui.CursorPointer))
+						// TODO(mygo 1.0): .Background(ground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						b := corner(ui.ButtonBase().Key("stats-day-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.Background(ground), style.Cursor(style.CursorPointer)).Label(label).Tooltip(label))
 						// The outline is always there and shows under the
 						// pointer: one that came with the pointer took its
 						// width from the days beside it, and the row
 						// shifted.
-						edge := ui.Color{}
+						edge := style.Color{}
 						if b.Hovered() {
 							edge = k.Foreground
 						}
@@ -221,7 +229,10 @@ func (s *Shell) statsCalendar(c *ui.Context, st *statsState, d statsSpan, width 
 						if b.Clicked() {
 							s.navigate(route{kind: "stats-day", id: date})
 						}
-						b.Children(func() { size.on(ui.Text(c, text)).FontFeatures("tnum").NoWrap().TextColor(ink) })
+						b.Children(func() {
+							// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(ink))
+						})
 					}
 				})
 			}

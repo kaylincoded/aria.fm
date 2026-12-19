@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,9 +17,10 @@ func TestToggleKnobSlides(t *testing.T) {
 		for _, start := range []bool{false, true} {
 			s, _, _ := newTestShell(t, 400, 300, false)
 			on := start
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Fill().Background(s.k.Background).Children(func() {
-					if s.toggleSwitch(c, "toggle", on, "Toggle") {
+			tt := ui.NewTester(func() {
+				// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background)).Children(func() {
+					if s.toggleSwitch("toggle", on, "Toggle") {
 						on = !on
 					}
 				})

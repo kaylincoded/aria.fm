@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -22,7 +23,7 @@ func newCountingShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *int) {
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) { builds++; s.view(c) }, w, h)
+	tt := ui.NewTester(func() { builds++; s.view() }, w, h)
 	loadFixture(s, tt.Now(), false)
 	settle(tt)
 	return s, tt, &builds
@@ -73,7 +74,7 @@ func seekFill(t *testing.T, tt *ui.Tester) int {
 	return best
 }
 
-func near(got color.RGBA, want ui.Color) bool {
+func near(got color.RGBA, want style.Color) bool {
 	d := func(a, b uint8) int { return int(a) - int(b) }
 	return abs(d(got.R, want.R)) <= 2 && abs(d(got.G, want.G)) <= 2 && abs(d(got.B, want.B)) <= 2 && got.A > 250
 }

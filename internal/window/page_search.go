@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -32,6 +33,7 @@ const searchAll = "all"
 
 var searchTabs = [][2]string{{searchAll, "All"}, {"track", "Tracks"}, {"album", "Albums"}, {"artist", "Artists"}, {"playlist", "Playlists"}}
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // searchState is the page's own: what is typed, which tab, and the last
 // results that landed — the previous ones stay on screen while a newer
 // query is in flight, as they did in the 0.8.x app.
@@ -102,14 +104,15 @@ func seedSearch(s *Shell, q string) {
 // hatch calls too.
 func (s *Shell) seeAllResults(q string) { s.searchCatalog(q) }
 
-func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
+func (s *Shell) searchPage(r route, w float32) {
+	c := ui.Current()
 	p := pageState(s, r, func() *searchState { return &searchState{kind: searchAll, top: searchAll} })
 	// A handed-over query is applied wholesale, keyed on the nonce.
 	if seed := featureState(s, "searchseed", func() *seedQuery { return &seedQuery{} }); seed.n != p.seed {
 		p.seed, p.query, p.typedAt = seed.n, seed.q, c.Now()
 	}
 	trimmed := strings.TrimSpace(p.query)
-	loading := s.runSearch(c, p, trimmed)
+	loading := s.runSearch(p, trimmed)
 	// The skeleton is only the first wait: once results are on screen they
 	// stay while the next query loads.
 	showSkeleton := utf16Len(trimmed) >= 2 && loading && !p.have
@@ -117,9 +120,10 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 	// The page is one windowed list (component_tracklist.go, aria.fm-i24e.19.9): the
 	// field and the tabs as its first row, then a row for each track of the
 	// Tracks tab, or one row holding whatever else the page shows.
-	page := ui.Column(c).Grow(1).MinHeight(0)
+	page := ui.Column().Style(style.Grow(1), style.MinHeight(0))
 	// The field takes the focus as the page appears, not each time the
 	// list builds its row again after it was scrolled out of the window.
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	fresh := ui.Local(page, "fresh", func() bool { return true })
 	autoFocus := *fresh
 	*fresh = false
@@ -141,7 +145,7 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 	moved := false
 	if p.top != p.kind {
 		p.top, moved = p.kind, true
-		p.list.ScrollTo(0, ui.Start)
+		p.list.ScrollTo(0, style.Start)
 	}
 	// Enter is for the answer to what is typed, not the one before it: a
 	// query typed and entered in one motion opens its own top result when
@@ -176,24 +180,27 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 		row  func(i int)
 		tail func()
 	)
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case trimmed == "":
 		tail = func() {
-			s.emptyState(c, "search", thinIcon("search", 1.25), 40, "Search Spotify",
+			s.emptyState("search", thinIcon("search", 1.25), 40, "Search Spotify",
 				"Find tracks, albums, artists, or playlists. Results update as you type.", nil)
 		}
 	case showSkeleton && (p.kind == "track" || p.kind == searchAll):
-		tail = func() { ui.Column(c).Key("skeleton").FillWidth().Children(func() { s.skeletonRows(c, 6) }) }
+		tail = func() {
+			ui.Column().Key("skeleton").Style(style.Width(style.Fill)).Children(func() { s.skeletonRows(6) })
+		}
 	case showSkeleton:
 		cols := s.cardColumns(w, 24, cardGap)
-		tail = func() { s.skeletonGrid(c, cols, 2*cols, p.kind == "artist") }
+		tail = func() { s.skeletonGrid(cols, 2*cols, p.kind == "artist") }
 	case p.have && p.kind == searchAll:
 		res := p.results
 		if enter {
 			s.openTopResult(&res, p.of)
 		}
 		gap = 0
-		tail = func() { s.searchAllView(c, p, &res, p.of, w) }
+		tail = func() { s.searchAllView(p, &res, p.of, w) }
 	case p.have:
 		// What is shown is the answer in hand, and it is that answer's
 		// lists the tab reads on in: what is typed since has not been
@@ -206,14 +213,14 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 		switch {
 		case n == 0:
 			kind := p.kind
-			tail = func() { s.noResults(c, kind+"s", of) }
+			tail = func() { s.noResults(kind+"s", of) }
 		case p.kind == "track":
 			tracks := res.tracks
 			rows = n
 			key = func(i int) string { return tracks[i].URI }
 			row = func(i int) {
 				t := &tracks[i]
-				s.trackRow(c, "search", t, trackRowOpts{
+				s.trackRow("search", t, trackRowOpts{
 					current:      cur == t.URI,
 					playing:      cur == t.URI && s.st.playing,
 					pending:      s.pendingPlayURI == t.URI,
@@ -230,7 +237,7 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 			rows, gap = (n+cols-1)/cols, cardGap
 			row = func(i int) {
 				from := i * cols
-				searchCardLine(c, cols, min(cols, n-from), func(j int) { s.searchCard(c, &res, kind, from+j) })
+				searchCardLine(cols, min(cols, n-from), func(j int) { s.searchCard(&res, kind, from+j) })
 			}
 		}
 		// Near the end of what is in hand the next page is asked for.
@@ -241,38 +248,40 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 				p.pages = map[string]int{}
 			}
 			p.pages[p.kind] = max(p.pages[p.kind], 1) + 1
+			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 			c.Invalidate()
 		}
 		if n > 0 && (more || loadingMore) {
 			if p.kind == "track" {
-				tail = func() { s.skeletonRows(c, 2) }
+				tail = func() { s.skeletonRows(2) }
 			} else {
 				round := p.kind == "artist"
-				tail = func() { s.skeletonGrid(c, cols, cols, round) }
+				tail = func() { s.skeletonGrid(cols, cols, round) }
 			}
 		}
 	}
 	head := func() {
-		ui.Column(c).Margin(0, 0, 24-gap, 0).FillWidth().Children(func() {
-			text2XL.on(ui.Text(c, "Search")).FontWeight(300).Margin(0, 0, 16, 0)
-			s.searchField(c, p, autoFocus)
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
+		ui.Column().Style(style.Margin(0, 0, 24-gap, 0), style.Width(style.Fill)).Children(func() {
+			text2XL.on(ui.Text("Search")).Style(style.FontWeight(300), style.Margin(0, 0, 16, 0))
+			s.searchField(p, autoFocus)
+			ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Margin(16, 0, 0, 0)).Children(func() {
 				for _, t := range searchTabs {
-					s.searchTabButton(c, p, t[0], t[1])
+					s.searchTabButton(p, t[0], t[1])
 				}
 			})
 		})
 	}
 	page.Children(func() {
-		s.headedList(c, &p.list, rows, key, head, row, tail).
-			Grow(1).MinHeight(0).Padding(24, 24+scrollGutter, 24, 24).Gap(gap)
+		s.headedList(&p.list, rows, key, head, row, tail).
+			Style(style.Grow(1), style.MinHeight(0), style.Padding(24, 24+scrollGutter, 24, 24), style.Gap(gap))
 	})
 }
 
 // runSearch is the page's debounce and fetch. The timer is the frame clock:
 // the frame the debounce comes due is asked for, and the query's own cache
 // key means a response that arrives for an older query is never read.
-func (s *Shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loading bool) {
+func (s *Shell) runSearch(p *searchState, trimmed string) (loading bool) {
+	c := ui.Current()
 	if utf16Len(trimmed) < 2 {
 		p.have, p.sent, p.of, p.results, p.loading = false, "", "", groupedResults{}, false
 		return false
@@ -281,6 +290,7 @@ func (s *Shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 		// The web sets its flag inside the timer, so the first skeleton
 		// waits out the debounce; a request already out keeps the flag
 		// through this one, since only the current query's answer clears it.
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(wait)
 		return p.loading
 	}
@@ -322,19 +332,26 @@ func (s *Shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 
 // searchField is the page's input: the glyph inside it, and the clear ×
 // which shows while the field is focused as well as while it holds text.
-func (s *Shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
-	k := &s.k
+func (s *Shell) searchField(p *searchState, autoFocus bool) {
+	c := ui.Current(
 	// focus:border-muted-foreground/40, as the Library filter's pill.
+	)
+	k := &s.k
+
 	border := k.Border
 	if p.focused {
 		border = theme.WithAlpha(k.MutedForeground, 0.4)
 	}
-	ui.Row(c).Height(38).Radius(rounded).Background(k.Card).BorderWidth(1).BorderColor(border).
-		PaddingX(12).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon("search")).FontSize(16).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Shrink(0)
-		in := textSM.on(ui.TextInput(c.Key("search-query"), &p.query).
-			Placeholder("Artists, albums, tracks, playlists…").Label("Search").
-			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0)
+	// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Height(38), style.Radius(rounded), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(border), style.Padding(0, 12, 0, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon("search")).Style(style.FontSize(16), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.NoShrink(true))
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.query in a *ui.Signal and pass it
+		in := textSM.on(ui.TextInput(&p.query).
+			Placeholder("Artists, albums, tracks, playlists…").Key("search-query").
+			Label("Search").
+			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0))
 		// autoFocus couldn't do this in the 0.8.x app, where the page
 		// never unmounted; here the page is built afresh on every return
 		// to the tab, so the field is type-ready as it appears.
@@ -344,46 +361,55 @@ func (s *Shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
 		// And on every later return (searchPage's refocus).
 		if p.refocus {
 			p.refocus = false
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			in.Focus()
 		}
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if in.Changed() {
 			p.typedAt = c.Now()
 			p.enter = false
 		}
-		if in.Submitted() {
+		// TODO(mygo 1.0): this handler changes p.enter, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		in.OnSubmit(func() {
 			p.enter = true
-		}
+		})
 		if f := in.Focused(); f != p.focused {
 			// The border above was drawn for the frame before.
 			p.focused = f
+			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 			c.AnimationFrame()
 		}
 		if p.focused || p.query != "" {
 			// right-2 against the field's own pl-9/pr-9 inset.
-			if s.glyphPad(c, "clear-search", "x", "Clear search", 14, 4, k.MutedForeground).Margin(0, -4, 0, 0).Clicked() {
+			// TODO(mygo 1.0): this handler changes p.query, p.typedAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			s.glyphPad("clear-search", "x", "Clear search", 14, 4, k.MutedForeground).Style(style.Margin(0, -4, 0, 0)).OnClick(func() {
 				p.query, p.typedAt = "", c.Now()
 				in.Focus()
-			}
+			})
 		}
 	})
 }
 
-func (s *Shell) searchTabButton(c *ui.Context, p *searchState, id, label string) {
+func (s *Shell) searchTabButton(p *searchState, id, label string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("search-tab-" + id)).PaddingX(12).PaddingY(4).Radius(rounded).Label(label)
+	b := ui.ButtonBase().Key("search-tab-"+id).Style(style.Padding(4, 12, 4, 12), style.Radius(rounded)).Label(label)
 	ink := theme.WithAlpha(k.MutedForeground, 0.8)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case p.kind == id:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(k.Secondary)
 		ink = k.Foreground
 	case b.Hovered():
 		ink = theme.WithAlpha(k.Foreground, 0.9)
 	}
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes p.kind, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		p.kind = id
-	}
+	})
 	b.Children(func() {
-		textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(1.2).TextColor(ink)
+		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		textXS.on(ui.Text(strings.ToUpper(label))).Style(style.LetterSpacing(1.2), style.TextColor(ink))
 	})
 }
 
@@ -403,10 +429,10 @@ func (s *Shell) playTrack(uri, albumURI string) {
 
 // noResults is SearchPage's NoResults: the tab's kind had nothing, and
 // another may. All has no other tab to send anyone to.
-func (s *Shell) noResults(c *ui.Context, kind, query string) {
+func (s *Shell) noResults(kind, query string) {
 	hint := "Try a different spelling, or switch tabs to look in another category."
 	if kind == "results" {
 		hint = "Try a different spelling."
 	}
-	s.emptyState(c, "search-x", thinIcon("search-x", 1.25), 40, "No "+kind+" for "+quoted(query), hint, nil)
+	s.emptyState("search-x", thinIcon("search-x", 1.25), 40, "No "+kind+" for "+quoted(query), hint, nil)
 }

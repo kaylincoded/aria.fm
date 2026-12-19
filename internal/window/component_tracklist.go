@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,6 +26,7 @@ import (
 // is its mb-8 less this, as the list puts the gap under the header too.
 const listGap = 2
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // headedList is that list: head as row 0, n rows built by row, then tail
 // when it isn't nil. key names row i's item; the position goes into the
 // list's key with it, so a track held twice is two rows with their own
@@ -35,7 +37,7 @@ const listGap = 2
 // A list that showed no row in the last frame takes each for 32 high, where
 // a track row is 56, and builds about twice the rows that show, each asking
 // for its cover: those rows ask for none (firstRows).
-func (s *Shell) headedList(c *ui.Context, st *ui.ListState, n int, key func(i int) string, head func(), row func(i int), tail func()) ui.Element {
+func (s *Shell) headedList(st *ui.ListState, n int, key func(i int) string, head func(), row func(i int), tail func()) ui.Element {
 	total := n + 1
 	if tail != nil {
 		total++
@@ -49,7 +51,7 @@ func (s *Shell) headedList(c *ui.Context, st *ui.ListState, n int, key func(i in
 		}
 		return key(i-1) + "#" + itoa(i-1)
 	}
-	return ui.List(c, st, total, s.art.firstRows(st, func(i int) {
+	return ui.List(st, total, s.art.firstRows(st, func(i int) {
 		switch {
 		case i == 0:
 			head()
@@ -61,6 +63,7 @@ func (s *Shell) headedList(c *ui.Context, st *ui.ListState, n int, key func(i in
 	}))
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // firstRows wraps a list's row builder for a frame in which the list has
 // measured no row: it takes each for 32 high (ui.ListState sets its estimate
 // from the theme every frame) and builds the rows of a window that tall,
@@ -81,8 +84,8 @@ func (a *artwork) firstRows(st *ui.ListState, row func(i int)) func(i int) {
 
 // skeletonList is SkeletonRows in a track list's place, spaced as its rows
 // are.
-func (s *Shell) skeletonList(c *ui.Context, n int) {
-	ui.Column(c).Key("skeleton").Gap(listGap).Children(func() { s.skeletonRows(c, n) })
+func (s *Shell) skeletonList(n int) {
+	ui.Column().Key("skeleton").Style(style.Gap(listGap)).Children(func() { s.skeletonRows(n) })
 }
 
 // listAim is lib/scroll.ts's scrollRowToCenter with behavior "smooth", for
@@ -152,15 +155,19 @@ func (a *listAim) saw(i, target int, box ui.Rect) {
 	a.ref = b
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // step moves toward centering row target of the list, and reports when it
 // is done. rows is how many list rows come before the first track (the
 // header is one), and gap the space between rows.
-func (a *listAim) step(c *ui.Context, sc *ui.ScrollState, ls *ui.ListState, target, rows int, gap float32) bool {
+func (a *listAim) step(sc *ui.ScrollState, ls *ui.ListState, target, rows int, gap float32) bool {
+	c := ui.Current()
 	done := func() bool {
 		a.asked, a.stalled, a.since = false, 0, time.Time{}
 		return true
 	}
 	// A frame each until it is done: the boxes come a frame late.
+	// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 	c.AnimationFrame()
 	now := c.Now()
 	if a.since.IsZero() {
@@ -176,7 +183,7 @@ func (a *listAim) step(c *ui.Context, sc *ui.ScrollState, ls *ui.ListState, targ
 		top = a.ref.top + float32(target-a.ref.i)*(a.ref.h+gap) - (a.view.H-a.ref.h)/2
 	case late && !a.asked:
 		// Nothing to go by at all: the list finds the row, at once.
-		ls.ScrollTo(rows+target, ui.Center)
+		ls.ScrollTo(rows+target, style.Center)
 		return done()
 	default:
 		return late && done()

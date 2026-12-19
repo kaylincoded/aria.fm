@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 
@@ -32,8 +33,8 @@ var fixturePalette = palette{
 func TestShaderFieldDraws(t *testing.T) {
 	RegisterFonts()
 	stops := fixturePalette
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Draw(func(p *ui.Painter, r ui.Rect) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Draw(func(p *ui.Painter, r ui.Rect) {
 			ambientField.Draw(p, r, shader.Options{Uniforms: map[string]any{
 				"Time":    12.0,
 				"ColorA":  stops.a[:],
@@ -66,8 +67,8 @@ func TestShaderFieldDraws(t *testing.T) {
 // WebGL.
 func TestShaderBackdropIsFreeOnTheCPU(t *testing.T) {
 	_, tt, _ := newTestShell(t, 800, 600, true)
-	registerOverlay("shader-probe", func(s *Shell, c *ui.Context, _ float32) {
-		s.shaderBackdrop(c, "probe", &fixturePalette, true, 0.5)
+	registerOverlay("shader-probe", func(s *Shell, _ float32) {
+		s.shaderBackdrop("probe", &fixturePalette, true, 0.5)
 	})
 	defer func() {
 		delete(overlays, "shader-probe")
@@ -106,14 +107,16 @@ func TestFrostPanel(t *testing.T) {
 	loadFixture(s, time.Now(), false)
 	s.art.put("frost:fixture:hero", frostHero(t))
 	var scroller ui.Element
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Children(func() {
-			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(s.k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
+			sc := ui.ScrollView().Key("page").Style(style.Grow(1), style.Padding(24))
 			scroller = sc
 			sc.Children(func() {
-				s.frostPanel(c, "demo", "fixture:hero", scroller.Bounds(), 8, func() {
+				s.frostPanel("demo", "fixture:hero", scroller.Bounds(), 8, func() {
 					for i := range 4 {
-						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
 					}
 				})
 			})
@@ -177,18 +180,20 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 	s.art.put("frost:fixture:hero", ui.NewBitmap(white))
 	var scroller ui.Element
 	known := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Children(func() {
-			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(s.k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
+			sc := ui.ScrollView().Key("page").Style(style.Grow(1), style.Padding(24))
 			scroller = sc
 			stage := ui.Rect{}
 			if known {
 				stage = scroller.Bounds()
 			}
 			sc.Children(func() {
-				s.frostPanel(c, "demo", "fixture:hero", stage, 8, func() {
+				s.frostPanel("demo", "fixture:hero", stage, 8, func() {
 					for i := range 4 {
-						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
 					}
 				})
 			})
