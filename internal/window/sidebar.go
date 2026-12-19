@@ -77,7 +77,11 @@ func (s *Shell) sidebarEdge() {
 		// Tab comes to it after the page and before the bar: what is
 		// placed by hand takes its turn after its siblings.
 		h := ui.ButtonBase().Key("sidebar-edge").Label("Resize sidebar").KeepFocus().Group()
-		h.Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(func() float32 { return at() - 4 }), style.Width(7), style.Cursor(style.CursorResizeColumn))
+		// Above the content column made after it: in 1.0 later siblings
+		// take the pointer first, and the edge's right half lies over the
+		// page, where it is grabbed (aria.fm-gt8g).
+		h.Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(func() float32 { return at() - 4 }), style.Width(7), style.Cursor(style.CursorResizeColumn),
+			style.ZIndex(1))
 		// The press captures the pointer, so the edge is held wherever the
 		// pointer goes until it lets go. The sidebar follows where the
 		// pointer is in the window, not the sum of its moves, so a move
