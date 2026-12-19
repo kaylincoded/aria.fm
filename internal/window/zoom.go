@@ -48,7 +48,7 @@ type zoomState struct {
 	factor    float32
 	announced time.Time
 	// applied is the factor the window was last set to, so SetZoom is
-	// called on a change and not every frame.
+	// called on a change and not on every revision.
 	applied float32
 }
 
@@ -110,73 +110,74 @@ func abs32(v float32) float32 {
 // stays mounted: the first readout appears in place and every later one
 // slides in. Parked, it is hidden rather than only transparent. With less
 // motion asked for it appears and goes at once.
-func (s *Shell) zoomHud(_ float32) {
+func (s *Shell) zoomHud() {
 	c := ui.Current()
 	k := &s.k
 	z := s.zoom()
-	now := c.Now()
 	// App.tsx takes every spelling: Ctrl or ⌘ on any host
 	// (`e.metaKey || e.ctrlKey`), and the key shifted or not, so "+" and
 	// "=" zoom in and "-" and "_" zoom out. A chord arrives at the key that
 	// carries it, as the browser's does.
-	chord := func(key ui.Key, shifted bool) bool {
+	chord := func(key ui.Key, shifted bool, fn func(now time.Time)) {
+		run := s.act(func() { fn(s.now) })
 		for _, mod := range []ui.Modifiers{ui.Ctrl, ui.Super, ui.Ctrl | ui.Super} {
-			// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-			if c.Shortcut(mod, key) || (shifted && c.Shortcut(mod|ui.Shift, key)) {
-				return true
+			ui.Shortcut(mod, key, run)
+			if shifted {
+				ui.Shortcut(mod|ui.Shift, key, run)
 			}
 		}
-		return false
 	}
-	switch {
-	case chord(ui.KeyMinus, true):
-		s.zoomStep(-1, now)
-	case chord(ui.KeyEqual, true):
-		s.zoomStep(1, now)
-	case chord(ui.Key0, false):
-		s.zoomReset(now)
-	}
-	if z.factor != z.applied {
-		z.applied = z.factor
-		c.SetZoom(z.factor)
-	}
-	if z.announced.IsZero() {
-		return
-	}
+	chord(ui.KeyMinus, true, func(now time.Time) { s.zoomStep(-1, now) })
+	chord(ui.KeyEqual, true, func(now time.Time) { s.zoomStep(1, now) })
+	chord(ui.Key0, false, s.zoomReset)
+	// The window takes the factor whoever set it: a chord, Preferences'
+	// stepper or the stored preference.
+	ui.Watch(bind(s, func() float32 { return z.factor }), func(f, _ float32) {
+		if f != z.applied {
+			z.applied = f
+			c.SetZoom(f)
+		}
+	})
 	// Every step restarts the clock, so holding the chord down keeps the
 	// readout up and it dismisses once you stop, not mid-gesture.
-	left := zoomHold - now.Sub(z.announced)
-	shown := left > 0
-	if shown {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(left)
-	}
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		w, _ := c.Size()
-		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		s.body(ui.Row()).Key("zoom-hud").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Justify(style.Center)).Children(func() {
-			// bg-card/90 over a backdrop-blur-md (backdropblur.go).
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			pill := ui.Row().Style(style.Padding(6, 14, 6, 14), style.Gap(6), style.Radius(roundFull), style.Align(style.Center), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}))
-			y, o, a := float32(12), float32(1), zoomIn
-			if !shown {
-				y, o, a = -1.6*zoomPillH, 0, zoomOut
-			}
-			if !reduceMotion() {
-				// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-				y, o = pill.AnimateTo("y", y, a), pill.AnimateTo("o", o, a)
-			}
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
-			pill.Translate(0, y).Style(ui.LiveOpacity(o)).Hidden(!shown && pill.Settled("y") && pill.Settled("o"))
-			backdropBlur(pill, 12, theme.WithAlpha(k.Card, 0.9), -1).Children(func() {
-				// Labeled: a bare "125%" could be volume or anything else.
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text("Scale:")).Style(style.TextColor(k.MutedForeground))
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(zoomLabel(z.factor))).Style(style.FontFeatures("tnum"), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+	shown := ui.NewSignal(false)
+	var cancel func()
+	ui.Watch(bind(s, func() time.Time { return z.announced }), func(at, _ time.Time) {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		left := zoomHold - c.Now().Sub(at)
+		if at.IsZero() || left <= 0 {
+			shown.Set(false)
+			return
+		}
+		shown.Set(true)
+		cancel = c.After(left, func() { shown.Set(false) })
+	})
+	ui.Show(s.when(func() bool { return !z.announced.IsZero() }), func() {
+		ui.Overlay(func() {
+			size := c.Size()
+			s.body(ui.Row()).Key("zoom-hud").Style(style.Position(style.Absolute), style.Top(0), style.Left(0),
+				style.Width(func() float32 { return size.Get().Width }), style.Justify(style.Center)).Children(func() {
+				// bg-card/90 over a backdrop-blur-md (backdropblur.go).
+				pill := ui.Row().Style(style.Padding(6, 14, 6, 14), style.Gap(6), style.Radius(roundFull), style.Align(style.Center), style.BorderWidth(1),
+					style.BorderColor(s.color(func() style.Color { return k.Border })), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}))
+				anim := func(to float32) ui.Animation {
+					if shown.Get() {
+						return zoomIn
+					}
+					return zoomOut
+				}
+				y := animateBy(func() float32 { return at(shown.Get(), 12, -1.6*zoomPillH) }, anim)
+				o := animateBy(func() float32 { return at(shown.Get(), 1, 0) }, anim)
+				pill.Style(ui.LivePose(func() style.Transform { return style.Transform{Y: y.Get()} }), ui.LiveOpacity(o)).
+					Hidden(func() bool { return !shown.Get() && y.Settled() && o.Settled() })
+				backdropBlur(pill, 12, theme.WithAlpha(k.Card, 0.9), -1).Style(style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.9) }))).Children(func() {
+					// Labeled: a bare "125%" could be volume or anything else.
+					textXS.on(ui.Text("Scale:")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					textXS.on(ui.Text(s.text(func() string { return zoomLabel(z.factor) }))).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+				})
 			})
 		})
 	})
