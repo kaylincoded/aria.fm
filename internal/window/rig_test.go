@@ -41,22 +41,34 @@ func (l *lockedBuf) log(t *testing.T) *liveproof.Log {
 }
 
 // rigShell is the test shell with the rig log on, written to buf on the
-// tester's clock.
+// tester's clock. The probe is in place before the view mounts, as
+// openRigLog puts it before the app's window opens: a 1.0 view writes its
+// readings as what shows them changes, and the first are written as it
+// mounts (rig.go, aria.fm-gt8g).
 func rigShell(t *testing.T) (*Shell, *ui.Tester, *lockedBuf) {
 	t.Helper()
-	s, tt, _ := newTestShell(t, 1280, 800, false)
+	RegisterFonts()
+	newFlight()
+	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
+	testShell = s
+	settlesFor(t)
 	buf := &lockedBuf{}
-	sink := liveproof.NewSink(buf, tt.Now)
+	var tt *ui.Tester
+	clock := func() time.Time { return testNow(tt) }
+	sink := liveproof.NewSink(buf, clock)
 	s.rig = &rigProbe{sink: sink}
-	s.b = rigBackend{Backend: s.b, sink: sink, now: tt.Now}
+	s.b = rigBackend{Backend: s.b, sink: sink, now: clock}
+	tt, start := newTesterNow(s.view, 1280, 800)
+	fixtureOn(s, start, false)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, buf
 }
 
 // lastSample is what the sampler writes now.
 func lastSample(t *testing.T, s *Shell, tt *ui.Tester, buf *lockedBuf) liveproof.Sample {
 	t.Helper()
-	s.rig.sample(tt.Now())
+	s.rig.sample(testNow(tt))
 	lg := buf.log(t)
 	if len(lg.Samples) == 0 {
 		t.Fatal("the sampler wrote no ui line")
@@ -83,8 +95,8 @@ func TestRigLogSamplesWhatTheFrameDrew(t *testing.T) {
 	if u.Banner != "" || u.Volume == nil || *u.Volume != int(s.st.volume+0.5) {
 		t.Errorf("banner %q volume %v, the slider is at %v", u.Banner, deref(u.Volume), s.st.volume)
 	}
-	if u.Frame != tt.Now().UnixMilli() {
-		t.Errorf("frame %d, the last frame was drawn at %d", u.Frame, tt.Now().UnixMilli())
+	if u.Frame != testNow(tt).UnixMilli() {
+		t.Errorf("frame %d, the last frame was drawn at %d", u.Frame, testNow(tt).UnixMilli())
 	}
 
 	// The cable pull: the strip goes up, the readout withholds the time.
@@ -101,27 +113,27 @@ func TestRigLogSamplesWhatTheFrameDrew(t *testing.T) {
 
 	// The network back: the strip goes, and the line says so rather than
 	// keeping the last frame's banner.
-	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()}))
+	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: testNow(tt).UnixMilli()}))
 	settle(tt)
 	if u = lastSample(t, s, tt, buf); u.Banner != "" || u.BannerText != "" {
 		t.Errorf("banner %q %q after the network came back", u.Banner, u.BannerText)
 	}
 
 	// Lyrics: the state and what the view was given to draw.
-	s.lyricsOpen = true
+	poke(s, func() { s.lyricsOpen = true })
 	settle(tt)
 	u = lastSample(t, s, tt, buf)
 	if u.Lyrics == nil || u.Lyrics.State != "lines" || u.Lyrics.Lines < 4 || u.Lyrics.First != "Pale moonlight on the water" {
 		t.Errorf("lyrics %+v", u.Lyrics)
 	}
-	s.lyricsOpen = false
+	poke(s, func() { s.lyricsOpen = false })
 	settle(tt)
 	if u = lastSample(t, s, tt, buf); u.Lyrics != nil {
 		t.Errorf("lyrics %+v after closing them", u.Lyrics)
 	}
 
 	// The cache-capacity rig reads the Apply toast.
-	s.toast("Cache cap applied — restarting session", toastInfo, "spinner")
+	poke(s, func() { s.toast("Cache cap applied — restarting session", toastInfo, "spinner") })
 	settle(tt)
 	if u = lastSample(t, s, tt, buf); len(u.Toasts) != 1 || u.Toasts[0] != "Cache cap applied — restarting session" {
 		t.Errorf("toasts %q", u.Toasts)
@@ -133,8 +145,8 @@ func TestRigLogSamplesWhatTheFrameDrew(t *testing.T) {
 // quiet one.
 func TestRigSamplesCarryTheFrameTheyCameFrom(t *testing.T) {
 	s, tt, buf := rigShell(t)
-	drawn := tt.Now().UnixMilli()
-	later := tt.Now().Add(5 * time.Second) // and no frame drawn since
+	drawn := testNow(tt).UnixMilli()
+	later := testNow(tt).Add(5 * time.Second) // and no frame drawn since
 	s.rig.sample(later)
 	lg := buf.log(t)
 	if u := lg.Samples[len(lg.Samples)-1]; u.Frame != drawn || u.T != later.UnixMilli() {
@@ -152,7 +164,7 @@ func TestRigLogRecordsTheCallsTheWindowMakes(t *testing.T) {
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)
 	}
-	s.lyricsOpen = true
+	poke(s, func() { s.lyricsOpen = true })
 	settle(tt)
 	want := map[string]bool{"pause": false, "next": false, "lyrics": false}
 	deadline := time.Now().Add(5 * time.Second)

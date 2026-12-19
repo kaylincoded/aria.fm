@@ -11,6 +11,8 @@ import (
 	"aria.fm/internal/liveproof"
 	"aria.fm/internal/tick"
 	"aria.fm/pkg/types"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The rig log ($ARIA_RIG_LOG, internal/liveproof): what the live proof rigs
@@ -18,7 +20,8 @@ import (
 // (aria.fm-i24e.12). Three kinds of line go to it:
 //
 //   - every event the backend emits, its payload narrowed (liveproof.Narrow);
-//   - every rigSampleEvery, what the window's last frame drew (rigProbe);
+//   - every rigSampleEvery, what the window's last presented frame drew
+//     (rigProbe);
 //   - every transport and settings call the window makes on the listener's
 //     behalf, timed at the call (rigBackend).
 //
@@ -29,13 +32,35 @@ import (
 // rigs sampled the DOM at 2 Hz.
 const rigSampleEvery = 500 * time.Millisecond
 
-// rigProbe collects what one frame draws (cur, main thread only) and keeps
-// the last finished frame's (shown) for the sampler.
+// rigProbe keeps what the window shows (cur, main thread only) and the
+// last presented frame's copy of it (shown) for the sampler.
+//
+// In v0.11 every frame cleared cur and the view wrote what it drew into
+// it. A 1.0 view runs once, so each reading is written when what shows it
+// changes, by a watch or a mount (component_bar.go, component_banner.go,
+// component_toast.go, page_lyrics.go, reach.go), and goes with the scope
+// that wrote it: a reading written in a watch's apply or a component's
+// body is taken back when that apply runs again or that component goes
+// (ui.OnCleanup), so what no longer shows is not on screen. After each
+// frame the window presents, frame copies cur into shown (ui.AfterFrame,
+// shell.go): the sampler writes the last frame drawn, and a window that
+// stops drawing keeps its time (liveproof.UI.Frame) (aria.fm-gt8g).
 type rigProbe struct {
 	sink  *liveproof.Sink
 	cur   liveproof.UI
 	mu    sync.Mutex
 	shown liveproof.UI
+	// gen counts the writes of each reading, so a scope's cleanup takes
+	// back only its own; toasts are the toasts' messages by write.
+	gen    map[string]uint64
+	toasts []rigToast
+	next   uint64
+}
+
+// rigToast is one toast's message, by the write that put it there.
+type rigToast struct {
+	id  uint64
+	msg string
 }
 
 // openRigLog turns the rig log on for s when $ARIA_RIG_LOG names a file:
@@ -59,7 +84,7 @@ func openRigLog(ctx context.Context, s *Shell) func(app.Emitter) app.Emitter {
 	return func(e app.Emitter) app.Emitter { return rigEmitter{next: e, sink: sink} }
 }
 
-// sample writes what the last finished frame drew.
+// sample writes what the last presented frame drew.
 func (r *rigProbe) sample(t time.Time) {
 	r.mu.Lock()
 	u := r.shown
@@ -67,23 +92,42 @@ func (r *rigProbe) sample(t time.Time) {
 	r.sink.Sample(t, u)
 }
 
-// begin starts a frame's readings: whatever this frame doesn't draw is
-// not on screen.
-func (r *rigProbe) begin(now time.Time, signedIn bool) {
+// frame makes what shows now the readings the sampler writes, stamped with
+// the time the frame was drawn: ui.AfterFrame calls it after each frame
+// the window presents (shell.go).
+func (r *rigProbe) frame(now time.Time, signedIn bool) {
 	if r == nil {
 		return
 	}
-	r.cur = liveproof.UI{Frame: now.UnixMilli(), SignedIn: signedIn}
-}
-
-// commit makes the frame's readings the ones the sampler writes.
-func (r *rigProbe) commit() {
-	if r == nil {
-		return
+	u := r.cur
+	u.Frame, u.SignedIn = now.UnixMilli(), signedIn
+	if r.cur.Volume != nil {
+		v := *r.cur.Volume
+		u.Volume = &v
+	}
+	u.Toasts = nil
+	for _, t := range r.toasts {
+		u.Toasts = append(u.Toasts, t.msg)
 	}
 	r.mu.Lock()
-	r.shown = r.cur
+	r.shown = u
 	r.mu.Unlock()
+}
+
+// owned notes a write of reading and, where a scope is being made or run
+// (a component's body, a watch's apply), has the scope take it back with
+// clear when it goes or runs again, unless a later write replaced it.
+func (r *rigProbe) owned(reading string, clear func()) {
+	if r.gen == nil {
+		r.gen = map[string]uint64{}
+	}
+	r.gen[reading]++
+	g := r.gen[reading]
+	ui.OnCleanup(func() {
+		if r.gen[reading] == g {
+			clear()
+		}
+	})
 }
 
 func (r *rigProbe) banner(kind, text string) {
@@ -91,10 +135,17 @@ func (r *rigProbe) banner(kind, text string) {
 		return
 	}
 	r.cur.Banner, r.cur.BannerText = kind, text
+	r.owned("banner", func() { r.cur.Banner, r.cur.BannerText = "", "" })
 }
 
+// track is the track the bar shows; nil, the bar shows none, and its play
+// button claims nothing (v0.11 drew both only with a track).
 func (r *rigProbe) track(t *types.Track) {
-	if r == nil || t == nil {
+	if r == nil {
+		return
+	}
+	if t == nil {
+		r.cur.Title, r.cur.Artists, r.cur.Play = "", "", ""
 		return
 	}
 	names := make([]string, 0, len(t.Artists))
@@ -102,8 +153,11 @@ func (r *rigProbe) track(t *types.Track) {
 		names = append(names, a.Name)
 	}
 	r.cur.Title, r.cur.Artists = t.Name, strings.Join(names, ", ")
+	r.owned("track", func() { r.cur.Title, r.cur.Artists = "", "" })
 }
 
+// play is the play button's label, written from its text's binding while
+// the bar has a track; track(nil) takes it back.
 func (r *rigProbe) play(label string) {
 	if r == nil {
 		return
@@ -116,6 +170,7 @@ func (r *rigProbe) readout(text string) {
 		return
 	}
 	r.cur.Time = text
+	r.owned("readout", func() { r.cur.Time = "" })
 }
 
 func (r *rigProbe) volume(v float64) {
@@ -124,6 +179,7 @@ func (r *rigProbe) volume(v float64) {
 	}
 	n := int(v + 0.5)
 	r.cur.Volume = &n
+	r.owned("volume", func() { r.cur.Volume = nil })
 }
 
 func (r *rigProbe) lyrics(state string, ly *types.Lyrics, err error) {
@@ -138,13 +194,26 @@ func (r *rigProbe) lyrics(state string, ly *types.Lyrics, err error) {
 		v.Error = err.Error()
 	}
 	r.cur.Lyrics = v
+	r.owned("lyrics", func() { r.cur.Lyrics = nil })
 }
 
+// toast notes a toast on screen, until the scope that noted it runs again
+// or goes: the toasts' step notes every toast showing each time it runs.
 func (r *rigProbe) toast(msg string) {
 	if r == nil {
 		return
 	}
-	r.cur.Toasts = append(r.cur.Toasts, msg)
+	r.next++
+	id := r.next
+	r.toasts = append(r.toasts, rigToast{id, msg})
+	ui.OnCleanup(func() {
+		for i, t := range r.toasts {
+			if t.id == id {
+				r.toasts = append(r.toasts[:i:i], r.toasts[i+1:]...)
+				return
+			}
+		}
+	})
 }
 
 // firstWords is the first line of a set of lyrics that has any.

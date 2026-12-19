@@ -53,7 +53,28 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 // in UTC). The tester's clock then moves only with its frames.
 func newTesterNow(view func(), w, h int) (*ui.Tester, time.Time) {
 	start := time.Now()
-	return ui.NewTesterWith(view, float32(w), float32(h), ui.TesterOptions{Now: start}), start
+	var c *ui.Context
+	tt := ui.NewTesterWith(func() {
+		c = ui.Current()
+		view()
+	}, float32(w), float32(h), ui.TesterOptions{Now: start})
+	testClocks[tt] = c.Now
+	return tt, start
+}
+
+// testClocks read each tester's virtual clock, which a 1.0 Tester does not
+// show: what its window's context says the time is, outside a frame the
+// tester's clock, inside one the frame's (aria.fm-gt8g).
+var testClocks = map[*ui.Tester]func() time.Time{}
+
+// testNow is tt's clock now: v0.11's tt.Now(). tt must come from
+// newTesterNow (newTestShell's does).
+func testNow(tt *ui.Tester) time.Time {
+	now, ok := testClocks[tt]
+	if !ok {
+		panic("testNow: a tester not made by newTesterNow")
+	}
+	return now()
 }
 
 // fixtureOn loads the fixture into s on its window's main thread, as a
@@ -61,6 +82,17 @@ func newTesterNow(view func(), w, h int) (*ui.Tester, time.Time) {
 func fixtureOn(s *Shell, now time.Time, idle bool) {
 	s.post(func() {
 		loadFixture(s, now, idle)
+		s.touch()
+	})
+}
+
+// poke runs fn in s's window as a handler, on the tester's next frame, and
+// bumps the revision after it: what a test that sets Shell state directly
+// does so the window shows it, as v0.11 showed it on the next frame. Then
+// settle (aria.fm-gt8g).
+func poke(s *Shell, fn func()) {
+	s.post(func() {
+		fn()
 		s.touch()
 	})
 }

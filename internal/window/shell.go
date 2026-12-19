@@ -165,6 +165,14 @@ func (s *Shell) view() {
 	// What the v0.11 root did every frame runs after every write instead,
 	// before the revision that shows it (reactive.go's housekeep).
 	s.housekeep()
+	// After each frame the window presents, the bookkeeping that v0.11 did
+	// as a frame began and ended: the rig log's readings become the last
+	// frame drawn (rig.go), and the artwork cache says what it holds when
+	// ARIA_ART_LOG asks (artlog.go). It asks for no frames itself.
+	ui.AfterFrame(func() {
+		s.rig.frame(c.Now(), s.acct.signedIn)
+		s.art.report()
+	})
 	k := &s.k
 	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill),
 		style.Background(bind(s, func() style.Color { return k.Background }))))
