@@ -17,8 +17,6 @@ import (
 // at z the resolution, which is what the 0.8.x Electron shell's webFrame
 // zoom did.
 
-func init() { registerOverlay("zoom-hud", (*Shell).zoomHud) }
-
 // zoomSteps is Chromium's ladder, trimmed at both ends to the range where
 // this layout still holds together: the sidebar rail and the transport bar
 // have real minimum widths, and past 150% the now-playing bar starts eating
@@ -109,8 +107,11 @@ func abs32(v float32) float32 {
 // above and back out, and stays built once it has shown, as the TSX's
 // stays mounted: the first readout appears in place and every later one
 // slides in. Parked, it is hidden rather than only transparent. With less
-// motion asked for it appears and goes at once.
-func (s *Shell) zoomHud() {
+// motion asked for it appears and goes at once. The shell calls it once; it
+// returns what draws the readout in its layer, which layers.go opens and
+// opens again to keep it over the toasts, the palette and the sign-out
+// confirm (aria.fm-gt8g.25).
+func (s *Shell) zoomHud() (draw func()) {
 	c := ui.Current()
 	k := &s.k
 	z := s.zoom()
@@ -155,30 +156,32 @@ func (s *Shell) zoomHud() {
 		shown.Set(true)
 		cancel = c.After(left, func() { shown.Set(false) })
 	})
-	ui.Show(s.when(func() bool { return !z.announced.IsZero() }), func() {
-		ui.Overlay(func() {
-			size := c.Size()
-			s.body(ui.Row()).Key("zoom-hud").Style(style.Position(style.Absolute), style.Top(0), style.Left(0),
-				style.Width(func() float32 { return size.Get().Width }), style.Justify(style.Center)).Children(func() {
-				// bg-card/90 over a backdrop-blur-md (backdropblur.go).
-				pill := ui.Row().Style(style.Padding(6, 14, 6, 14), style.Gap(6), style.Radius(roundFull), style.Align(style.Center), style.BorderWidth(1),
-					style.BorderColor(s.color(func() style.Color { return k.Border })), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}))
-				anim := func(to float32) ui.Animation {
-					if shown.Get() {
-						return zoomIn
+	return func() {
+		ui.Show(s.when(func() bool { return !z.announced.IsZero() }), func() {
+			ui.Overlay(func() {
+				size := c.Size()
+				s.body(ui.Row()).Key("zoom-hud").Style(style.Position(style.Absolute), style.Top(0), style.Left(0),
+					style.Width(func() float32 { return size.Get().Width }), style.Justify(style.Center)).Children(func() {
+					// bg-card/90 over a backdrop-blur-md (backdropblur.go).
+					pill := ui.Row().Style(style.Padding(6, 14, 6, 14), style.Gap(6), style.Radius(roundFull), style.Align(style.Center), style.BorderWidth(1),
+						style.BorderColor(s.color(func() style.Color { return k.Border })), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}))
+					anim := func(to float32) ui.Animation {
+						if shown.Get() {
+							return zoomIn
+						}
+						return zoomOut
 					}
-					return zoomOut
-				}
-				y := animateBy(func() float32 { return at(shown.Get(), 12, -1.6*zoomPillH) }, anim)
-				o := animateBy(func() float32 { return at(shown.Get(), 1, 0) }, anim)
-				pill.Style(ui.LivePose(func() style.Transform { return style.Transform{Y: y.Get()} }), ui.LiveOpacity(o)).
-					Hidden(func() bool { return !shown.Get() && y.Settled() && o.Settled() })
-				backdropBlur(pill, 12, theme.WithAlpha(k.Card, 0.9), -1).Style(style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.9) }))).Children(func() {
-					// Labeled: a bare "125%" could be volume or anything else.
-					textXS.on(ui.Text("Scale:")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
-					textXS.on(ui.Text(s.text(func() string { return zoomLabel(z.factor) }))).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+					y := animateBy(func() float32 { return at(shown.Get(), 12, -1.6*zoomPillH) }, anim)
+					o := animateBy(func() float32 { return at(shown.Get(), 1, 0) }, anim)
+					pill.Style(ui.LivePose(func() style.Transform { return style.Transform{Y: y.Get()} }), ui.LiveOpacity(o)).
+						Hidden(func() bool { return !shown.Get() && y.Settled() && o.Settled() })
+					backdropBlur(pill, 12, theme.WithAlpha(k.Card, 0.9), -1).Style(style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.9) }))).Children(func() {
+						// Labeled: a bare "125%" could be volume or anything else.
+						textXS.on(ui.Text("Scale:")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+						textXS.on(ui.Text(s.text(func() string { return zoomLabel(z.factor) }))).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+					})
 				})
 			})
 		})
-	})
+	}
 }

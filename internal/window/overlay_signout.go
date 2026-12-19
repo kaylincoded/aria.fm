@@ -20,6 +20,7 @@ func (s *Shell) signOutConfirm() {
 	// palette and the keymap read and write (fieldSignal).
 	open := fieldSignal(s, &s.confirmSignOut)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		s.opened(overToasts)
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
 		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 		// The overlay layer is outside the shell's root, so the panel

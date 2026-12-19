@@ -175,6 +175,7 @@ func (s *Shell) preferences() {
 
 	ui.Show(s.when(func() bool { return s.preferencesOpen }), func() {
 		ui.Overlay(func() {
+			s.opened(underToasts)
 			// The scrim is its own element under the dialog rather than its
 			// parent: a background paints over its children here. It blurs the
 			// app behind it as the command palette's does, backdrop-blur-sm's

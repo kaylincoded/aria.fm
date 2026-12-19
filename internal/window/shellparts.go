@@ -23,6 +23,9 @@ type shellServices struct {
 	// through update or act and read by every binding that shows the
 	// state (reactive.go, aria.fm-gt8g).
 	rev *ui.Signal[uint64]
+	// layerOpens counts the overlays' openings, which the shell's own
+	// layers open again over (layers.go, aria.fm-gt8g.18).
+	layerOpens *ui.Signal[layerOpens]
 	// post runs a function on the window's main thread as a handler runs
 	// (the window's Context.Post), set when the root is made.
 	post func(func())
