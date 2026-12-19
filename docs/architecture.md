@@ -74,25 +74,51 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    afterwards whether one is held, so the app cannot log it
    (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
    devices, these are the ways it happens.
-   Read from MyGo v0.11.1's `single_instance.go`, which since v0.9.2 locks
-   a file rather than a socket (aria.fm-c8do):
+   Read from MyGo v1.0.0-beta.14's `single_instance.go` (with
+   `single_instance_unix.go` and `single_instance_other.go`), which since
+   v0.9.2 locks a file rather than a socket (aria.fm-c8do) and since the
+   1.0 betas keeps both in a folder only the user can reach (aria.fm-gt8g):
 
-   - The lock is the system's lock on `mygo-<uid>-<12 hex>.lock`, beside the
-     socket `mygo-<uid>-<12 hex>.sock` that carries a later launch's
-     command line to the holder, in the first of `$XDG_RUNTIME_DIR`, the
-     temp directory and `/tmp` where the socket's path stays under 100
-     bytes. Where the lock file cannot be opened or locked, no lock is held:
-     no writable directory among those; on Windows a `%TEMP%` whose socket
+   - The lock is the system's lock on `<12 hex>.lock`, beside the socket
+     `<12 hex>.sock` that carries a later launch's command line to the
+     holder. On Linux and macOS both live in a folder only the user can
+     reach, made with mode 0700 if missing: `mygo` in `$XDG_RUNTIME_DIR`
+     when that folder is the user's own and closed to others, else
+     `mygo-<uid>` in the temp directory, then in `/tmp`, skipping any whose
+     socket path would reach 100 bytes. Where none of them will do (one is
+     another user's, a link, or open to others; nothing is writable), MyGo
+     logs `mygo: … runs without the single instance lock` and no lock is
+     held. Where the lock file cannot be opened or locked, no lock is held
+     and nothing is logged.
+   - On Windows the files keep their older names, `mygo-<uid>-<12 hex>.lock`
+     and `.sock`, in the first of `$XDG_RUNTIME_DIR`, `%TEMP%` and `/tmp`
+     where the socket's path stays under 100 bytes: a `%TEMP%` whose socket
      path reaches 100 bytes, which a user name of about 46 characters does,
-     sends both files to `/tmp`, which Windows rarely has.
-   - Two launches that do not share that directory do not share a lock: the
+     sends both files to `/tmp`, which Windows rarely has, and no lock is
+     held.
+   - Two launches that do not share that folder do not share a lock: the
      Flatpak and a host package on one machine (the sandbox has its own
-     runtime directory), a second Windows session with its own temp folder.
+     runtime directory), a second Windows session with its own temp folder,
+     a launch under `sudo -E` (root does not own the user's
+     `$XDG_RUNTIME_DIR`, so it falls through to its own `mygo-0`).
    - A packaged build and a `go build` one have different keys: the app's
      identifier is part of the key only when packaged.
-   - An aria.fm built on MyGo before v0.9.2 takes no lock file: a newer
-     launch beside it hands over when it answers on the socket, and runs
-     beside it when it does not.
+   - An aria.fm built on an older MyGo (v0.9.2 to v0.11.1) locked
+     `mygo-<uid>-<12 hex>.lock` directly in that first directory. Where
+     that directory is closed to other users (a proper `$XDG_RUNTIME_DIR`),
+     a newer launch hands its command line to the older one's socket when it
+     answers, and otherwise also takes the older lock and keeps it as
+     `oldLock` until it exits, listening on the older socket too, so the two
+     exclude each other both ways; if it cannot open the older lock file it
+     logs `mygo: an older version of … could run beside this one`. Where
+     that directory is shared (`/tmp` with no runtime directory), the newer
+     launch does not look there, and an older and a newer aria.fm run side
+     by side. One built on MyGo before v0.9.2 takes no lock file: a newer
+     launch hands over when it answers on the older socket, in a closed
+     directory only, and runs beside it otherwise.
+   - On Android and iOS the call takes no lock and answers "only instance":
+     the system runs one instance and hands it later launches. aria.fm does
+     not ship there.
 
    What no longer makes two: the lock is held until the process exits, so a
    first instance that does not answer within a second (starting, quitting
@@ -100,13 +126,16 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    second launch waits for it to exit, logging `mygo: waiting for the other
    instance` after 10 seconds. On a Windows without Unix sockets (before 10
    1803) the lock still holds, but a second launch cannot hand over and
-   waits the same way.
+   waits the same way. On Linux, macOS and FreeBSD the holder refuses a
+   command line from a process of another user, logging `mygo: refused a
+   command line`.
 
-   On Linux, `ls $XDG_RUNTIME_DIR/mygo-$(id -u)-*.sock` shows whether a
+   On Linux, `ls $XDG_RUNTIME_DIR/mygo/*.sock` (or
+   `/tmp/mygo-$(id -u)/*.sock` without a runtime directory) shows whether a
    running instance takes command lines; the `.lock` file stays after it
-   exits, so its presence says nothing. `aria.log` is shared, so two instances
-   show as two `aria.fm: logging to` lines with no `aria.fm shutting down`
-   between them.
+   exits, so its presence says nothing. `aria.log` is shared, so two
+   instances show as two `aria.fm: logging to` lines with no `aria.fm
+   shutting down` between them.
 2. `platform.SetupLogging()` (`internal/platform/applog*.go`) opens `aria.log` in MyGo's logs directory
    (`~/.config/aria.fm/logs` on Linux, `~/Library/Logs/aria.fm` on macOS),
    rotating it to `aria.log.1` at open once it passes 10 MB. With a terminal, the terminal keeps the output and the file gets every
