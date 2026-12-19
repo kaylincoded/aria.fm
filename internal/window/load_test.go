@@ -162,7 +162,7 @@ func TestFailedHoverWarmIsNotServedToThePage(t *testing.T) {
 	if !ok {
 		t.Fatal("no album link in the bar")
 	}
-	tt.MoveTo(ui.Point{X: link.X+link.W/2, Y: link.Y+link.H/2})
+	tt.MoveTo(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	settle(tt)
 	frames(tt, 10)
 	if n := b.count("GetAlbum") - base; n != 1 {
@@ -171,14 +171,14 @@ func TestFailedHoverWarmIsNotServedToThePage(t *testing.T) {
 	// Away and back: the next mouseenter warms again.
 	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	frames(tt, 3)
-	tt.MoveTo(ui.Point{X: link.X+link.W/2, Y: link.Y+link.H/2})
+	tt.MoveTo(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	settle(tt)
 	if n := b.count("GetAlbum") - base; n != 2 {
 		t.Fatalf("hovering the link again warmed %d times in all, want 2", n)
 	}
 	// Still hovering, the backend recovers and the link is clicked.
 	b.fail(false, "GetAlbum")
-	tt.ClickAt(ui.Point{X: link.X+link.W/2, Y: link.Y+link.H/2})
+	tt.ClickAt(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	settle(tt)
 	if got := s.nav.current(); got.kind != "album" || got.id != al.ID {
 		t.Fatalf("the link opened %+v", got)
