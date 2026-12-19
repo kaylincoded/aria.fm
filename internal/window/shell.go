@@ -323,7 +323,12 @@ func (s *Shell) pageStack() {
 		// its state either way.
 		fade := stackFade(func() bool { return !covered() })
 		k := &s.k
-		base := s.card("base").Style(style.Background(bind(s, func() style.Color { return k.Background })), ui.LiveOpacity(fade))
+		// The fade and the opaque ground are the section box's, below, not
+		// the base's: a LiveOpacity layer kept painting what it held before
+		// the DynamicOn inside it swapped the section, until the fade ended,
+		// so the old section showed through the whole fade-in. A box made
+		// with the section has no such picture (aria.fm-gt8g.29).
+		base := s.card("base")
 		ui.Watch(func() bool { return !covered() && fade.Settled() }, func(whole, _ bool) {
 			m.baseWhole.Set(whole)
 			if whole && !covered() {
@@ -343,7 +348,19 @@ func (s *Shell) pageStack() {
 			Children(func() {
 				// The base is the section's primary page; a section switch
 				// makes the new one (nav.go's reset).
-				ui.DynamicOn(bind(s, func() route { return s.nav.stack[0] }), s.page)
+				//
+				// The page that leaves stays in the tree while MyGo plays
+				// out what leaves with it, and stayed painted: a section
+				// switch from a detail page flashed the old section as the
+				// base faded back in (aria.fm-gt8g.29). Each page sits in a
+				// box of the card's size that hides once its section is no
+				// longer the stack's, so the old one is never drawn again.
+				ui.DynamicOn(bind(s, func() route { return s.nav.stack[0] }), func(r route) {
+					s.card("section").
+						Style(style.Background(bind(s, func() style.Color { return k.Background })), ui.LiveOpacity(fade)).
+						Hidden(s.when(func() bool { return s.nav.stack[0].key() != r.key() })).
+						Children(func() { s.page(r) })
+				})
 			})
 
 		// The cards have a layer of their own over the hero's, so a card
