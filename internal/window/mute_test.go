@@ -19,7 +19,7 @@ func TestTheSpeakerMutesAndUnmutes(t *testing.T) {
 	if _, ok := tt.Find("Unmute"); ok {
 		t.Fatal("the speaker offers to unmute a volume of 70")
 	}
-	speaker, slider := found(t, tt, "Mute"), found(t, tt, "Volume")
+	speaker, slider := buttonBox(t, tt, "Mute"), found(t, tt, "Volume")
 
 	tap(t, tt, "Mute")
 	if got := pbQuiet(calls); s.st.volume != 0 || !hasCall(got, "volume") || f.lastVolume.Load() != 0 {
@@ -30,7 +30,7 @@ func TestTheSpeakerMutesAndUnmutes(t *testing.T) {
 	}
 	// Nothing moves under the pointer: the button and the slider stand
 	// where they stood.
-	if now := found(t, tt, "Unmute"); now != speaker || found(t, tt, "Volume") != slider {
+	if now := buttonBox(t, tt, "Unmute"); now != speaker || found(t, tt, "Volume") != slider {
 		t.Errorf("muting moved the speaker from %+v to %+v, the slider from %+v to %+v", speaker, now, slider, found(t, tt, "Volume"))
 	}
 
@@ -113,7 +113,7 @@ func TestUnmutingAVolumeDraggedToNothing(t *testing.T) {
 		t.Errorf("unmuted to %v, want about the 60 the drag began from", s.st.volume)
 	}
 
-	s.st.volume, s.st.audible = 0, 0
+	edit(s, tt, func() { s.st.volume, s.st.audible = 0, 0 })
 	settle(tt)
 	tap(t, tt, "Unmute")
 	if s.st.volume != unmuteDefault {
@@ -149,4 +149,16 @@ func TestBarShots(t *testing.T) {
 		tap(t, tt, "Mute")
 		shot(t, tt, "bar-muted-"+itoa(w))
 	}
+}
+
+// buttonBox is where the button named name shows: the speaker's, not its
+// tooltip, which in 1.0 shows over the button the pointer rests on after
+// the tap and which Find looks at first (aria.fm-gt8g).
+func buttonBox(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	a, ok := tt.AccessByRole(ui.RoleButton, name)
+	if !ok {
+		t.Fatalf("no button named %q among %q", name, tt.Texts())
+	}
+	return a.Bounds
 }

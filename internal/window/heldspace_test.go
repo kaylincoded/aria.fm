@@ -56,14 +56,17 @@ func TestHeldSpaceAtAKeyboardsRepeatRate(t *testing.T) {
 				last = s.st.playing
 			}
 		}
+		// Each press is a step of 16ms in 1.0's tester, and advance the
+		// rest of the gap, so the presses come at the keyboard's pace.
+		const step = 16 * time.Millisecond
 		tt.KeyPress(0, ui.KeySpace)
 		count()
-		tt.Advance(kb.delay)
+		advance(tt, kb.delay-step)
 		count()
 		for at := kb.delay; at < 2*time.Second; at += kb.interval {
 			tt.KeyPress(0, ui.KeySpace)
 			count()
-			tt.Advance(kb.interval)
+			advance(tt, kb.interval-step)
 			count()
 		}
 		tt.KeyRelease(0, ui.KeySpace)

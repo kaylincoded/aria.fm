@@ -80,7 +80,12 @@ func (s *Shell) sidePanel(key string, fn func()) {
 	ui.Box().Key(key+"-frame").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(s.barTop), style.Width(panelW+panelShade), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
 		ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Width(panelW),
 			style.Background(s.color(func() style.Color { return k.Card })), style.BorderColor(s.color(func() style.Color { return k.Border })),
-			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.BorderWidth(0, 0, 0, 1)).Children(fn)
+			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.BorderWidth(0, 0, 0, 1)).
+			// The panel takes the presses on what in it is no button, as
+			// the aside does in the DOM: 1.0 hands a press to the
+			// innermost element under it that takes one, and the page
+			// row under the panel took it (aria.fm-gt8g).
+			OnPress(func(bool) {}).Children(fn)
 	})
 }
 
