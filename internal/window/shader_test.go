@@ -106,6 +106,10 @@ func TestFrostPanel(t *testing.T) {
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	loadFixture(s, time.Now(), false)
 	s.art.put("frost:fixture:hero", frostHero(t))
+	// The window's width, which v0.11 passed the rows (900) and 1.0's rows
+	// read from s.winW: left at 0 they took the narrow layout and lost the
+	// album column (aria.fm-gt8g.26, as skeletonProbe).
+	s.winW = 900
 	var scroller ui.Element
 	tt := ui.NewTester(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
@@ -124,6 +128,10 @@ func TestFrostPanel(t *testing.T) {
 	tt.Frame() // the frost is placed from the frame before's layout
 	if !tt.HasText("Sleeptalk") {
 		t.Errorf("the panel didn't draw its rows: %q", tt.Texts())
+	}
+	// The rows are the 900-wide ones v0.11 drew, album column and all.
+	if !tt.HasText("Sleeptalk (Deluxe)") {
+		t.Errorf("the rows have no album column, so not drawn at 900 wide: %q", tt.Texts())
 	}
 	shot(t, tt, "frost-panel")
 }
@@ -176,6 +184,7 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 		white.Pix[i] = 255
 	}
 	s.art.put("frost:fixture:hero", ui.NewBitmap(white))
+	s.winW = 900 // the rows' width, as v0.11 passed it (aria.fm-gt8g.26)
 	var scroller ui.Element
 	// A signal, so the panel's stage follows it (aria.fm-gt8g).
 	known := ui.NewSignal(false)

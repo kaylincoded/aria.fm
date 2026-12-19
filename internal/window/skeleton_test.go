@@ -88,9 +88,14 @@ func TestLibrarySkeletonSitsWhereTheRowsDo(t *testing.T) {
 	if !ok {
 		t.Fatal("no first row")
 	}
-	// The first fetch still out: nothing held, nothing failed.
-	s.songs.tracks, s.songs.loaded, s.songs.inFlight = nil, false, true
-	tt.Frame()
+	// The first fetch still out: nothing held, nothing failed. Written as
+	// a handler and settled, so the window draws it, as v0.11 drew it on
+	// the next frame (aria.fm-gt8g.26).
+	poke(s, func() { s.songs.tracks, s.songs.loaded, s.songs.inFlight = nil, false, true })
+	settle(tt)
+	if _, ok := tt.Find("Sleeptalk"); ok {
+		t.Fatal("the loaded rows are still drawn: the skeleton is not showing")
+	}
 	shot(t, tt, "library-skeleton-1100")
 	img := tt.Image()
 	y := int(row.Y) + 6 + 20 // the middle of where the first cover was

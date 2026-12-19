@@ -195,7 +195,6 @@ func TestTheSidebarsEdgeIsQuiet(t *testing.T) {
 		t.Errorf("on the edge the cursor is %v, want the column-resize cursor", got)
 	}
 	// Over the border it stands on.
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
 	ink := toRGBA(over(theme.WithAlpha(k.MutedForeground, 0.4), style.Color{R: restLine.R, G: restLine.G, B: restLine.B, A: 255}))
 	if got := px(line); got == restLine || !nearRGBA(got, ink) {
 		t.Errorf("hovered, the edge's line is %v (%v at rest), want %v", got, restLine, ink)

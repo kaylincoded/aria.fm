@@ -115,8 +115,26 @@ func TestAlbumFocusTrackScrolls(t *testing.T) {
 	if !st.didScroll {
 		t.Error("the hinted row was never aimed at")
 	}
-	if r, ok := tt.Find("Deep Cut 14"); !ok || r.Y < 0 || r.Y+r.H > 620 {
-		t.Errorf("the hinted row was never centered: at %+v (shown %v)", r, ok)
+	// Centered in the list's own box, as v0.11's aim put it (listAim:
+	// the row's top at (view.H - row.H)/2 into the view), within a sixth
+	// of a row: the list's box is what assistive technology reads of it
+	// (aria.fm-gt8g.21).
+	r, ok := tt.Find("Deep Cut 14")
+	if !ok {
+		t.Fatalf("the hinted row is not shown: %q", tt.Texts())
+	}
+	var view ui.Rect
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleList && a.Bounds.Y <= r.Y && r.Y+r.H <= a.Bounds.Y+a.Bounds.H {
+			view = a.Bounds
+			break
+		}
+	}
+	if view.H == 0 {
+		t.Fatalf("no list holds the hinted row at %+v", r)
+	}
+	if mid, row := view.Y+view.H/2, r.Y+r.H/2; row < mid-r.H/6 || row > mid+r.H/6 {
+		t.Errorf("the hinted row was never centered: its middle is at %v, the list's (%+v) at %v", row, view, mid)
 	}
 	if st.scroll.Y() <= 0 {
 		t.Errorf("the list did not scroll: Y %v of %v", st.scroll.Y(), st.scroll.MaxY())

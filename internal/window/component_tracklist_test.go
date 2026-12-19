@@ -305,17 +305,38 @@ func TestHeadedListKeysCarryThePosition(t *testing.T) {
 	if len(clicked) != 1 || clicked[3] != 1 {
 		t.Errorf("a click on row 3 fired %v", clicked)
 	}
-	// The list's keys, which mygo 1.0's List keeps to itself where v0.11's
-	// ListState told them (st.Key): the slots headedList keys its rows by.
-	keys := map[string]bool{}
-	for i, sl := range headedSlots(5, same, true) {
-		if keys[sl.key] {
-			t.Errorf("row %d shares the key %v", i, sl.key)
-		}
-		keys[sl.key] = true
+	// The mounted list's keys, which v0.11's ListState told (st.Key). 1.0's
+	// List keeps them to itself, but a List that chooses rows holds the
+	// key of the row chosen: the same list, choosing, walked from its head
+	// to its tail with Down, tells each row's key (aria.fm-gt8g.21).
+	chosen := ui.NewSignal("")
+	kt := ui.NewTester(func() {
+		s.headedList(func() int { return 5 }, same,
+			func() { ui.Text("head") },
+			func(i int) { ui.Textf("row %d", i).Style(style.Padding(8)) },
+			func() { ui.Text("tail") }).Style(style.Grow(1)).Select(chosen)
+	}, 400, 600)
+	checksReactivity(t, kt)
+	kt.Frame()
+	if err := kt.Click("head"); err != nil {
+		t.Fatal(err)
 	}
-	if len(keys) != 7 {
-		t.Errorf("%d keys for a head, five rows and a tail", len(keys))
+	kt.Frame()
+	var walked []string
+	for range 7 {
+		walked = append(walked, chosen.Get())
+		kt.Key(0, ui.KeyDown)
+		kt.Frame()
+	}
+	keys := map[string]bool{}
+	for i, k := range walked {
+		if keys[k] {
+			t.Errorf("row %d shares the key %q: the list's keys are %q", i, k, walked)
+		}
+		keys[k] = true
+	}
+	if len(keys) != 7 || walked[0] != "head" || walked[6] != "tail" {
+		t.Errorf("the list's keys are %q, want a head, five rows and a tail", walked)
 	}
 }
 
@@ -351,10 +372,19 @@ func TestCoveredPageIsNotBuiltAndKeepsItsPlace(t *testing.T) {
 		onShell(s, tt, func() { s.navigate(route{kind: "show", id: "placeholder"}) })
 		restPage(tt)
 		before := builds
+		// v0.11 built the whole window on every frame, so the pointer's
+		// frames were what would have built a covered page. In 1.0 a view
+		// runs again on a revision, and the pointer's moves make none, so
+		// each move here comes with a handler's write elsewhere in the
+		// window: the revision every binding, the covered page's included,
+		// wakes on (aria.fm-gt8g.21).
 		for range 10 {
 			tt.MoveTo(ui.Point{X: 600, Y: 200})
+			poke(s, func() {})
 			tt.MoveTo(ui.Point{X: 601, Y: 201})
+			poke(s, func() {})
 		}
+		tt.Frame()
 		tt.Advance(time.Second)
 		if builds != before {
 			t.Errorf("%s: built %d times while it lay under another page", c.r.kind, builds-before)
