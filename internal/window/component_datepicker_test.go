@@ -1,7 +1,6 @@
 package window
 
 import (
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -311,7 +310,9 @@ func TestAJumpReadsFromItsDayAlone(t *testing.T) {
 	tap(t, tt, "Stats")
 	tap(t, tt, "Recents")
 	st := pageState(s, route{kind: "stats"}, func() *statsState { return nil })
-	st.recents.scroll.ScrollTo(0, math.MaxFloat32)
+	// Read on as the listener does, with the wheel: a 1.0 list reads on
+	// only for the user's scrolling, not for ScrollTo (scrollToEnd).
+	scrollToEnd(tt, st.recents.scroll)
 	arrive(tt)
 	if st.recents.pages != 2 {
 		t.Fatalf("read on, the feed holds %d pages, want 2", st.recents.pages)
