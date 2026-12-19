@@ -73,8 +73,8 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	var builds atomic.Int64
-	tt := ui.NewTester(func() { builds.Add(1); s.view() }, 1280, 800)
-	loadFixture(s, testNow(tt), true)
+	tt, start := newTesterNow(func() { builds.Add(1); s.view() }, 1280, 800)
+	loadFixture(s, start, true)
 	settle(tt)
 	frame := func() time.Duration {
 		var best time.Duration
@@ -328,7 +328,11 @@ func TestCoveredPageIsNotBuiltAndKeepsItsPlace(t *testing.T) {
 	}{
 		{route{kind: "playlist", id: "pl-1"}, "Midnight Lucidity"},
 		{route{kind: "artist", id: fixtureArtistID}, "Show all 10"},
-		{route{kind: "station", id: fixtureStationSeed}, "Hollow Hymn"},
+		// Hollow Hymn in v0.11, whose list built rows past the window's
+		// bottom that Find saw; 1.0's List builds what shows, and at 300
+		// down it is 36 below the 420 window. Midnight Lucidity shows
+		// there, and is past the bottom before the scroll (aria.fm-gt8g).
+		{route{kind: "station", id: fixtureStationSeed}, "Midnight Lucidity"},
 		{route{kind: "album", id: "al-1"}, "Deep Cut 9"},
 	} {
 		s, tt, _ := newTestShell(t, 1100, 420, true)

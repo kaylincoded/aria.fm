@@ -98,8 +98,16 @@ func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int),
 	}).Style(style.Grow(1), pad, style.Gap(cardGap))
 	if st != nil {
 		list.TrackScroll(st)
-		gridRows[st] = list.Visible
-		ui.OnCleanup(func() { delete(gridRows, st) })
+		// A tab picked again mounts its grid before the old one's cleanup
+		// runs: the cleanup takes the entry away only while it is still
+		// this grid's.
+		mine := &gridView{list.Visible}
+		gridRows[st] = mine
+		ui.OnCleanup(func() {
+			if gridRows[st] == mine {
+				delete(gridRows, st)
+			}
+		})
 	}
 	list.Focusable().Children(func() {
 		if empty != nil {
@@ -113,13 +121,16 @@ func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int),
 // view, first to last: what v0.11's ui.ListState told of itself, which the
 // tests of the covers a grid asks for read (aria.fm-gt8g). Main thread
 // only, as the grids are.
-var gridRows = map[*ui.ScrollState]func() (first, last int){}
+var gridRows = map[*ui.ScrollState]*gridView{}
+
+// gridView is one mounted grid's answer for gridRows.
+type gridView struct{ visible func() (first, last int) }
 
 // visibleRows is the rows the grid kept by st has in view, first to last;
 // last < first while it shows none or is not mounted.
 func visibleRows(st *ui.ScrollState) (first, last int) {
-	if f := gridRows[st]; f != nil {
-		return f()
+	if r := gridRows[st]; r != nil {
+		return r.visible()
 	}
 	return 0, -1
 }
