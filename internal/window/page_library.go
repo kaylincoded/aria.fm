@@ -369,7 +369,10 @@ func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element,
 		ui.Icon(icon("search")).Style(style.FontSize(13), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 		in = ui.TextInput(val).Placeholder(hint)
 		in.Key(name).Label(hint).Ref(at)
-		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0), style.MinWidth(0))
+		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0), style.MinWidth(0),
+			// muted/60 mixed over the card, opaque: 1.0's placeholder over-inks
+			// a translucent color where glyphs overlap (aria.fm-gt8g).
+			style.PlaceholderColor(s.color(func() style.Color { return lerpColor(k.Card, k.MutedForeground, 0.6) })))
 		// Escape in the input is two-stage: the first press clears the
 		// query (results snap back), the second is the caller's.
 		in.OnKey(func(e ui.KeyEvent) bool {
