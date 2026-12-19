@@ -118,9 +118,8 @@ func (s *Shell) showPlaybackPrefs() {
 // "explicit".
 func (s *Shell) explicitTag() {
 	k := &s.k
-	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.MutedForeground, 0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("explicit").Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Radius(2), style.Justify(style.Center), style.Align(style.Center), style.Background(theme.WithAlpha(k.MutedForeground, 0.25))).Role(ui.RoleImage).Label("explicit").Children(func() {
-		textPx(9).on(ui.Text("E")).LineHeight(1).FontWeight(700).TextColor(k.MutedForeground)
+	ui.Row().Key("explicit").Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Radius(2), style.Justify(style.Center), style.Align(style.Center), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.25) }))).Role(ui.RoleImage).Label("explicit").Children(func() {
+		textPx(9).on(ui.Text("E")).Style(style.LineHeight(1), style.FontWeight(700), style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 	})
 }
 
