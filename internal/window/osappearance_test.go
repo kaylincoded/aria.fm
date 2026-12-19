@@ -301,6 +301,5 @@ func toRGBA(c style.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
 func over(top, ground style.Color) style.Color {
 	a := float64(top.A) / 255
 	mix := func(t, g uint8) uint8 { return uint8(float64(t)*a + float64(g)*(1-a) + 0.5) }
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
 	return style.Color{R: mix(top.R, ground.R), G: mix(top.G, ground.G), B: mix(top.B, ground.B), A: 255}
 }

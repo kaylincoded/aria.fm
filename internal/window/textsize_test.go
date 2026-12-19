@@ -463,7 +463,6 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 					for y := int(top * win.scale); y < int((top+z.line)*win.scale)+4 && y < img.Bounds().Dy(); y++ {
 						for x := int(x0) + 1; x < int(x1); x++ {
 							px := img.RGBAAt(x, y)
-							// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
 							if lum(style.Color{R: px.R, G: px.G, B: px.B})-ground > ink {
 								foot = y
 								break
