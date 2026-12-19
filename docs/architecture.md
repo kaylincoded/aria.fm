@@ -1,11 +1,11 @@
 # Architecture — aria.fm
 
-**Updated:** 2026-10-31 (the native cut-over, aria.fm-i24e) · **Pattern:** one Go process: a native UI drawn with MyGo, calling the `app.App` service in-process, with a runtime-loaded Rust playback engine.
+**Updated:** 2026-12-19 (MyGo 1.0, aria.fm-gt8g; the native cut-over was aria.fm-i24e) · **Pattern:** one Go process: a native UI drawn with MyGo, calling the `app.App` service in-process, with a runtime-loaded Rust playback engine.
 
 ## Executive summary
 
 aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI, `internal/window`,
-is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v0.9.1): no webview, no
+is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.14): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
 directly and receives App's events, typed (`app/events.go`), through an
 `app.Emitter` that hands each one to its listener on the window's main
@@ -33,7 +33,7 @@ the ones electron-builder gave them so installs in the field keep updating.
 │ │ MyGo window, main thread                                               │ │
 │ │   shell.view: sidebar · page stack (nav) · now-playing bar · panels    │ │
 │ │   overlays · stages (sign-in / credential) · toasts · palette          │ │
-│ │   state is main-thread only; win.Update(fn) is the way in              │ │
+│ │   state is main-thread only; s.update(fn) → win.Update is the way in   │ │
 │ └───────▲───────────────────────────────────────────────┬──────────────┘ │
 │         │ emitter.Emit → win.Update(fn)                  │ Backend calls   │
 │         │ load(...) results → win.Update(fn)             │ off the main    │
@@ -199,32 +199,45 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
 
 ## UI layer (`internal/window`)
 
+- **Views.** MyGo 1.0 is a reactive UI: a component function runs once, as
+  it mounts, and what it shows afterward follows signals read inside
+  bindings (a text's function, a style attribute's, `ui.Show`, `ui.For`,
+  `ui.DynamicOn`). The Shell keeps its state as plain fields
+  (`shellparts.go`), and one revision signal makes them reactive
+  (`reactive.go`): every write goes through `s.update` or a handler wrapped
+  in `s.act`, both of which bump it, and every binding that reads Shell
+  state reads it first, through `bind`, `s.text`, `s.when` and `s.color`.
+  Before each bump `housekeep` runs what the v0.11 root ran on every frame.
+  Replacing the shim with signals of their own, hot paths first, is
+  aria.fm-gt8g.14. Until MyGo 1.0 the UI was immediate-mode, rebuilt every
+  frame.
 - **Threading.** Everything the view reads belongs to the main thread.
   Anything that may block (every `Backend` call) runs beside it:
-  `load(s, key, fn)` fetches a value once and redraws when it lands;
-  `s.run` / `s.do` fire an action (`do` toasts the failure). Results come
-  back through `win.Update(fn)`.
+  `load(s, key, fn)`, called in a binding, fetches a value once and the
+  revision its answer lands in wakes what asked; `s.run` / `s.do` fire an
+  action (`do` toasts the failure). Results come back through `s.update`,
+  which is the window's `Update` followed by a revision.
 - **`Backend`** (`backend.go`) is the interface of every `app.App` method the
   UI calls, with App's own signatures, so the live app satisfies it and the
   fixture and tests stand in for it.
-- **Events.** `emitter.Emit` (`live.go`) switches on the topic and applies
-  it to UI state inside `update`: `playback:state`, `player:playing` /
-  `player:paused` / `player:stopped`, `session:state`, `reach:state`,
-  `connect:connected` / `connect:error` / `connect:revoked`,
-  `update:available`, `queue:state`, `radio:started` / `radio:stopped`,
-  `volume:local`. Other topics App emits are ignored.
+- **Events.** `emitter.Emit` (`listeners.go`) looks each of App's typed
+  events up in one table, `listenAll`, by its type (or a player library
+  event by name), and runs its listener inside `update`, with a revision
+  after it. An event with no listener is logged at debug and dropped.
 - **Structure.** `shell.go` is the signed-in layout; `nav.go` the route
   stack; pages register themselves (`registerPage`, `registerPanel`,
-  `registerOverlay`) from their own files; `stages.go` draws the signed-out
-  and credential-less windows. The theme engine and palettes (`theme*.go`,
+  `registerOverlay`) from their own files, each made once and showing
+  itself as its state says; `stages.go` draws the signed-out and
+  credential-less windows. The theme engine and palettes (`theme*.go`,
   `omarchy.go`), the album-art shader backdrop and frosted panels
   (`shader.go`, `frost.go`, `backdropblur.go`), motion, zoom, shortcuts,
   context menus and the command palette all live in this package. Fonts are
   `go:embed`ed from `internal/window/fonts`.
 - **Provenance.** Each surface is a port of a TSX component of the 0.8.x
-  app's React frontend, which is not in this tree: it is at tag `v0.8.2`. `internal/window/PORTING.md` is how the port was done and where new
-  code goes; `internal/window/PARITY.md` is the per-file parity ledger against
-  the old TSX, including deliberate deviations.
+  app's React frontend, which is not in this tree: it is at tag `v0.8.2`. `internal/window/PORTING.md` is how the port was done, how a view is
+  built on MyGo 1.0 and where new code goes; `internal/window/PARITY.md` is
+  the per-file parity ledger against the old TSX, including deliberate
+  deviations.
 
 ## Key flows
 
@@ -370,7 +383,8 @@ file instead (`internal/platform/relaunch.go`).
 ## Concurrency model
 
 - MyGo's main thread owns all UI state; other goroutines reach it only
-  through `win.Update`.
+  through `s.update`, which hands the change to `win.Update` and bumps the
+  UI's revision after it.
 - One audio context per process (enforced by `sync.Once`).
 - `app.App` guards shared state (`lastState`, session fields, device ID,
   volume timer) with a single `sync.RWMutex`.
@@ -390,8 +404,10 @@ method in `app.go` guards these so the UI surface shrinks but never crashes.
 
 Go tests live beside their packages; `go test ./...` at the root runs them
 all (`task test` stages the cdylib first). `internal/window` carries the bulk:
-layout tests that draw real frames through a test harness
-(`harness_test.go`; set `ARIA_SHOTS=<dir>` to write PNGs of what they draw),
+layout tests that draw real frames through MyGo's `ui.Tester` and a harness
+(`harness_test.go`; each frame moves the tester's clock 16 ms, and every
+test fails on a view that reads state it will not follow; set
+`ARIA_SHOTS=<dir>` to write PNGs of what they draw),
 end-to-end tests against a fake backend, and parity tests against the old
 TSX behavior. They take about 7 minutes, and on Linux they need Pango and
 fontconfig for real text layout (CI installs `libpangocairo-1.0-0`,
