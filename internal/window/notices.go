@@ -45,22 +45,15 @@ func openNoticesFile() error {
 // carried none.
 func (s *Shell) noticesRow() {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("notices").Style(style.Padding(8, 0, 8, 0), style.Justify(style.SpaceBetween), style.Gap(16), style.BorderColor(k.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textSM.on(ui.Text("Third-party notices")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
-		b := ui.ButtonBase().Key("open-notices").Label("View third-party notices")
-		b.OnClick(func() {
-			s.showNotices()
-		})
+	ui.Row().Key("notices").Style(style.Padding(8, 0, 8, 0), style.Justify(style.SpaceBetween), style.Gap(16),
+		style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		textSM.on(ui.Text("Third-party notices")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
+		// The link underlines while the button is hovered: the button is
+		// the group its text follows (aria.fm-gt8g).
+		b := ui.ButtonBase().Key("open-notices").Label("View third-party notices").Group()
+		b.OnClick(s.showNotices)
 		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			l := textSM.on(ui.Text("View")).Style(style.TextColor(k.Primary))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-				l.Underline()
-			}
+			textSM.on(ui.Text("View")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })), style.GroupHover(style.Underline(true)))
 		})
 	})
 }

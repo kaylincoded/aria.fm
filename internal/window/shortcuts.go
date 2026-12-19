@@ -46,171 +46,228 @@ var shortcuts = map[shortcutID]chord{
 	scFilter: {mod: false, key: ui.KeySlash, cap: "/"},
 }
 
-// chordSource is what a chord is asked of: the window, or an element inside
-// the palette's modal, where the window's shortcuts wait.
+// keyPress is a key with exactly these modifiers, as a shortcut takes it.
+type keyPress struct {
+	mods ui.Modifiers
+	key  ui.Key
+}
+
+// chordPresses are the presses a row of the table fires on: a mod chord on
+// Ctrl or ⌘ (Super) alike, on every platform, as matchesShortcut does;
+// ui.Cmd alone would take only the host's own.
+func chordPresses(id shortcutID) []keyPress {
+	s := shortcuts[id]
+	if !s.mod {
+		return []keyPress{{0, s.key}}
+	}
+	out := []keyPress{{ui.Ctrl, s.key}, {ui.Super, s.key}}
+	// matchesShortcut compares the key upper-cased and never asks about
+	// Shift, so a letter chord fires with it held. Shift turns "." and ","
+	// into ">" and "<", which never matched.
+	if c := s.cap; len(c) == 1 && c[0] >= 'A' && c[0] <= 'Z' {
+		out = append(out, keyPress{ui.Ctrl | ui.Shift, s.key}, keyPress{ui.Super | ui.Shift, s.key})
+	}
+	return out
+}
+
+// barePresses are the presses of a key the keymap takes unchorded. The web
+// handler stands those down for meta, ctrl and alt only (`if (e.metaKey ||
+// e.ctrlKey || e.altKey) return;`), so Shift passes: Shift+N is "N", which
+// is Next, and Shift with Space, the arrows or Escape leaves e.key what it
+// was. MyGo's Shortcut matches its modifiers exactly, so each is taken both
+// ways (aria.fm-i24e.19.47).
+func barePresses(key ui.Key) []keyPress { return []keyPress{{0, key}, {ui.Shift, key}} }
+
+// chordSource is what a chord is asked of: a press, as the tests make one.
 type chordSource interface {
 	Shortcut(mods ui.Modifiers, key ui.Key) bool
 }
 
-// pressed answers a mod chord on Ctrl or ⌘ (Super) alike, on every
-// platform, as matchesShortcut does; ui.Cmd alone would take only the
-// host's own.
+// pressed reports whether src is one of the presses id fires on.
 func pressed(src chordSource, id shortcutID) bool {
-	s := shortcuts[id]
-	if s.mod {
-		if src.Shortcut(ui.Ctrl, s.key) || src.Shortcut(ui.Super, s.key) {
+	for _, p := range chordPresses(id) {
+		if src.Shortcut(p.mods, p.key) {
 			return true
 		}
-		// matchesShortcut compares the key upper-cased and never asks about
-		// Shift, so a letter chord fires with it held. Shift turns "." and
-		// "," into ">" and "<", which never matched.
-		if c := s.cap; len(c) == 1 && c[0] >= 'A' && c[0] <= 'Z' {
-			return src.Shortcut(ui.Ctrl|ui.Shift, s.key) || src.Shortcut(ui.Super|ui.Shift, s.key)
-		}
-		return false
 	}
-	return src.Shortcut(0, s.key)
+	return false
 }
 
-// bare answers a key the keymap takes unchorded. The web handler stands
-// those down for meta, ctrl and alt only (`if (e.metaKey || e.ctrlKey ||
-// e.altKey) return;`), so Shift passes: Shift+N is "N", which is Next, and
-// Shift with Space, the arrows or Escape leaves e.key what it was. MyGo's
-// Shortcut matches its modifiers exactly, so each is asked both ways
-// (aria.fm-i24e.19.47).
-func bare(src chordSource, key ui.Key) bool {
-	return src.Shortcut(0, key) || src.Shortcut(ui.Shift, key)
+// shortcutBinder gives a key a handler: ui.Shortcut for the window, or
+// onElement's for the keys of an element and what is inside it, as the
+// palette's modal, where the window's shortcuts wait.
+type shortcutBinder func(mods ui.Modifiers, key ui.Key, fn func())
+
+// onElement binds keys pressed while the focus is inside el.
+func onElement(el ui.Element) shortcutBinder {
+	return func(mods ui.Modifiers, key ui.Key, fn func()) { el.OnShortcut(mods, key, fn) }
 }
 
-// arrow is bare for the seek keys, less v0.8.2's "a focused slider does
-// own its arrow keys" guard. MyGo's slider takes a plain arrow before the
-// window sees it, which is that guard; it leaves a shifted one, so the
-// keymap stands down for it itself.
-func (s *Shell) arrow(key ui.Key) bool {
-	c := ui.Current()
-	// TODO(mygo 1.0):  (left as it is: the if has an init, an else, or leaves the function)
-	// TODO(mygo 1.0): c.Shortcut(mods, key) is gone: use ui.Shortcut(mods, key, func() { … })
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	if c.Shortcut(0, key) {
-		return true
+// bindPresses gives each of presses fn.
+func bindPresses(on shortcutBinder, presses []keyPress, fn func()) {
+	for _, p := range presses {
+		on(p.mods, p.key, fn)
 	}
-	return c.Shortcut(ui.Shift, key) && !s.seekBox.Focused() && !s.volumeBox.Focused()
 }
+
+// onChord binds the presses of a row of the table, as KeyCaps names them:
+// the library filter's "/" is bound this way (page_library.go).
+func onChord(on shortcutBinder, id shortcutID, fn func()) { bindPresses(on, chordPresses(id), fn) }
 
 // keymap is useGlobalShortcuts' handler. The order of its guards is the
 // behavior: the chords that fire even while typing, then Escape's precedence
-// over the overlays, then the bare transport keys (aria.fm-3j7i).
+// over the overlays, then the bare transport keys (aria.fm-3j7i). The root
+// calls it once; each key is its own window shortcut, whose handler asks the
+// guards that stood before it in v0.8.2's one handler (aria.fm-gt8g).
 //
 // Two of v0.8.2's guards have no code here. A focused control that takes text
-// swallows bare keys on its own in MyGo — Context.Shortcut skips a key the
-// focus handled — so neither the TYPING_INPUT_TYPES allowlist nor the
-// focused-slider arrow guard has anything to do.
+// swallows bare keys on its own in MyGo — a window's Shortcut leaves the
+// keys that type to a field taking text — so neither the TYPING_INPUT_TYPES
+// allowlist nor the focused-slider arrow guard has anything to do.
 func (s *Shell) keymap() {
-	c := ui.Current()
-	if !s.acct.signedIn {
-		return
+	// Signed out the 0.8.x app bound no keys at all.
+	window := func(mods ui.Modifiers, key ui.Key, fn func()) {
+		ui.Shortcut(mods, key, func() {
+			if s.acct.signedIn {
+				fn()
+			}
+		})
 	}
-	// Asked before the guards below: a press they stand down is still a
-	// press the latch has to have seen.
-	space := s.spaceToggles()
-	if s.overlayChords() {
-		return
-	}
+	s.overlayChords(window)
 	// While the palette is open it owns the keyboard. Its modal already
 	// holds the window's shortcuts back; this says so where v0.8.2 did.
-	if s.paletteOpen {
-		return
+	on := func(presses []keyPress, fn func()) {
+		bindPresses(window, presses, s.act(func() {
+			if !s.paletteOpen {
+				fn()
+			}
+		}))
 	}
-	if pressed(scPreferences) {
+	on(chordPresses(scPreferences), func() {
 		s.preferencesOpen = !s.preferencesOpen
-		return
-	}
+	})
 	// Ctrl or ⌘ with ↑ and ↓ is the volume, a wheel notch a press, and
 	// goes out at once as the wheel's does (aria.fm-0hrx.3). It works over
 	// Preferences and the queue as the bar's slider does; a focused
 	// slider or text field takes its own arrows before the window sees
 	// them. They are not rows of the shortcuts table: that is the 0.8.x
 	// app's SHORTCUTS, which had neither.
-	if up, down := modArrow(ui.KeyUp), modArrow(ui.KeyDown); up != down {
-		step := float64(volumeWheelStep)
-		if down {
-			step = -step
+	volume := func(step float64) func() {
+		return func() {
+			if v := min(100, max(0, s.st.volume+step)); v != s.st.volume {
+				s.st.volume = v
+				s.sendVolume()
+			}
 		}
-		if v := min(100, max(0, s.st.volume+step)); v != s.st.volume {
-			s.st.volume = v
-			s.sendVolume()
-		}
-		return
 	}
+	on(modArrow(ui.KeyUp), volume(volumeWheelStep))
+	on(modArrow(ui.KeyDown), volume(-volumeWheelStep))
 	// Alt+Left goes back, but not while an overlay hides the page.
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	if c.Shortcut(ui.Alt, ui.KeyLeft) && s.nav.canBack() && !s.overlaid() {
-		s.nav.back()
-		return
-	}
+	on([]keyPress{{ui.Alt, ui.KeyLeft}}, func() {
+		if s.nav.canBack() && !s.overlaid() {
+			s.nav.back()
+		}
+	})
 	// Alt+Right goes forward again, under the same rule (aria.fm-0hrx.11).
-	if c.Shortcut(ui.Alt, ui.KeyRight) && s.nav.canForward() && !s.overlaid() {
-		s.nav.forward()
-		return
-	}
+	on([]keyPress{{ui.Alt, ui.KeyRight}}, func() {
+		if s.nav.canForward() && !s.overlaid() {
+			s.nav.forward()
+		}
+	})
 	// Alt+Shift+D is the devices panel, the chord the approved frame gives
 	// it (aria.fm-0hrx.5). Like the volume's it is no row of the table.
-	// TODO(mygo 1.0):  (left as it is: the if has an init, an else, or leaves the function)
-	// TODO(mygo 1.0): c.Shortcut(mods, key) is gone: use ui.Shortcut(mods, key, func() { … })
-	if c.Shortcut(ui.Alt|ui.Shift, ui.KeyD) {
+	on([]keyPress{{ui.Alt | ui.Shift, ui.KeyD}}, func() {
 		s.togglePanel(panelDevices)
-		return
-	}
-	// The compact bar's More sheet takes Escape before anything else does,
-	// and alone: NowPlayingBar's listener captures the key and stops it, or
-	// the press would also close lyrics or pop the page under the sheet
-	// (aria.fm-i24e.19.18). Like that listener it goes by the open state,
-	// not by whether the sheet is drawn.
-	if s.moreOpen && bare(ui.KeyEscape) {
-		s.moreOpen = false
-		return
-	}
-	// Lyrics takes Escape before the nav stack, except under overlays that
-	// handle Escape themselves, so one press never closes two things
-	// (aria.fm-df1h).
-	if bare(ui.KeyEscape) && !s.menu.open && !s.dates.open && !s.preferencesOpen && !s.whatsNewOpen() {
+	})
+	on(barePresses(ui.KeyEscape), func() {
+		// The compact bar's More sheet takes Escape before anything else
+		// does, and alone: NowPlayingBar's listener captures the key and
+		// stops it, or the press would also close lyrics or pop the page
+		// under the sheet (aria.fm-i24e.19.18). Like that listener it goes
+		// by the open state, not by whether the sheet is drawn.
+		if s.moreOpen {
+			s.moreOpen = false
+			return
+		}
+		// Lyrics takes Escape before the nav stack, except under overlays
+		// that handle Escape themselves, so one press never closes two
+		// things (aria.fm-df1h).
+		if s.menu.open || s.dates.open || s.preferencesOpen || s.whatsNewOpen() {
+			return
+		}
 		switch {
 		case s.lyricsOpen:
 			s.closeLyrics()
 		case s.nav.canBack() && s.openPanel() == "":
 			s.nav.back()
 		}
-		return
-	}
-	if space {
-		s.togglePlay()
-	}
+	})
 	// No seek or skip while the transport is parked (aria.fm-ry1t).
-	if s.parked() {
-		return
+	transport := func(presses []keyPress, fn func()) {
+		on(presses, func() {
+			if !s.parked() {
+				fn()
+			}
+		})
 	}
-	if t := s.st.track; t != nil {
-		if s.arrow(ui.KeyLeft) {
-			s.seekTo(max(0, s.st.positionMs(c.Now())-5000), c.Now())
+	seek := func(by int) func() {
+		return func() {
+			t := s.st.track
+			if t == nil {
+				return
+			}
+			now := ui.Current().Now()
+			s.seekTo(min(t.DurationMs, max(0, s.st.positionMs(now)+by)), now)
 		}
-		if s.arrow(ui.KeyRight) {
-			s.seekTo(min(t.DurationMs, s.st.positionMs(c.Now())+5000), c.Now())
+	}
+	s.arrow(ui.KeyLeft, transport, seek(-5000))
+	s.arrow(ui.KeyRight, transport, seek(5000))
+	transport(barePresses(ui.KeyN), func() { s.runQuiet("next", s.b.Next) })
+	transport(barePresses(ui.KeyP), func() { s.runQuiet("previous", s.b.Previous) })
+}
+
+// arrow binds a seek key as bare does, less v0.8.2's "a focused slider
+// does own its arrow keys" guard. MyGo's slider takes a plain arrow before
+// the window sees it, which is that guard; it leaves a shifted one, so the
+// keymap stands down for it itself.
+func (s *Shell) arrow(key ui.Key, take func([]keyPress, func()), fn func()) {
+	take([]keyPress{{0, key}}, fn)
+	take([]keyPress{{ui.Shift, key}}, func() {
+		if !s.seekBox.Focused() && !s.volumeBox.Focused() {
+			fn()
 		}
-	}
-	if bare(ui.KeyN) {
-		s.runQuiet("next", s.b.Next)
-	}
-	if bare(ui.KeyP) {
-		s.runQuiet("previous", s.b.Previous)
-	}
+	})
 }
 
 // modArrow is an arrow pressed with Ctrl or ⌘ and nothing else, either of
-// which answers on every platform, as pressed has it for the chords.
-func modArrow(key ui.Key) bool {
+// which answers on every platform, as the chords' presses have it.
+func modArrow(key ui.Key) []keyPress { return []keyPress{{ui.Ctrl, key}, {ui.Super, key}} }
+
+// spaceKey claims Space on the root, an element around every focus, so it
+// reaches no focused button or slider, and on the window for when nothing
+// has the focus: the transport's wherever the focus is. A field taking text
+// still types it. Only signed in: signed out the root leaves the key to the
+// stage's focused button (aria.fm-i24e.19.47). s.spacePressed is set while
+// the press is handled, as bare(root, ui.KeySpace) set it for the frame.
+func (s *Shell) spaceKey(root ui.Element) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	return c.Shortcut(ui.Ctrl, key) || c.Shortcut(ui.Super, key)
+	press := s.act(func() {
+		s.spacePressed = true
+		s.pressSpace()
+		s.spacePressed = false
+	})
+	root.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key != ui.KeySpace || k.Mods != 0 && k.Mods != ui.Shift || !s.acct.signedIn || c.FocusTakesText() {
+			return false
+		}
+		press()
+		return true
+	})
+	bindPresses(ui.Shortcut, barePresses(ui.KeySpace), func() {
+		if s.acct.signedIn {
+			press()
+		}
+	})
 }
 
 // spaceLatch is useGlobalShortcuts' `if (e.repeat) break`: one toggle per
@@ -285,50 +342,51 @@ func (l *spaceLatch) wait(now time.Time) time.Duration {
 	return max(l.pending.Sub(now), time.Nanosecond)
 }
 
-// spaceToggles reports whether Space toggles playback this frame: a press
-// that is nobody's repeat, or one held back whose wait is over, for which
-// it asks for the frame.
-func (s *Shell) spaceToggles() bool {
+// pressSpace takes a press of Space: it toggles playback at once if it is
+// nobody's repeat, and a press held back toggles once its wait is over, if
+// no repeat came in it. The latch sees every press, even one the palette
+// stands down.
+func (s *Shell) pressSpace() {
 	c := ui.Current()
 	now := c.Now()
-	toggles := s.space.due(now)
-	if s.spacePressed && s.space.press(now) {
-		toggles = true
+	if s.space.press(now) && !s.paletteOpen {
+		s.togglePlay()
 	}
 	if left := s.space.wait(now); left > 0 {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(left)
+		c.After(left, s.act(func() {
+			if s.space.due(ui.Current().Now()) && s.acct.signedIn && !s.paletteOpen {
+				s.togglePlay()
+			}
+		}))
 	}
-	return toggles
 }
 
 // overlayChords are the four chords that fire wherever the keyboard is, the
 // palette included: they sat above the typing guard in v0.8.2's handler, and
 // the palette advertises three of them, so they have to work while it is
-// open. src is the window outside the palette and its panel within.
-func (s *Shell) overlayChords(src chordSource) bool {
-	switch {
-	case pressed(src, scPalette):
+// open. on binds them on the window outside the palette (keymap) and on its
+// panel within (onElement).
+func (s *Shell) overlayChords(on shortcutBinder) {
+	onChord(on, scPalette, s.act(func() {
 		if !s.preferencesOpen && !s.whatsNewOpen() {
 			s.paletteOpen = !s.paletteOpen
 		}
-	case pressed(src, scLibrary):
+	}))
+	onChord(on, scLibrary, s.act(func() {
 		s.paletteOpen = false
 		s.lyricsOpen = false
 		s.nav.reset("library")
-	case pressed(src, scQueue):
+	}))
+	onChord(on, scQueue, s.act(func() {
 		s.paletteOpen = false
 		s.togglePanel(panelQueue)
-	case pressed(src, scLikeCurrent):
+	}))
+	onChord(on, scLikeCurrent, s.act(func() {
 		// Liked Songs membership for the PLAYING track.
 		if t := s.st.track; t != nil && t.ID != "" {
 			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as v0.8.2's
-
 		}
-	default:
-		return false
-	}
-	return true
+	}))
 }
 
 // overlaid reports whether an overlay is hiding the page, which Alt+Left and
@@ -380,7 +438,8 @@ func (s *Shell) setHintMode(m string) {
 // hintsVisible is hintPrefs' of the same name. The hold modifier is ⌘ on
 // macOS and Ctrl elsewhere, which is what ui.Cmd is, so Linux's Super never
 // triggers hints. Hold mode can't teach an unchorded key (the library
-// filter's "/"), so a chordless hint stays visible there.
+// filter's "/"), so a chordless hint stays visible there. It reads the
+// modifiers held and Shell state, so it is read in a binding.
 func (s *Shell) hintsVisible(chordless bool) bool {
 	c := ui.Current()
 	mode := s.hintPrefs().mode
@@ -396,32 +455,28 @@ func (s *Shell) hintsVisible(chordless bool) bool {
 // right with ml-auto; here the caller places a ui.Spacer, as the row it sits
 // in decides.
 // It returns the row it drew, so a caller can fade it as the library
-// filter's does; a hidden hint is the zero element, which takes the same
-// calls and draws nothing.
+// filter's does; while the hint is hidden the row is too, taking no room
+// and drawing nothing, and it shows again as the hint mode or the held
+// modifier says (aria.fm-gt8g).
 func (s *Shell) keyCaps(key string, id shortcutID) ui.Element {
 	sc := shortcuts[id]
-	if !s.hintsVisible(!sc.mod) {
-		return ui.Element{}
-	}
 	k := &s.k
 	keys := []string{sc.cap}
 	if sc.mod {
 		keys = []string{modKeyName(), sc.cap}
 	}
-	return ui.Row().Key(key).Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	return ui.Row().Key(key).Style(style.Gap(4), style.Align(style.Center)).Hidden(s.when(func() bool { return !s.hintsVisible(!sc.mod) })).Children(func() {
 		for i, name := range keys {
 			if i > 0 {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				text10.on(ui.Text("+")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.5)))
+				text10.on(ui.Text("+")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })))
 			}
 			// The background is translucent foreground, not a fixed gray: a
 			// solid gray reads sunken on a selected row's lighter accent.
 			// MinWidth keeps single-character keys rectangular.
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Foreground, 0.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text10.on(ui.Text(name).Key(i).Style(style.MinWidth(18), style.Padding(0, 4, 0, 4), style.Radius(rounded), style.TextAlign(style.Center), style.Background(theme.WithAlpha(k.Foreground, 0.05)), style.BorderWidth(1), style.BorderColor(k.Border), style.Font(fontMono))).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+			text10.on(ui.Text(name).Key(i).Style(style.MinWidth(18), style.Padding(0, 4, 0, 4), style.Radius(rounded), style.TextAlign(style.Center),
+				style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.05) })), style.BorderWidth(1),
+				style.BorderColor(s.color(func() style.Color { return k.Border })), style.Font(fontMono))).
+				Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 		}
 	})
 }

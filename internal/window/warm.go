@@ -7,8 +7,9 @@ import (
 
 // warmAlbum is lib/entityCache's warmAlbum: the album under the pointer is
 // fetched before it is asked for, and once it is in hand its cover too
-// (prefetchAlbumCovers), so the page lands with both. Called every hovered
-// frame; load and art.get fetch once each. The hover is an asker of its own:
+// (prefetchAlbumCovers), so the page lands with both. Called while the link
+// is hovered, again on each revision until it lands (the cover is warmed by
+// the call that finds the album in hand); load and art.get fetch once each. The hover is an asker of its own:
 // a warm that fails is asked again by the next hover and by the page the
 // link opens, never served to it (entityCache evicts a rejected warm).
 func (s *Shell) warmAlbum(id string) {
@@ -37,6 +38,8 @@ func (s *Shell) warmArtist(id string) {
 // warmAccount is App.tsx's ensureAccountProfile, run once signed in: the
 // profile is fetched, then its avatar (warmImage). A failure is dropped so
 // the Account tab, opened later, asks again, as a later ensure retries.
+// housekeep runs it after every write (reactive.go), so it writes fields
+// directly and never calls touch or act (aria.fm-gt8g).
 func (s *Shell) warmAccount() {
 	if !s.acct.signedIn {
 		s.profileAsked, s.avatarWarmed = false, false

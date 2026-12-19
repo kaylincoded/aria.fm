@@ -52,26 +52,32 @@ func signInFaultCopy(err error) (line string, again bool) {
 // signInFault draws the line under the stage's fine print, width wide. It
 // hangs from a box of no height: the column over it is centered in the
 // window, and one that grew by a line would move the button under the
-// pointer that had just pressed it.
-func (s *Shell) signInFault(width float32) {
-	line, again := signInFaultCopy(s.conn.signInFault)
-	if line == "" {
-		return
+// pointer that had just pressed it. The line is made again when the fault
+// does; the width follows the window (aria.fm-gt8g).
+func (s *Shell) signInFault(width func() float32) {
+	type fault struct {
+		line  string
+		again bool
 	}
 	k := &s.k
-	ui.Box().Key("sign-in-fault").Style(style.Height(0)).Children(func() {
-		ui.Row().Style(style.Position(style.Absolute), style.Top(20), style.Left(0), style.Width(width), style.Gap(16), style.Align(style.Center)).Children(func() {
-			textPx(13).on(ui.Text(line)).LineHeight(1.5).TextColor(k.Foreground).Grow(1).MinWidth(0)
-			if !again {
-				return
-			}
-			b := ui.ButtonBase().Key("sign-in-again").Label(signInAgain).Disabled(s.conn.busy)
-			b.OnClick(func() {
-				s.signIn()
-			})
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			b.Style(ui.LiveOpacity(dim(s.conn.busy, 0.4))).Children(func() {
-				textPx(13).on(ui.Text(signInAgain)).LineHeight(1.5).TextColor(k.Foreground).Underline()
+	ui.DynamicOn(bind(s, func() fault {
+		line, again := signInFaultCopy(s.conn.signInFault)
+		return fault{line, again}
+	}), func(f fault) {
+		if f.line == "" {
+			return
+		}
+		ui.Box().Key("sign-in-fault").Style(style.Height(0)).Children(func() {
+			ui.Row().Style(style.Position(style.Absolute), style.Top(20), style.Left(0), style.Width(width), style.Gap(16), style.Align(style.Center)).Children(func() {
+				textPx(13).on(ui.Text(f.line)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Foreground })), style.Grow(1), style.MinWidth(0))
+				if !f.again {
+					return
+				}
+				b := ui.ButtonBase().Key("sign-in-again").Label(signInAgain).Disabled(s.when(func() bool { return s.conn.busy }))
+				b.OnClick(s.act(s.signIn))
+				b.Style(style.Opacity(bind(s, func() float32 { return dim(s.conn.busy, 0.4) }))).Children(func() {
+					textPx(13).on(ui.Text(signInAgain)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Foreground })), style.Underline(true))
+				})
 			})
 		})
 	})
