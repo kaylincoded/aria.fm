@@ -329,8 +329,12 @@ func (s *Shell) statsTopPage(r route) {
 		list.Style(style.Grow(1), style.MinHeight(0),
 			style.Padding(bind(s, func() style.Edges {
 				px := libraryPadX(s.winW)
-				return style.Pad(max(0, statsBodyTop-gap()), px+scrollGutter, 48, px)
+				// v0.11's list had an empty head row, and a gap after it, above
+				// the first line; 1.0's list has none, so the padding holds
+				// both (aria.fm-gt8g).
+				return style.Pad(max(0, statsBodyTop-gap())+gap(), px+scrollGutter, 48, px)
 			})), style.Gap(gap))
+		list.KeepOffset(statsAtTop(st.scroll))
 		list.TrackScroll(st.scroll)
 	})
 }
