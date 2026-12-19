@@ -12,7 +12,7 @@ import (
 // replaces it (aria.fm-i24e.19.22).
 func TestNewPlaylistTypingReplacesTheDefaultName(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.requestNewPlaylist(nil)
+	asHandler(s, func() { s.requestNewPlaylist(nil) })
 	settle(tt)
 	op := featureState(s, "playlistops", newPlaylistOps)
 	if op.newName != "New Playlist" {
@@ -31,9 +31,9 @@ func TestNewPlaylistTypingReplacesTheDefaultName(t *testing.T) {
 		t.Errorf("typing on gives %q, want %q", op.newName, "Road Trip 2")
 	}
 	// A second prompt selects its default again.
-	s.newPlaylistOpen = false
+	asHandler(s, func() { s.newPlaylistOpen = false })
 	settle(tt)
-	s.requestNewPlaylist(nil)
+	asHandler(s, func() { s.requestNewPlaylist(nil) })
 	settle(tt)
 	tt.Type("Gym")
 	settle(tt)
@@ -50,9 +50,9 @@ func TestNewPlaylistTypingReplacesTheDefaultName(t *testing.T) {
 func TestCreatePlaylistWhenSeedingFails(t *testing.T) {
 	s, tt, _, rb := rowsShell(t, 1280, 800, false)
 	rb.addTracksErr = errors.New("nope")
-	s.trackMenu(s.st.track) // lists the playlists
+	asHandler(s, func() { s.trackMenu(s.st.track) }) // lists the playlists
 	settle(tt)
-	s.requestNewPlaylist([]string{fixtureSongs[0].URI})
+	asHandler(s, func() { s.requestNewPlaylist([]string{fixtureSongs[0].URI}) })
 	settle(tt)
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)
@@ -81,9 +81,9 @@ func TestCreatePlaylistWhenSeedingFails(t *testing.T) {
 func TestCreatePlaylistFailureClosesThePrompt(t *testing.T) {
 	s, tt, _, rb := rowsShell(t, 1280, 800, false)
 	rb.createErr = errors.New("nope")
-	s.trackMenu(s.st.track)
+	asHandler(s, func() { s.trackMenu(s.st.track) })
 	settle(tt)
-	s.requestNewPlaylist([]string{fixtureSongs[0].URI})
+	asHandler(s, func() { s.requestNewPlaylist([]string{fixtureSongs[0].URI}) })
 	settle(tt)
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)

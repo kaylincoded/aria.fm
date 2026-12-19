@@ -174,7 +174,7 @@ func TestPaletteChordsWhileOpen(t *testing.T) {
 	}
 
 	s, tt, _ = openPalette(t, 1280, 800, "")
-	s.navAlbum("al-1")
+	asHandler(s, func() { s.navAlbum("al-1") })
 	settle(tt)
 	tt.Key(ui.Cmd, ui.KeyL)
 	settle(tt)
@@ -317,18 +317,18 @@ func TestPalettePlaylistMenu(t *testing.T) {
 // pointer-down-outside does; a press inside it doesn't.
 func TestPaletteClosesOnPressOutside(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.openPalette()
+	asHandler(s, s.openPalette)
 	settle(tt)
 	r, ok := tt.Find("Command palette")
 	if !ok {
 		t.Fatalf("no palette: %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+20, r.Y+20)
+	tt.ClickAt(ui.Point{X: r.X + 20, Y: r.Y + 20})
 	settle(tt)
 	if !s.paletteOpen {
 		t.Fatal("a press inside the palette closed it")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H+60)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H + 60})
 	settle(tt)
 	if s.paletteOpen {
 		t.Error("a press on the scrim left the palette open")
@@ -379,7 +379,7 @@ func TestPaletteArrowsWithThePointerResting(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	hovered := p.sel
 	if !strings.HasPrefix(hovered, "track-") {
@@ -405,7 +405,7 @@ func TestPaletteArrowsWithThePointerResting(t *testing.T) {
 	if r, ok = tt.Find("Night Terror"); !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	tt.Move(r.X+r.W/2+6, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2 + 6, Y: r.Y + r.H/2})
 	settle(tt)
 	if p.sel != hovered {
 		t.Errorf("the pointer moving over its row selected %q, not %q", p.sel, hovered)
@@ -417,7 +417,7 @@ func TestPaletteArrowsWithThePointerResting(t *testing.T) {
 func TestPaletteOpensUnderARestingPointer(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	// Rest the pointer where the Commands list will be, then open by chord.
-	tt.Move(640, 230)
+	tt.MoveTo(ui.Point{X: 640, Y: 230})
 	settle(tt)
 	tt.Key(ui.Cmd, ui.KeyK)
 	settle(tt)
@@ -448,7 +448,7 @@ func TestPaletteHoverSelectsOneRow(t *testing.T) {
 		t.Fatal("the first library hit isn't drawn selected to begin with")
 	}
 	r, _ := tt.Find("Night Terror")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	shot(t, tt, "palette-hover-one-row")
 	if !strings.HasPrefix(p.sel, "track-") {
@@ -548,9 +548,11 @@ func newHeldSearchShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *heldSearch
 	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), false)
+	settlesFor(t)
+	tt, start := newTesterNow(s.view, w, h)
+	fixtureOn(s, start, false)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, b
 }
 
@@ -614,9 +616,9 @@ func TestPaletteArtistLinkClosesIt(t *testing.T) {
 	artist := s.nav.current()
 	// The same from the page it leads to, where the navigation itself is a
 	// no-op: run() closes the palette whatever fn did.
-	s.openPalette()
+	asHandler(s, s.openPalette)
 	settle(tt)
-	s.navigate(artist)
+	asHandler(s, func() { s.navigate(artist) })
 	settle(tt)
 	if s.paletteOpen {
 		t.Error("a navigation to the page already in front left the palette open")
@@ -662,12 +664,12 @@ func TestPaletteArrowScrollsTheSelectionIntoView(t *testing.T) {
 	// Over an album page, to keep the Library's own labels out of Find's
 	// way.
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "album", id: "al-1"})
+	asHandler(s, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	if _, ok := tt.Find("IN YOUR LIBRARY"); ok {
 		t.Fatal("the page under the palette has an \"IN YOUR LIBRARY\" of its own")
 	}
-	s.openPalette()
+	asHandler(s, s.openPalette)
 	settle(tt)
 	tt.Type("night")
 	settle(tt)
@@ -746,7 +748,7 @@ func TestPaletteArrowScrollsTheSelectionIntoView(t *testing.T) {
 // (:286-312; aria.fm-i24e.19.26).
 func TestPaletteKeepsResultsWhileTyping(t *testing.T) {
 	s, tt, b := newHeldSearchShell(t, 1280, 800)
-	s.openPalette()
+	asHandler(s, s.openPalette)
 	settle(tt)
 	tt.Type("night")
 	settle(tt)
@@ -791,7 +793,7 @@ func TestPaletteKeepsResultsWhileTyping(t *testing.T) {
 		t.Errorf("after the response (loading %v): %q", p.loading, paletteTexts(tt))
 	}
 	// Under two characters the results go at once.
-	p.query = "n"
+	asHandler(s, func() { p.query = "n" })
 	settle(tt)
 	if p.have || tt.HasText("Night Terror") {
 		t.Errorf("one character left the old results up: %q", paletteTexts(tt))
@@ -803,11 +805,11 @@ func TestPaletteKeepsResultsWhileTyping(t *testing.T) {
 // and the sidebar's Library do (aria.fm-i24e.19.49).
 func TestPaletteGoToLibraryClosesLyrics(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "album", id: "al-1"})
+	asHandler(s, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
-	s.lyricsOpen = true
+	asHandler(s, func() { s.lyricsOpen = true })
 	settle(tt)
-	s.openPalette()
+	asHandler(s, s.openPalette)
 	settle(tt)
 	if err := tt.Click("Go to Library"); err != nil {
 		t.Fatal(err)
@@ -885,7 +887,7 @@ func TestPalettePlaysACatalogTrackInItsAlbum(t *testing.T) {
 	if !ok {
 		t.Fatal("no Night Terror row")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	settle(tt)
@@ -917,7 +919,7 @@ func TestSearchPagePlaysATrackInItsAlbum(t *testing.T) {
 	}
 	// The row's cover, at its left edge: the title and the album column are
 	// links, the rest of the row plays.
-	tt.ClickAt(r.X+16, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + 16, Y: r.Y + r.H/2})
 	settle(tt)
 	select {
 	case req := <-rec.reqs:
@@ -928,3 +930,9 @@ func TestSearchPagePlaysATrackInItsAlbum(t *testing.T) {
 		t.Fatal("clicking a Search page track row played nothing")
 	}
 }
+
+// asHandler runs fn in s's window as a handler, on the tester's next frame
+// (the settle after it): a test that changes the Shell's state itself
+// does it as a click would, so the revision after shows it
+// (PORTING-1.0.md, aria.fm-gt8g).
+func asHandler(s *Shell, fn func()) { s.post(s.act(fn)) }

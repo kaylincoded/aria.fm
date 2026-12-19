@@ -22,7 +22,7 @@ func typeSearch(tt *ui.Tester, q string, debounce time.Duration) {
 func openSearch(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	return s, tt, calls
 }
@@ -122,7 +122,7 @@ func TestSearchCardNavigatesAndMenus(t *testing.T) {
 			t.Errorf("artist menu lacks %q: %q", want, tt.Texts())
 		}
 	}
-	s.closeMenu()
+	asHandler(s, func() { s.closeMenu() })
 	settle(tt)
 	if err := tt.Click("Night Verses"); err != nil {
 		t.Fatal(err)
@@ -247,9 +247,9 @@ func TestSearchRefocusesOnReturn(t *testing.T) {
 		t.Fatal("the field isn't focused on arrival")
 	}
 	typeSearch(tt, "night", searchDebounce)
-	s.navigate(route{kind: "album", id: "al-1"})
+	asHandler(s, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
-	s.nav.back()
+	asHandler(s, func() { s.nav.back() })
 	settle(tt)
 	tt.Frame()
 	if !p.focused {
@@ -270,7 +270,7 @@ func TestSearchRefocusesOnReturn(t *testing.T) {
 // (:83-111; aria.fm-i24e.19.49).
 func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 	s, tt, b := newHeldSearchShell(t, 1280, 800)
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	release := b.hold("ni")
 	defer release()
@@ -316,7 +316,7 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 	}
 	// Under two characters nothing is loading.
 	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
-	p.query = "n"
+	asHandler(s, func() { p.query = "n" })
 	settle(tt)
 	if p.loading || bars() > empty {
 		t.Errorf("one character: loading %v, skeleton pixels %d", p.loading, bars())
@@ -397,7 +397,7 @@ func TestSearchFloorCountsUTF16Units(t *testing.T) {
 		}
 		// The Search page.
 		s, tt, b := newHeldSearchShell(t, 1280, 800)
-		s.nav.reset("search")
+		asHandler(s, func() { s.nav.reset("search") })
 		settle(tt)
 		typeSearch(tt, c.q, searchDebounce)
 		if got := len(b.asked()); got != want {
@@ -406,7 +406,7 @@ func TestSearchFloorCountsUTF16Units(t *testing.T) {
 		// The palette: its catalog search, and the exit row that needs the
 		// same two.
 		s, tt, b = newHeldSearchShell(t, 1280, 800)
-		s.openPalette()
+		asHandler(s, s.openPalette)
 		settle(tt)
 		typeSearch(tt, c.q, paletteDebounce)
 		if got := len(b.asked()); got != want {
@@ -415,5 +415,57 @@ func TestSearchFloorCountsUTF16Units(t *testing.T) {
 		if got := tt.HasText("See all results for"); got != (want == 1) {
 			t.Errorf("palette, %q (%d UTF-16 units): exit row shown %v", c.q, c.units, got)
 		}
+	}
+}
+
+// The palette and the Search page build their rows again in a Watch on
+// the revision, and the Watch's apply bumps the revision when the rows
+// changed (aria.fm-gt8g). Rows built from what they built must come out
+// the same, or each revision asks for the next and the window never
+// rests: across a query the revisions stay few, and once the answer is in
+// nothing more is written or drawn.
+func TestSearchRowsSettle(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		open     func(s *Shell)
+		debounce time.Duration
+		rows     string
+	}{
+		{"search", func(s *Shell) { s.nav.reset("search") }, searchDebounce, "Top result"},
+		{"palette", (*Shell).openPalette, paletteDebounce, "Night Terror"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Idle: nothing plays, so nothing but the rows asks for a frame.
+			s, tt, _ := newTestShell(t, 1280, 800, true)
+			asHandler(s, func() { c.open(s) })
+			settle(tt)
+			at := s.rev.Peek()
+			typeSearch(tt, "night", c.debounce)
+			if !tt.HasText(c.rows) {
+				t.Fatalf("no %q: %q", c.rows, tt.Texts())
+			}
+			// Five letters, a debounce and an answer: a revision or a few
+			// for each. A loop is thousands.
+			if n := s.rev.Peek() - at; n > 60 {
+				t.Errorf("%d revisions across one query", n)
+			}
+			// Two seconds of frames: the field's caret blinks through them,
+			// which paints, and runs no binding.
+			rev, before := s.rev.Peek(), tt.Stats()
+			for range 120 {
+				tt.Frame()
+			}
+			after := tt.Stats()
+			t.Logf("over 120 idle frames: %d drawn, %d bindings run, %d made", after.Frames-before.Frames, after.Bindings-before.Bindings, after.Made-before.Made)
+			if n := s.rev.Peek() - rev; n != 0 {
+				t.Errorf("%d revisions with nothing happening", n)
+			}
+			if n := after.Bindings - before.Bindings; n != 0 {
+				t.Errorf("%d bindings run with nothing happening", n)
+			}
+			if n := after.Made - before.Made; n != 0 {
+				t.Errorf("%d nodes made with nothing happening", n)
+			}
+		})
 	}
 }
