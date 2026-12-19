@@ -360,7 +360,7 @@ func (s *Shell) queueHead(st *queuePanel) {
 func (s *Shell) findSomething(key string, fn func()) {
 	k := &s.k
 	ui.ButtonBase().Key(key).Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.BorderWidth(1),
-		s.lookOf(func() style.Attr {
+		s.themed(func() style.Attr {
 			return style.Of(style.Background(k.Card), style.BorderColor(k.Border), style.Hover(style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))))
 		})).Label("Find something to play").OnClick(s.act(fn)).Children(func() {
 		textSM.on(ui.Text("Find something to play")).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))

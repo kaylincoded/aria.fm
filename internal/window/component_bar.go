@@ -40,17 +40,11 @@ func (m *barMotion) shown(s *Shell) *barMotion {
 	return m
 }
 
-// lookOf is a style of theme tokens, states and all, that follows the
-// revision: the tokens move as a theme fades in, and the attributes of a
-// state are constants, so the bundle is made again as they move
-// (aria.fm-gt8g).
-func (s *Shell) lookOf(fn func() style.Attr) style.Attr { return style.Dynamic(bind(s, fn)) }
-
 // inkOf is a glyph's or a label's ink, rest, brightening to hover while
 // the button around it (made a Group) is under the pointer: the v0.11
 // `if b.Hovered() { ink = … }` (aria.fm-gt8g).
 func (s *Shell) inkOf(rest, hover func() style.Color) style.Attr {
-	return s.lookOf(func() style.Attr {
+	return s.themed(func() style.Attr {
 		return style.Of(style.TextColor(rest()), style.GroupHover(style.TextColor(hover())))
 	})
 }
@@ -157,9 +151,9 @@ func (s *Shell) nowPlayingBar() {
 				textXS.on(ui.Text(words)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.SingleLine(true))
 			})
 			ui.Show(func() bool { return last() != nil }, func() {
-				ui.Row().Key("bar-track").Style(barFill, style.Gap(12), style.Align(style.Center)).Disabled(idle).Children(func() {
+				ui.Row().Key("bar-track").Style(barFill, style.Gap(12), style.Align(style.Center)).Disabled(idle).DimDisabled(false).Children(func() {
 					s.barArtwork(last, idle)
-					col := ui.Column().Key("bar-text").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), barCell(idle, 100*time.Millisecond)).Disabled(idle)
+					col := ui.Column().Key("bar-text").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
 					col.Children(func() {
 						ui.Show(s.when(s.radioActive), func() {
 							// The button is inline in the cell, so it stands in one
@@ -203,7 +197,7 @@ func (s *Shell) nowPlayingBar() {
 							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", s.openArtistMenu)
 						})
 					})
-					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle)
+					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
 					heart.Children(func() {
 						// The hint shares the heart's cell from md, as its own
 						// span does (aria.fm-epux.4).
@@ -221,7 +215,7 @@ func (s *Shell) nowPlayingBar() {
 			// md:flex-1 md:max-w-2xl md:mx-auto: the cell grows, and centers
 			// the transport within it.
 			cell := ui.Row().Key("bar-transport").Style(style.Justify(style.Center), barCell(idle, 120*time.Millisecond),
-				style.When(md, barCenterStyle)).Disabled(idle)
+				style.When(md, barCenterStyle)).Disabled(idle).DimDisabled(false)
 			cell.Children(func() {
 				ui.Column().Style(style.Grow(1), style.MaxWidth(672), style.Align(style.Center)).Children(func() { s.transport(m, md, idle, parked) })
 			})
@@ -245,7 +239,7 @@ func (s *Shell) nowPlayingBar() {
 					// positionReadout withholds the time when nothing can
 					// vouch for it (aria.fm-a8t); the cell carries it in
 					// and out with the rest of the transient chrome.
-					read := ui.Row().Key("bar-time").Style(style.NoShrink(true), style.Margin(0, 4, 0, 0), barCell(idle, 140*time.Millisecond)).Disabled(idle)
+					read := ui.Row().Key("bar-time").Style(style.NoShrink(true), style.Margin(0, 4, 0, 0), barCell(idle, 140*time.Millisecond)).Disabled(idle).DimDisabled(false)
 					read.Children(func() {
 						ui.DynamicOn(uri, func(string) { s.positionReadout(ui.Untrack(last)) })
 					})
@@ -283,7 +277,7 @@ func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 	k := &s.k
 	album := s.text(func() string { return last().Album.Name })
 	art := ui.ButtonBase().Key("bar-art").Style(style.Width(56), style.Height(56), style.NoShrink(true), style.Radius(roundSM), style.Overflow(style.Clip), barArt(idle)).
-		Label(s.text(func() string { return "Go to album " + album() })).Tooltip(album).Disabled(idle)
+		Label(s.text(func() string { return "Go to album " + album() })).Tooltip(album).Disabled(idle).DimDisabled(false)
 	art.OnClick(s.act(func() {
 		t := last()
 		s.hintAlbum(&t.Album)
@@ -291,7 +285,9 @@ func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 	}))
 	s.onRightClick(art, func(at ui.Point) { s.openAlbumMenu(at, &last().Album) })
 	s.whileHovered(art, func() { s.warmAlbum(last().Album.ID) })
-	bmp := bind(s, func() *ui.Bitmap { return s.art.get(artURL(last().Album.Images, "small")) })
+	cover := s.text(func() string { return artURL(last().Album.Images, "small") })
+	s.art.onScreenAt(cover)
+	bmp := bind(s, func() *ui.Bitmap { return s.art.get(cover()) })
 	art.Children(func() {
 		// The fade is the button's, which stands in both states, so it
 		// starts where the cover already is (imgFade).
@@ -376,7 +372,7 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 				}))
 			})
 		})
-		s.glyph("previous", "skip-back", "Previous", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Disabled(off).
+		s.glyph("previous", "skip-back", "Previous", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Disabled(off).DimDisabled(false).
 			Style(style.Opacity(dimmed), controlSpring()).OnClick(s.act(func() {
 			s.runQuiet("previous", s.b.Previous)
 		}))
@@ -391,7 +387,7 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 			return label
 		})
 		play := ui.ButtonBase().Key("play").Style(style.Padding(8), style.Radius(roundFull),
-			s.lookOf(func() style.Attr {
+			s.themed(func() style.Attr {
 				return style.Of(style.Background(k.Primary), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9))))
 			}), controlSpring()).Label(label).KeepFocus()
 		play.OnClick(s.act(func() {
@@ -514,7 +510,7 @@ func (s *Shell) seekLine(m *barMotion, idle, parked func() bool) {
 	// cursor: pointer, as .slider gives it.
 	sl := ui.SliderBase(seek, 0, bind(s, dur), ui.SliderOptions{Step: 1000}).Key("seek").
 		Style(style.Cursor(style.CursorPointer), style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(14),
-			barCell(idle, 160*time.Millisecond)).Label("Seek").Disabled(off).
+			barCell(idle, 160*time.Millisecond)).Label("Seek").Disabled(off).DimDisabled(false).
 		// A click doesn't leave the line holding the focus — commitSeek
 		// blurs it: Space belongs to the transport. Tabbed to, it shows
 		// focus as hover does, the line thickening, never a ring

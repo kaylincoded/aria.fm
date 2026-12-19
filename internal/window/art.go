@@ -210,6 +210,7 @@ func (a *artwork) take(key string) (release func()) {
 		}
 		a.trim()
 		a.trimPalettes()
+		a.forget()
 	}
 }
 

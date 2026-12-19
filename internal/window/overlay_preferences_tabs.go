@@ -37,7 +37,7 @@ func (s *Shell) outlineButton(b ui.Element, disabled func() bool, faded float32)
 	k := &s.k
 	return b.Disabled(disabled).DimDisabled(false).Style(
 		mygostyle.BorderWidth(1),
-		s.restyle(func() mygostyle.Attr {
+		s.themed(func() mygostyle.Attr {
 			return mygostyle.Of(mygostyle.BorderColor(k.Border),
 				mygostyle.Hover(mygostyle.BorderColor(theme.WithAlpha(k.Border, 0.8))),
 				mygostyle.Disabled(mygostyle.BorderColor(k.Border)))
@@ -148,7 +148,7 @@ func (s *Shell) cacheTab(p *prefs) {
 					textXS.on(ui.Text("Remove all cached audio, cover art and metadata? Active playback will restart.")).Style(mygostyle.TextColor(s.tokenAlpha(&k.Foreground, 0.8)), mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0))
 					confirm := ui.ButtonBase().Key("cache-confirm").Style(mygostyle.Padding(4, 12, 4, 12), mygostyle.Radius(rounded)).
 						Label("Confirm").Disabled(busy).DimDisabled(false)
-					confirm.Style(s.restyle(func() mygostyle.Attr {
+					confirm.Style(s.themed(func() mygostyle.Attr {
 						return mygostyle.Of(mygostyle.Background(k.Destructive), mygostyle.TextColor(k.DestructiveFg),
 							mygostyle.Hover(mygostyle.Background(theme.WithAlpha(k.Destructive, 0.9))))
 					}), ui.LiveOpacity(func() float32 { return dim(busy(), 0.3) }))
@@ -345,7 +345,9 @@ func (s *Shell) accountProfile(p *prefs, profile *webapi.CurrentUser) {
 		ui.Row().Style(mygostyle.Gap(16), mygostyle.Align(mygostyle.Center)).Children(func() {
 			// profile.images[0], the picture sign-in warmed (warmAccount),
 			// shown once its bytes are in.
-			ui.DynamicOn(bind(s, func() *ui.Bitmap { return s.art.get(firstImage(profile.Images)) }), func(bmp *ui.Bitmap) {
+			avatar := s.text(func() string { return firstImage(profile.Images) })
+			s.art.onScreenAt(avatar)
+			ui.DynamicOn(bind(s, func() *ui.Bitmap { return s.art.get(avatar()) }), func(bmp *ui.Bitmap) {
 				if bmp != nil {
 					ui.Image(bmp).Fit(ui.Cover).Style(mygostyle.Width(64), mygostyle.Height(64), mygostyle.Radius(roundFull), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: mygostyle.RGBA(0, 0, 0, 0.3)}))
 					return
@@ -605,7 +607,7 @@ func (s *Shell) updateControls(p *prefs) {
 				// (aria.fm-qcdr).
 				ui.Show(s.when(func() bool { return (p.info == nil || p.info.Method != "installer") && s.relaunch != nil }), func() {
 					b := ui.ButtonBase().Key("restart-now").Style(mygostyle.Padding(4, 12, 4, 12), mygostyle.Radius(rounded)).Label("Restart now")
-					b.Style(s.restyle(func() mygostyle.Attr {
+					b.Style(s.themed(func() mygostyle.Attr {
 						return mygostyle.Of(mygostyle.Background(k.Primary), mygostyle.TextColor(k.PrimaryFg),
 							mygostyle.Hover(mygostyle.Background(theme.WithAlpha(k.Primary, 0.9))))
 					}))
@@ -947,7 +949,7 @@ func (s *Shell) volumeLevels(p *prefs, live func() bool) {
 				Label(m.label).Disabled(bind(s, func() bool { return !live() })).DimDisabled(false)
 			// segmentStyle's look, except that an option that takes no
 			// press does not brighten under the pointer.
-			b.Style(s.restyle(func() mygostyle.Attr {
+			b.Style(s.themed(func() mygostyle.Attr {
 				if current() == m.level {
 					return mygostyle.Of(mygostyle.Background(k.Secondary), mygostyle.TextColor(k.Foreground))
 				}
@@ -1056,7 +1058,7 @@ func (s *Shell) presetSelect(p *prefs, presets []eq.Preset) {
 
 	ui.Box().Style(mygostyle.NoShrink(true)).Children(func() {
 		b := ui.ButtonBase().Key("preset").Style(mygostyle.MinWidth(136), mygostyle.Padding(6, 10, 6, 10), mygostyle.Radius(rounded), mygostyle.Background(s.tokenOf(&k.Card)), mygostyle.BorderWidth(1), mygostyle.Cursor(mygostyle.CursorPointer)).Label("EQ preset")
-		b.Style(s.restyle(func() mygostyle.Attr {
+		b.Style(s.themed(func() mygostyle.Attr {
 			return mygostyle.Of(mygostyle.BorderColor(k.Border), mygostyle.Hover(mygostyle.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))))
 		}))
 		b.OnClick(s.act(func() {
@@ -1081,7 +1083,7 @@ func (s *Shell) presetSelect(p *prefs, presets []eq.Preset) {
 				ui.For(options, func(name string) string { return name }, func(name string) {
 					selected := s.when(func() bool { return name == value() })
 					row := ui.ButtonBase().Key("preset-"+name).Style(mygostyle.Padding(6, 10, 6, 10), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(s.text(func() string { return presetLabel(name) }))
-					row.Style(s.restyle(func() mygostyle.Attr {
+					row.Style(s.themed(func() mygostyle.Attr {
 						if selected() {
 							// Selected uses a tinted wash, like the rest of
 							// the app, not a solid fill.
@@ -1149,7 +1151,7 @@ func (s *Shell) primaryButton(key, label string, size textSize, radius float32, 
 	off := s.when(disabled)
 	b := ui.ButtonBase().Key(key).Style(mygostyle.Padding(6, 16, 6, 16), mygostyle.Radius(radius)).Label(label).
 		Disabled(off).DimDisabled(false)
-	b.Style(s.restyle(func() mygostyle.Attr {
+	b.Style(s.themed(func() mygostyle.Attr {
 		look := mygostyle.Of(mygostyle.Background(k.Primary), mygostyle.TextColor(k.PrimaryFg),
 			mygostyle.Hover(mygostyle.Background(theme.WithAlpha(k.Primary, 0.9))),
 			mygostyle.Disabled(mygostyle.Background(k.Primary)))

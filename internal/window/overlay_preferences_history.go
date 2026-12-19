@@ -203,7 +203,7 @@ func (s *Shell) historyDelete(p *prefs) {
 			ui.Show(func() bool { return do() != "" }, func() {
 				confirm := ui.ButtonBase().Key("history-delete-confirm").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(rounded)).
 					Label(do).Disabled(busy).DimDisabled(false)
-				confirm.Style(s.restyle(func() style.Attr {
+				confirm.Style(s.themed(func() style.Attr {
 					return style.Of(style.Background(k.Destructive), style.TextColor(k.DestructiveFg),
 						style.Hover(style.Background(theme.WithAlpha(k.Destructive, 0.9))))
 				}))
@@ -243,7 +243,7 @@ func (s *Shell) prefsButtonOf(key, glyph string, label func() string, disabled f
 	off := s.when(disabled)
 	b := ui.ButtonBase().Key(key).Style(style.Padding(6, 12, 6, 12), style.Radius(rounded), style.BorderWidth(1)).Label(label).
 		Disabled(off).DimDisabled(false)
-	b.Style(s.restyle(func() style.Attr {
+	b.Style(s.themed(func() style.Attr {
 		rest := theme.WithAlpha(k.MutedForeground, 0.9)
 		return style.Of(style.TextColor(rest), style.BorderColor(k.Border),
 			style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.Border, 0.8))),

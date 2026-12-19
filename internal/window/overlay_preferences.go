@@ -114,18 +114,12 @@ func (s *Shell) prefs() *prefs {
 // (aria.fm-gt8g). The theme's tokens move while a theme fades in, so a
 // color is a binding, never a value read as the view is made.
 
-// restyle is a style that follows the Shell's state: fn runs again on every
-// revision and returns the attributes to wear, states (s.Hover) included.
-func (s *Shell) restyle(fn func() style.Attr) style.Attr {
-	return style.Dynamic(bind(s, fn))
-}
-
 // inkHover is a control's ink at rest and under the pointer, given on the
 // control itself so the text and the glyphs inside inherit it. A disabled
 // control keeps its rest ink, as the 0.8.x app's `hover:` under
 // `disabled:` did.
 func (s *Shell) inkHover(rest, hover func() style.Color) style.Attr {
-	return s.restyle(func() style.Attr {
+	return s.themed(func() style.Attr {
 		return style.Of(style.TextColor(rest()), style.Hover(style.TextColor(hover())), style.Disabled(style.TextColor(rest())))
 	})
 }
@@ -379,7 +373,7 @@ func (s *Shell) prefsRail(p *prefs, sm bool) {
 			// The chosen tab is filled; the others brighten and take a
 			// fainter fill under the pointer. The glyph and the label inherit
 			// the ink.
-			b.Style(s.restyle(func() style.Attr {
+			b.Style(s.themed(func() style.Attr {
 				if p.tab == t.id {
 					return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground))
 				}
@@ -736,7 +730,7 @@ func (s *Shell) updateChannelRow(p *prefs) {
 // bright, the rest muted and brightening under the pointer.
 func (s *Shell) segmentStyle(chosen func() bool) style.Attr {
 	k := &s.k
-	return s.restyle(func() style.Attr {
+	return s.themed(func() style.Attr {
 		if chosen() {
 			return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground))
 		}
@@ -1005,7 +999,7 @@ func (s *Shell) themeTile(p *prefs, choice themeChoice, active func() bool) {
 			// height. The 74 is inside the 1px border of the span around
 			// it, so the border box is 76 (aria.fm-i24e.23).
 			tile := ui.Row().Style(style.Height(74+2), style.Align(style.Stretch), style.Radius(rounded), style.Overflow(style.Clip), style.BorderWidth(1), style.Background(choice.preview.background))
-			tile.Style(s.restyle(func() style.Attr {
+			tile.Style(s.themed(func() style.Attr {
 				if on() {
 					// border-primary ring-1 ring-primary: the ring is a 1px
 					// shadow outside the border, which takes no room.

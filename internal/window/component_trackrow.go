@@ -758,7 +758,7 @@ func (s *Shell) toggle(key string, glyph, label func() string, on func() bool, s
 	k := &s.k
 	label = s.text(label)
 	off := s.when(func() bool { return is(disabled) })
-	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(4)).Label(label).Tooltip(label).Disabled(off).KeepFocus()
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(4)).Label(label).Tooltip(label).Disabled(off).DimDisabled(false).KeepFocus()
 	b.Style(ui.LiveOpacity(func() float32 { return dim(off(), 0.4) })).Children(func() {
 		ui.Icon(bind(s, func() *ui.SVG { return icon(glyph()) })).Style(style.FontSize(size), s.themed(func() style.Attr {
 			if is(on) {

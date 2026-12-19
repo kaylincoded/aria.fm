@@ -142,7 +142,7 @@ func (s *Shell) curveNameRow(p *prefs) {
 			empty := func() bool { return name() == "" }
 			keep := ui.ButtonBase().Key("curve-save").Style(style.Padding(6, 14, 6, 14), style.Radius(roundFull), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).
 				Label("Save").Disabled(empty).DimDisabled(false)
-			keep.Style(s.restyle(func() style.Attr {
+			keep.Style(s.themed(func() style.Attr {
 				return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground),
 					style.Hover(style.Background(theme.WithAlpha(k.Foreground, 0.12))),
 					style.Disabled(style.Background(k.Secondary)))

@@ -184,6 +184,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 	ui.Column().Key("now-song").Children(func() {
 		art := ui.Box().Key("now-art").Style(style.Width(style.Fill), style.AspectRatio(1), style.Radius(roundSM), style.Overflow(style.Clip),
 			style.Background(s.color(func() style.Color { return k.Secondary })))
+		s.art.onScreen(artURL(t.Album.Images, "large"))
 		bmp := bind(s, func() *ui.Bitmap { return s.art.get(artURL(t.Album.Images, "large")) })
 		art.Children(func() {
 			o := imgFade(func() bool { return bmp() != nil })
@@ -265,8 +266,8 @@ func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff func() bool,
 		style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
 		ui.Row().Key("head").Style(style.Margin(0, 0, 10, 0), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			text10.on(ui.Text(strings.ToUpper(title))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
-			b := ui.ButtonBase().Key("link").Group().Label(linkLabel).Disabled(bind(s, linkOff))
-			b.Style(style.NoShrink(true), s.lookOf(func() style.Attr {
+			b := ui.ButtonBase().Key("link").Group().Label(linkLabel).Disabled(bind(s, linkOff)).DimDisabled(false)
+			b.Style(style.NoShrink(true), s.themed(func() style.Attr {
 				if linkOff() {
 					return style.Of(style.Cursor(style.CursorNotAllowed), style.Opacity(0.4))
 				}
@@ -278,7 +279,7 @@ func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff func() bool,
 				}
 			}))
 			b.Children(func() {
-				textXS.on(ui.Text(link)).Style(s.lookOf(func() style.Attr {
+				textXS.on(ui.Text(link)).Style(s.themed(func() style.Attr {
 					if linkOff() {
 						return style.TextColor(k.MutedForeground)
 					}
@@ -496,12 +497,19 @@ func (s *Shell) nowArtist(a *types.Artist) {
 		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 			pic := ui.Box().Key("pic").Style(style.Width(48), style.Height(48), style.NoShrink(true), style.Radius(roundFull), style.Overflow(style.Clip),
 				style.Background(s.color(func() style.Color { return k.Secondary })))
-			bmp := bind(s, func() *ui.Bitmap {
+			picURL := s.text(func() string {
 				full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
 				if full == nil {
-					return nil
+					return ""
 				}
-				return s.art.get(artURL(full.Images, "small"))
+				return artURL(full.Images, "small")
+			})
+			s.art.onScreenAt(picURL)
+			bmp := bind(s, func() *ui.Bitmap {
+				if u := picURL(); u != "" {
+					return s.art.get(u)
+				}
+				return nil
 			})
 			pic.Children(func() {
 				o := imgFade(func() bool { return bmp() != nil })

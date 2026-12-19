@@ -192,13 +192,6 @@ func (s *Shell) hoverFill(base, hover func() style.Color) style.Attr {
 	}))
 }
 
-// hoverInk is hoverFill for the text color.
-func (s *Shell) hoverInk(base, hover func() style.Color) style.Attr {
-	return style.Dynamic(bind(s, func() style.Attr {
-		return style.Of(style.TextColor(base()), style.Hover(style.TextColor(hover())))
-	}))
-}
-
 // themed is style.Dynamic of attributes made from Shell state, the theme's
 // colors most of all, for the states (Hover, GroupHover) whose attributes
 // must be constants (aria.fm-gt8g).

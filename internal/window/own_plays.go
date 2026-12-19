@@ -148,7 +148,7 @@ func (s *Shell) ownRow(own func() *history.Own, name string, room func() float32
 				s.navigate(route{kind: "stats", id: name})
 			}))
 			b.Children(func() {
-				textXS.on(ui.Text(link)).Style(style.NoWrap(true), s.lookOf(func() style.Attr {
+				textXS.on(ui.Text(link)).Style(style.NoWrap(true), s.themed(func() style.Attr {
 					return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
 				}))
 			})

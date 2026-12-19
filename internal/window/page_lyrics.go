@@ -75,7 +75,7 @@ func (s *Shell) lyricsPage(_ route) {
 		// put as the lyrics follow the track, and right-4 clears the
 		// scrollbar rather than sitting under it.
 		b := ui.ButtonBase().Key("close-lyrics").Group().Style(style.Position(style.Absolute), style.Right(16), style.Top(12), style.Padding(6), style.Radius(roundMD),
-			s.lookOf(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6))) })).
+			s.themed(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6))) })).
 			Label("Close lyrics").Tooltip("Close lyrics")
 		b.OnClick(s.act(s.closeLyrics))
 		b.Children(func() {
@@ -139,7 +139,7 @@ func (s *Shell) lyricsBody() {
 			s.lyricsShell("error", func() {
 				s.emptyState("empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
 					b := ui.ButtonBase().Key("retry").Style(style.Padding(6, 12, 6, 12), style.Radius(rounded),
-						s.lookOf(func() style.Attr {
+						s.themed(func() style.Attr {
 							return style.Of(style.Background(k.Secondary), style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.8))))
 						})).Label("Retry")
 					b.OnClick(s.act(func() {

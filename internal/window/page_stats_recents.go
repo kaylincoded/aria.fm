@@ -484,7 +484,9 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(14), style.Align(style.Center)).Children(func() {
 			text11.on(ui.Text(time.UnixMilli(p.PlayedAtMs).In(now.Location()).Format("3:04 PM"))).Style(style.Width(64), style.NoShrink(true), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(muted))
 			ui.Box().Style(style.Width(36), style.Height(36), style.NoShrink(true)).Children(func() {
-				bmp := bind(s, func() *ui.Bitmap { return s.art.get(artURL(track().Album.Images, "small")) })
+				cover := s.text(func() string { return artURL(track().Album.Images, "small") })
+				s.art.onScreenAt(cover)
+				bmp := bind(s, func() *ui.Bitmap { return s.art.get(cover()) })
 				ready := func() bool { return bmp() != nil }
 				fade := imgFade(ready)
 				ui.Show(ready, func() {

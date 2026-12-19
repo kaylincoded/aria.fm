@@ -203,7 +203,7 @@ func (s *Shell) devicesOpened() {
 					s.emptyState("devices-error", thinIcon("monitor-speaker", 1.25), 32,
 						"Couldn't load your devices", formatError(err, "Could not load devices"), func() {
 							ui.ButtonBase().Key("retry").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull),
-								s.lookOf(func() style.Attr {
+								s.themed(func() style.Attr {
 									return style.Of(style.Background(k.Secondary), style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.8))))
 								})).Label("Try again").
 								OnClick(s.act(func() {
@@ -326,7 +326,7 @@ func (s *Shell) deviceRow(st *devicesPanel, d *types.Device, here string, on boo
 	}
 	id := d.ID
 	ui.ButtonBase().Key("device-"+d.ID).Style(style.Padding(padY, padX, padY, padX), style.Gap(12), style.Radius(roundSM), style.Justify(style.Start), style.Align(style.Center),
-		s.lookOf(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6))) })).Label("Play on " + name).
+		s.themed(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6))) })).Label("Play on " + name).
 		OnClick(s.act(func() {
 			if st.moving == "" {
 				s.playOn(st, id, name)
@@ -380,7 +380,7 @@ func (s *Shell) devicesButton(key string, size, pad float32, named func() bool) 
 		return "Devices"
 	})
 	pill := func() bool { return named() && on() != nil }
-	b := ui.ButtonBase().Key(key).Group().Style(style.NoShrink(true), s.lookOf(func() style.Attr {
+	b := ui.ButtonBase().Key(key).Group().Style(style.NoShrink(true), s.themed(func() style.Attr {
 		if pill() {
 			// px-2.5, and the text's 16px line inside the plain button's
 			// height: pad + glyph + pad.
@@ -393,7 +393,7 @@ func (s *Shell) devicesButton(key string, size, pad float32, named func() bool) 
 		s.togglePanel(panelDevices)
 		s.moreOpen = false
 	}))
-	ink := s.lookOf(func() style.Attr {
+	ink := s.themed(func() style.Attr {
 		if on() != nil {
 			return style.TextColor(k.Primary)
 		}

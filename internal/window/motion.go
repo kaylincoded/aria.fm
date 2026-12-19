@@ -177,7 +177,7 @@ func barBox(idle func() bool, h func() float32, border func() s.Color) (s.Attr, 
 // barCell is NowPlayingBar's cell(): a transient cell rises and fades in
 // on its own beat when the bar grows, and leaves with everything else when
 // it collapses. A collapsed cell takes no pointer, as cell()'s
-// pointerEvents says: the caller gives the element .Disabled(idle).
+// pointerEvents says: the caller gives the element .Disabled(idle).DimDisabled(false).
 func barCell(idle func() bool, delay time.Duration) s.Attr {
 	pick := func(fade bool) func(float32) ui.Animation {
 		return func(float32) ui.Animation {

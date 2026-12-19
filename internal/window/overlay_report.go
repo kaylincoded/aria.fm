@@ -620,7 +620,7 @@ func (s *Shell) reportFooter(f *reportForm) {
 			off := s.when(func() bool { return f.sending || f.att == nil })
 			send := ui.ButtonBase().Key("report-send").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull)).
 				Label(label).Disabled(off).DimDisabled(false)
-			send.Style(s.restyle(func() style.Attr {
+			send.Style(s.themed(func() style.Attr {
 				return style.Of(style.Background(k.Primary), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9))))
 			}))
 			send.OnClick(s.act(s.sendReport))
@@ -648,7 +648,7 @@ func (s *Shell) reportSent(f *reportForm) {
 			b := ui.ButtonBase().Key("copy-ref").Style(style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy reference")
 			// The outline pill's hover, with a faint fill so the small pill
 			// reads as answering (aria.fm-gxdu.5).
-			b.Style(s.restyle(func() style.Attr {
+			b.Style(s.themed(func() style.Attr {
 				return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
 					style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
 			}))

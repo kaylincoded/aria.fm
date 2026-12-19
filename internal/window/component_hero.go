@@ -122,7 +122,7 @@ func (s *Shell) heroBackdrop(r func() route) {
 		f.want(u, c.Now())
 		switch {
 		case reduceMotion():
-			f.from, f.risen = "", true
+			f.from = ""
 		case f.from != "":
 			at := f.at
 			c.After(heroCrossfade+80*time.Millisecond, s.act(func() {

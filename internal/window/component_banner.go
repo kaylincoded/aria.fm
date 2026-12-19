@@ -144,7 +144,7 @@ func (s *Shell) connectionBanner() {
 			s.banner("warn", "loader-2", func(ink func() style.Color) {
 				ui.Spans(bind(s, func() []ui.Span { return reconnecting(ink()) })).Style(style.SingleLine(true), style.MinWidth(0))
 			}, func() {
-				b := ui.ButtonBase().Key("retry-now").Label("retry now").Disabled(busy).Group()
+				b := ui.ButtonBase().Key("retry-now").Label("retry now").Disabled(busy).DimDisabled(false).Group()
 				b.OnClick(s.act(s.retryConnect))
 				b.Style(ui.LiveOpacity(func() float32 { return dim(busy(), 0.4) })).Children(func() {
 					textXS.on(ui.Text("retry now")).Style(s.themed(func() style.Attr {
@@ -158,7 +158,7 @@ func (s *Shell) connectionBanner() {
 			}, func() {
 				b := ui.ButtonBase().Key("retry-now").Style(style.Padding(4, 10, 4, 10), style.Radius(rounded),
 					s.hoverFill(func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) }, func() style.Color { return theme.WithAlpha(k.Foreground, 0.15) })).
-					Label("Retry now").Disabled(busy)
+					Label("Retry now").Disabled(busy).DimDisabled(false)
 				b.OnClick(s.act(s.retryConnect))
 				b.Style(ui.LiveOpacity(func() float32 { return dim(busy(), 0.4) })).Children(func() {
 					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {

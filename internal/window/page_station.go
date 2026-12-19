@@ -194,7 +194,7 @@ func (s *Shell) stationHeader(name, cover string, loading bool, play func()) {
 				ui.ButtonBase().Key("play-station").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull),
 					s.libFill(func() style.Color { return k.Primary }, func() style.Color { return theme.WithAlpha(k.Primary, 0.9) }),
 					ui.LiveOpacity(opacity)).
-					Label("Play").Disabled(loading).
+					Label("Play").Disabled(loading).DimDisabled(false).
 					OnClick(s.act(play)).
 					Children(func() {
 						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {

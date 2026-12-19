@@ -52,7 +52,7 @@ func (s *Shell) signOutConfirm() {
 			})
 			out := ui.ButtonBase().Key("confirm").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull)).
 				Label(label).Disabled(busy).DimDisabled(false)
-			out.Style(s.restyle(func() style.Attr {
+			out.Style(s.themed(func() style.Attr {
 				return style.Of(style.Background(k.Primary), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9))))
 			}))
 			out.OnClick(s.act(func() {

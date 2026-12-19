@@ -333,7 +333,8 @@ func (s *Shell) pageStack() {
 				s.touch()
 			}
 		})
-		base.Disabled(func() bool { return covered() || blocked() != "" }).
+		// 1.0 dims a disabled element; the covered base was never dimmed.
+		base.Disabled(func() bool { return covered() || blocked() != "" }).DimDisabled(false).
 			Hidden(func() bool { return covered() && fade.Settled() }).
 			Children(func() {
 				// The base is the section's primary page; a section switch
@@ -360,7 +361,7 @@ func (s *Shell) pageStack() {
 				// A card that has faded out under another is hidden, and
 				// takes no input; it keeps its page, scroll and all, so it
 				// comes back as it was left (aria.fm-i24e.19.9).
-				card.Disabled(func() bool { return !front() }).
+				card.Disabled(func() bool { return !front() }).DimDisabled(false).
 					Hidden(func() bool { return !front() && cardFade.Settled() }).
 					Children(func() { s.page(r) })
 			})
@@ -474,19 +475,29 @@ func (s *Shell) navigate(r route) {
 // Selection has no rule in globals.css, so it stays MyGo's dark highlight
 // on every desktop. The desktop's text size is not appearance and still
 // arrives, in FontSize.
+//
+// v0.11 set it every frame; here it is set again as the tokens move (a
+// theme change, each step of a fade), as a new value, which is how the
+// window tells a change (aria.fm-gt8g). The desktop's text size is the
+// window's as the root mounts, before this theme replaces the system's:
+// read once, on purpose.
 func (s *Shell) focusTheme() {
 	c := ui.Current()
 	k := &s.k
-	t := &s.uiTheme
-	*t = *ui.DarkTheme()
-	t.FontSize = c.Theme().FontSize
-	t.Font, t.Text, t.Background = fontSans, k.Foreground, k.Background
-	t.Focus = theme.WithAlpha(k.Ring, 0.6)
-	t.Inverse, t.InverseText = k.Foreground, k.Background
-	t.Scrollbar = k.Border
-	t.TextMuted = theme.WithAlpha(k.MutedForeground, 0.6)
-	t.Accent, t.Border = k.Foreground, k.Border
-	c.SetTheme(t)
+	size := ui.Untrack(func() float32 { return c.Theme().FontSize })
+	ui.Watch(bind(s, func() theme.Tokens { return *k }), func(_, _ theme.Tokens) {
+		t := new(ui.Theme)
+		*t = *ui.DarkTheme()
+		t.FontSize = size
+		t.Font, t.Text, t.Background = fontSans, k.Foreground, k.Background
+		t.Focus = theme.WithAlpha(k.Ring, 0.6)
+		t.Inverse, t.InverseText = k.Foreground, k.Background
+		t.Scrollbar = k.Border
+		t.TextMuted = theme.WithAlpha(k.MutedForeground, 0.6)
+		t.Accent, t.Border = k.Foreground, k.Border
+		s.uiTheme = *t
+		c.SetTheme(t)
+	})
 }
 
 // sidebarPageNeed is the least room the labeled sidebar leaves the page:
@@ -528,7 +539,7 @@ func (s *Shell) pageWidth() float32 {
 // stacks by drawing order alone, and the panels are drawn at the window's
 // root after the bar, whose top they stop at, so the drawer is drawn after
 // them, at the root too, and stops where the bar starts this frame
-// (barNow) instead of being a child of the row. Nothing is above the row below xs: the title strip
+// (barTop) instead of being a child of the row. Nothing is above the row below xs: the title strip
 // needs xs.
 func (s *Shell) navDrawer() {
 	// The drawer also stands over the page where the labels can't stand
@@ -542,7 +553,7 @@ func (s *Shell) navDrawer() {
 	k := &s.k
 	ui.Show(s.when(func() bool { return s.navOpen }), func() {
 		ui.Row().Key("nav-drawer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0),
-			style.Bottom(bind(s, func() float32 { return s.barNow })), style.Align(style.Stretch)).Children(func() {
+			style.Bottom(s.barTop), style.Align(style.Stretch)).Children(func() {
 			ui.ButtonBase().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 				style.Background(bind(s, func() style.Color { return theme.WithAlpha(k.Scrim, 0.6) }))).Label("Close navigation").
 				OnClick(s.act(func() { s.navOpen = false }))

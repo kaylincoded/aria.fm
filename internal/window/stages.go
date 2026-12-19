@@ -63,7 +63,7 @@ func (s *Shell) signInStage() {
 					// inline-flex: the button hugs its label rather than
 					// taking the column's width.
 					busy := s.when(func() bool { return s.conn.busy })
-					b := ui.ButtonBase().Key("sign-in").Label(signInPrimary).Disabled(busy)
+					b := ui.ButtonBase().Key("sign-in").Label(signInPrimary).Disabled(busy).DimDisabled(false)
 					b.OnClick(s.act(s.signIn))
 					b.Style(style.Height(bandH), style.Padding(0, 20, 0, 18), style.Radius(roundFull), style.AlignSelf(style.Start),
 						s.chromeFill(func() style.Color { return k.Primary }, func() style.Color { return k.PrimaryHover }),
@@ -327,7 +327,7 @@ func (s *Shell) accountBlocked(state string) {
 			ui.Icon(thinIcon("alert-triangle", 1.25)).Style(style.FontSize(48), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
 			textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.TextAlign(style.Center))
 			textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.MaxWidth(384), style.TextAlign(style.Center))
-			b := ui.ButtonBase().Key("blocked-sign-out").Label("Sign out").Disabled(s.when(func() bool { return s.conn.busy }))
+			b := ui.ButtonBase().Key("blocked-sign-out").Label("Sign out").Disabled(s.when(func() bool { return s.conn.busy })).DimDisabled(false)
 			b.OnClick(s.act(func() {
 				s.confirmSignOut = true
 			}))

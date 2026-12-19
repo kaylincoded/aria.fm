@@ -617,6 +617,7 @@ func (s *Shell) frostSlice(slice ui.Element, heroURL string, stage func() ui.Rec
 // then: the artwork's arrival is a revision, which brings it in
 // (aria.fm-gt8g).
 func (s *Shell) pageArt(url string, side func() float32, fill style.Attr, none ...func()) {
+	s.art.onScreen(url)
 	bmp := bind(s, func() *ui.Bitmap { return s.art.sized(url, side()) })
 	ui.Show(func() bool { return bmp() != nil }, func() {
 		ui.Image(func() ui.ImageSource {

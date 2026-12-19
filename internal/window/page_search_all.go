@@ -425,6 +425,7 @@ func (s *Shell) searchTopCard(g *groupedResults, query string) {
 			ui.Box().Key("cover").Style(style.Width(96), style.Height(96), style.NoShrink(true), style.Radius(radius),
 				style.Background(s.color(func() style.Color { return k.Secondary })), style.Overflow(style.Clip)).Children(func() {
 				// The picture shows once its bytes are in.
+				s.art.onScreen(art)
 				ui.Show(s.when(func() bool { return s.art.sized(art, 96) != nil }), func() {
 					ui.Image(s.art.sized(art, 96)).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(name)
 				})

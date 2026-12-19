@@ -273,7 +273,7 @@ func (s *Shell) dialogButtons(op *playlistOps, label, busyLabel string, blocked 
 			style.Background(s.color(bg)),
 			style.Hover(style.Background(theme.WithAlpha(bg(), 0.9))),
 			style.Disabled(style.Background(bg()), style.Opacity(0.4))).
-			Label(label).Disabled(disabled).
+			Label(label).Disabled(disabled).DimDisabled(false).
 			OnClick(s.act(confirm)).
 			Children(func() {
 				textXS.on(ui.Text(s.text(func() string {

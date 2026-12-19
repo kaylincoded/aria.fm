@@ -223,7 +223,7 @@ func (s *Shell) groupInk(rest, hover func() style.Color) style.Attr {
 func (s *Shell) backForward() {
 	k := &s.k
 	step := func(key, label, tip string, can func() bool) ui.Element {
-		b := ui.ButtonBase().Key(key).Style(style.Padding(4, 0, 4, 0), style.Radius(rounded)).Label(label).Disabled(func() bool { return !can() }).Group()
+		b := ui.ButtonBase().Key(key).Style(style.Padding(4, 0, 4, 0), style.Radius(rounded)).Label(label).Disabled(func() bool { return !can() }).DimDisabled(false).Group()
 		b.Tooltip(func() string {
 			if can() {
 				return tip

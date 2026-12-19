@@ -127,7 +127,7 @@ type contentView struct {
 // which panels, dialogs and drawers are open.
 type chromeView struct {
 	k theme.Tokens
-	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
+	// uiTheme is MyGo's theme as the app last set it (focusTheme).
 	uiTheme ui.Theme
 	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,
 	// the default) until the user picks "rail" or "expanded", which then

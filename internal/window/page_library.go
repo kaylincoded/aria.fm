@@ -178,7 +178,7 @@ func (s *Shell) shuffleButton(q func() string) {
 				}
 				return 1
 			})).
-			Label(label).Disabled(shuffling).
+			Label(label).Disabled(shuffling).DimDisabled(false).
 			OnClick(s.act(func() { s.shuffleLibrary(q()) })).
 			Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {

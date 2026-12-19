@@ -73,7 +73,7 @@ func (s *Shell) signInFault(width func() float32) {
 				if !f.again {
 					return
 				}
-				b := ui.ButtonBase().Key("sign-in-again").Label(signInAgain).Disabled(s.when(func() bool { return s.conn.busy }))
+				b := ui.ButtonBase().Key("sign-in-again").Label(signInAgain).Disabled(s.when(func() bool { return s.conn.busy })).DimDisabled(false)
 				b.OnClick(s.act(s.signIn))
 				b.Style(style.Opacity(bind(s, func() float32 { return dim(s.conn.busy, 0.4) }))).Children(func() {
 					textPx(13).on(ui.Text(signInAgain)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Foreground })), style.Underline(true))

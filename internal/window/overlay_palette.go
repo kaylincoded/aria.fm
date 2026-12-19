@@ -587,6 +587,7 @@ func (s *Shell) paletteThumb(r *paletteRow) {
 	ui.Box().Key("thumb").Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(radius),
 		style.Background(s.color(func() style.Color { return k.Secondary })), style.Overflow(style.Clip)).Children(func() {
 		// The artwork shows once its bytes are in.
+		s.art.onScreen(url)
 		ui.Show(s.when(func() bool { return s.art.sized(url, 32) != nil }), func() {
 			ui.Image(s.art.sized(url, 32)).Fit(ui.Cover).Style(style.Width(32), style.Height(32))
 		})

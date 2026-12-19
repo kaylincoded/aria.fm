@@ -36,9 +36,8 @@ type nowPlaying struct {
 	seeking  float64 // ms the seek slider holds while dragged
 	dragging bool
 	// keyScrub is a hold that the arrows on the focused seek line began
-	// rather than the pointer, and keyUp that a key went up on it since the
-	// last frame: the change commits then (seekLine).
-	keyScrub, keyUp bool
+	// rather than the pointer (seekLine).
+	keyScrub bool
 }
 
 func (s *nowPlaying) durationMs() int {

@@ -489,7 +489,7 @@ func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nest
 				ui.Box().Key(i).Style(style.Height(1), style.Margin(4, -6, 4, -6), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.6) })))
 				continue
 			}
-			row := ui.ButtonBase().Key(i).Style(style.Height(menuRowH), style.Padding(0, 8, 0, 8), style.Radius(6)).Label(it.label).Disabled(it.disabled)
+			row := ui.ButtonBase().Key(i).Style(style.Height(menuRowH), style.Padding(0, 8, 0, 8), style.Radius(6)).Label(it.label).Disabled(it.disabled).DimDisabled(false)
 			switch {
 			case it.disabled:
 				row.Style(ui.LiveOpacity(0.4))
