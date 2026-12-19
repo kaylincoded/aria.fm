@@ -61,9 +61,9 @@ type lyricsState struct {
 	// range: a glide that stops anywhere else was stopped by the listener.
 	glideTo    float32
 	autoPaused bool
-	resumeAt          time.Time
-	resume            func()
-	placed            bool
+	resumeAt   time.Time
+	resume     func()
+	placed     bool
 	// active is the active line, a binding; -1 in pre-roll.
 	active func() int
 }
