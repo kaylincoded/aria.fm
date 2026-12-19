@@ -32,7 +32,12 @@ func (s *Shell) fadeTheme(ref string) {
 	from := s.k
 	s.applyTheme(ref)
 	t := s.theme()
-	t.fade = &themeFade{from: from, to: s.k, at: s.now}
+	// The fade starts on the first frame it steps, which draws the old
+	// theme, as a view transition's first frame is the old page's
+	// snapshot. Not from s.now: the revert of a failed save fades back
+	// from an update, which moves no s.now, and a stale start would cut
+	// the fade short (aria.fm-gt8g).
+	t.fade = &themeFade{from: from, to: s.k}
 	s.k = from
 	// The fade moves on the window's frame clock, which runs only while a
 	// fade does (aria.fm-gt8g): the loop stops when stepThemeFade says the
@@ -52,6 +57,9 @@ func (s *Shell) stepThemeFade(now time.Time) bool {
 	f := t.fade
 	if f == nil {
 		return false
+	}
+	if f.at.IsZero() {
+		f.at = now
 	}
 	p := float32(now.Sub(f.at)) / float32(themeFadeDur)
 	if p >= 1 || reduceMotion() {

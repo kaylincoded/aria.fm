@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // App.tsx's aria.sidebarMode and lib/zoom's key: the sidebar width and the
@@ -13,29 +15,38 @@ import (
 func TestUIPrefsSurviveARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.uiPrefs = loadUIPrefs(path)
-	s.applyUIPrefs()
+	s.update(func() {
+		s.uiPrefs = loadUIPrefs(path)
+		s.applyUIPrefs()
+	})
+	settle(tt)
 	if err := tt.Click("Collapse sidebar"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	s.zoomStep(+1, tt.Now())
+	s.update(func() { s.zoomStep(+1, ui.Current().Now()) })
+	settle(tt)
 
 	again, tt2, _ := newTestShell(t, 1280, 800, false)
-	again.uiPrefs = loadUIPrefs(path)
-	again.applyUIPrefs()
+	again.update(func() {
+		again.uiPrefs = loadUIPrefs(path)
+		again.applyUIPrefs()
+	})
+	settle(tt2)
 	if again.sidebarMode != "rail" {
 		t.Errorf("sidebar %q after a restart, want rail", again.sidebarMode)
 	}
 	if z := again.zoom(); z.factor != 1.1 || !z.announced.IsZero() {
 		t.Errorf("zoom %v (announced %v) after a restart, want 1.1 applied silently", z.factor, z.announced)
 	}
-	_ = tt2
 
 	// Back to the defaults: nothing stays stored.
-	again.sidebarMode = "auto"
-	again.saveUIPrefs()
-	again.zoomReset(tt.Now())
+	again.update(func() {
+		again.sidebarMode = "auto"
+		again.saveUIPrefs()
+		again.zoomReset(ui.Current().Now())
+	})
+	settle(tt2)
 	raw, _ := os.ReadFile(path)
 	if string(raw) != "{}\n" {
 		t.Errorf("defaults stored as %q", raw)

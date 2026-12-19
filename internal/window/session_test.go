@@ -76,9 +76,10 @@ func newTwoAccountShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *twoAccount
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), false)
+	tt, start := newTesterNow(s.view, w, h)
+	fixtureOn(s, start, false)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, b
 }
 
@@ -105,17 +106,21 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			// A session in use: a page open over the Library, a filter, a
 			// tab, the queue and lyrics open, a play pending, radio on,
 			// the user id and the profile in hand.
-			_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+			s.update(func() { _, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() }) })
 			typeFilter(t, tt, "sleep")
-			s.selectTab("albums")
-			s.navigate(route{kind: "album", id: "al-0"})
-			s.navigate(route{kind: "artist", id: "ar-dayseeker"})
+			s.update(func() {
+				s.selectTab("albums")
+				s.navigate(route{kind: "album", id: "al-0"})
+				s.navigate(route{kind: "artist", id: "ar-dayseeker"})
+			})
 			settle(tt)
-			s.queueOpen, s.queued = true, 3
-			s.radioOn, s.radioSeed = true, "seed"
-			s.autoplayOn, s.autoplayName = true, "An Album"
-			s.pendingPlayURI = "uri:pending"
-			s.paletteOpen = true
+			s.update(func() {
+				s.queueOpen, s.queued = true, 3
+				s.radioOn, s.radioSeed = true, "seed"
+				s.autoplayOn, s.autoplayName = true, "An Album"
+				s.pendingPlayURI = "uri:pending"
+				s.paletteOpen = true
+			})
 			settle(tt)
 			first := fixtureSongs[0]
 			if saved, known := s.isSaved(libTrack, first.ID); !saved || !known {
@@ -129,7 +134,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			}
 			pages := b.count("GetSavedTracks")
 
-			way.do(s)
+			s.update(func() { way.do(s) })
 			settle(tt)
 			if s.acct.signedIn || !tt.HasText(signInHeadline) {
 				t.Fatalf("not on the sign-in stage: %q", tt.Texts())
@@ -164,7 +169,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			}
 
 			b.second.Store(true)
-			s.signIn()
+			s.update(func() { s.signIn() })
 			settle(tt)
 			if !s.acct.signedIn {
 				t.Fatal("not signed in")
@@ -180,9 +185,11 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			if !tt.HasText("Liked Songs · 1 track") {
 				t.Errorf("the caption isn't the second account's: %q", tt.Texts())
 			}
-			_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
-			s.preferencesOpen = true
-			s.prefs().tab = "account"
+			s.update(func() {
+				_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+				s.preferencesOpen = true
+				s.prefs().tab = "account"
+			})
 			settle(tt)
 			if uid, _ := peek[string](s, "user:id"); uid != "second" {
 				t.Errorf("the user id, which decides whose playlists can be edited, is %q", uid)
@@ -201,7 +208,7 @@ func TestSignOutFromPreferencesClosesIt(t *testing.T) {
 	// Under xs there is no sidebar, so the tab's Sign out is the only one.
 	s, tt, b := newTwoAccountShell(t, 420, 760)
 	calls := b.calls
-	s.preferencesOpen = true
+	s.update(func() { s.preferencesOpen = true })
 	settle(tt)
 	if err := tt.Click("Account"); err != nil {
 		t.Fatal(err)
@@ -219,7 +226,7 @@ func TestSignOutFromPreferencesClosesIt(t *testing.T) {
 		t.Fatalf("the button doesn't say it is signing out: %q", tt.Texts())
 	}
 	// The session:state that SignOut emits.
-	s.acct.signedIn = false
+	s.update(func() { s.acct.signedIn = false })
 	settle(tt)
 	if err := tt.Click(signInPrimary); err != nil {
 		t.Fatal(err)
@@ -234,8 +241,10 @@ func TestSignOutFromPreferencesClosesIt(t *testing.T) {
 	if held.signingOut {
 		t.Error("the Preferences state that was open still says signingOut")
 	}
-	s.preferencesOpen = true
-	s.prefs().tab = "account"
+	s.update(func() {
+		s.preferencesOpen = true
+		s.prefs().tab = "account"
+	})
 	settle(tt)
 	if tt.HasText("Signing out…") || !tt.HasText("Sign out") {
 		t.Errorf("signed in again, the Account tab doesn't offer Sign out: %q", tt.Texts())
@@ -259,16 +268,18 @@ func TestAnswersForAnEndedSessionAreDropped(t *testing.T) {
 		return out, nil
 	}
 	b.mu.Unlock()
-	s.refreshSavedTracksTop()
-	s.invalidateSaved(libTrack, fixtureSongs[0].ID)
-	s.ensureKnown(libTrack, fixtureSongs[0].ID)
-	_, _, _ = load(s, "probe", func(b Backend) (*types.SavedTracksPage, error) { return b.GetSavedTracks(50, 0) })
+	s.update(func() {
+		s.refreshSavedTracksTop()
+		s.invalidateSaved(libTrack, fixtureSongs[0].ID)
+		s.ensureKnown(libTrack, fixtureSongs[0].ID)
+		_, _, _ = load(s, "probe", func(b Backend) (*types.SavedTracksPage, error) { return b.GetSavedTracks(50, 0) })
+	})
 	settle(tt)
 
-	s.signOut()
+	s.update(func() { s.signOut() })
 	settle(tt)
 	b.second.Store(true)
-	s.signIn()
+	s.update(func() { s.signIn() })
 	settle(tt)
 	b.hold.Store(nil)
 	openGate(gate)

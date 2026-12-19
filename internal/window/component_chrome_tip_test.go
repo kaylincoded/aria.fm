@@ -18,14 +18,14 @@ func TestRailControlsTipBeside(t *testing.T) {
 		if darwin {
 			tt.SetTitleBar(ui.TitleBar{Height: 66, Left: 88})
 		}
-		s.sidebarMode = "rail"
+		s.update(func() { s.sidebarMode = "rail" })
 		settle(tt)
 		for _, label := range []string{"Expand sidebar", "Library", "Search", "Sign out", "Preferences (" + modKeyName() + "+,)"} {
 			b, ok := tt.Find(label)
 			if !ok {
 				t.Fatalf("no %q", label)
 			}
-			tt.Move(b.X+b.W/2, b.Y+b.H/2)
+			tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			tt.Advance(2 * time.Second)
 			settle(tt)
 			// The tip's light fill, the theme's inverse, to the right.
@@ -40,7 +40,7 @@ func TestRailControlsTipBeside(t *testing.T) {
 			if light < 20 {
 				t.Errorf("darwin %v: %q has no tip beside it", darwin, label)
 			}
-			tt.Move(640, 400)
+			tt.MoveTo(ui.Point{X: 640, Y: 400})
 			tt.Advance(time.Second)
 			settle(tt)
 		}
@@ -54,9 +54,12 @@ func TestRailControlsTipBeside(t *testing.T) {
 // it, when it becomes the expand glyph.
 func TestRailToggleIsTheMonogram(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.sidebarMode = "rail"
+	s.update(func() { s.sidebarMode = "rail" })
 	settle(tt)
-	b, _ := tt.Find("Expand sidebar")
+	b, ok := tt.Find("Expand sidebar")
+	if !ok {
+		t.Fatalf("no %q: %q", "Expand sidebar", tt.Texts())
+	}
 	dot := func() int {
 		img := tt.Image()
 		n := 0
@@ -74,7 +77,7 @@ func TestRailToggleIsTheMonogram(t *testing.T) {
 	if dot() < 1 {
 		t.Error("the rail's toggle shows no monogram dot at rest")
 	}
-	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
 	if dot() >= 1 {
 		t.Error("hovered, the toggle still shows the monogram, not the expand glyph")

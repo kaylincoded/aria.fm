@@ -23,7 +23,11 @@ func TestThemePickCrossfades(t *testing.T) {
 	if other == "" {
 		t.Fatal("no second theme to pick")
 	}
-	s.chooseTheme(p, other)
+	// A handler's pick, run on the window's main thread as the click runs
+	// it: the fade's frame loop is the window's (aria.fm-gt8g).
+	s.post(s.act(func() {
+		s.chooseTheme(p, other)
+	}))
 	to := resolveTheme(other, s.theme().ctx).application.k.Background
 	if from == to {
 		t.Skip("the two themes share a background")
