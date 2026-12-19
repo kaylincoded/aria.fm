@@ -31,9 +31,9 @@ type toastItem struct {
 	kind   toastKind
 	icon   string
 	sticky bool
-	// until is when it leaves, on the frame clock: the frame that first
-	// draws a toast starts its countdown, so the end is told by the clock it
-	// was set from (aria.fm-i24e.26). Zero before that frame, and while a
+	// until is when it leaves, on the window's clock: the step after a
+	// toast is pushed starts its countdown, so the end is told by the clock
+	// it was set from (aria.fm-i24e.26). Zero before that step, and while a
 	// sticky one waits for the listener.
 	until time.Time
 	// action and act are the one thing a toast may offer to do about what
@@ -99,9 +99,10 @@ func (s *Shell) addToast(msg string, kind toastKind, icon string, sticky bool) i
 }
 
 // dismissToast takes a toast off the list. Into a list of its own, not in
-// place: a toast's x is clicked from inside the loop that draws the list,
+// place: v0.11 clicked a toast's x from inside the loop that drew the list,
 // which would otherwise read on through entries shifted under it and build
-// one toast twice (aria.fm-i24e.19.50).
+// one toast twice (aria.fm-i24e.19.50); a fresh slice also keeps the list
+// the stack last read whole.
 func (s *Shell) dismissToast(id int) {
 	out := make([]toastItem, 0, len(s.toasts.items))
 	for _, t := range s.toasts.items {
@@ -136,26 +137,26 @@ func (s *Shell) toastGlyph(icon string) (string, style.Color) {
 	return "x-circle", k.Destructive
 }
 
-// drawToasts is the toast stack: top right, newest last.
-func (s *Shell) drawToasts() {
-	c := ui.Current()
-	k := &s.k
-	now := c.Now()
-	// Start each new toast's countdown, expire, and arm sticky toasts at the
-	// first sign of the listener.
+// stepToasts starts each new toast's countdown, expires, and arms sticky
+// toasts at the first sign of the listener, a modifier held (mods). It
+// reports whether the list changed, and when the next toast leaves, zero
+// for none.
+func (s *Shell) stepToasts(now time.Time, mods bool) (changed bool, soonest time.Time) {
 	live := s.toasts.items[:0]
-	var soonest time.Time
 	for _, t := range s.toasts.items {
 		if !t.sticky && t.until.IsZero() {
 			t.until = now.Add(toastTTL)
 			if t.act != nil {
 				t.until = now.Add(toastStickyTTL)
 			}
+			changed = true
 		}
-		if t.sticky && t.until.IsZero() && c.Modifiers() != 0 {
+		if t.sticky && t.until.IsZero() && mods {
 			t.until = now.Add(toastStickyTTL)
+			changed = true
 		}
 		if !t.until.IsZero() && !now.Before(t.until) {
+			changed = true
 			continue
 		}
 		if !t.until.IsZero() && (soonest.IsZero() || t.until.Before(soonest)) {
@@ -164,71 +165,128 @@ func (s *Shell) drawToasts() {
 		live = append(live, t)
 	}
 	s.toasts.items = live
-	if len(live) == 0 {
-		return
+	return changed, soonest
+}
+
+// toastShown is what a toast's element is made from: a toast that takes a
+// new action is made anew.
+type toastShown struct {
+	id           int
+	msg          string
+	kind         toastKind
+	icon, action string
+	acts         bool
+}
+
+// drawToasts is the toast stack: top right, newest last. The shell calls it
+// once. The countdowns move as the list does, as a modifier is pressed,
+// and at the time the next toast leaves (aria.fm-gt8g).
+func (s *Shell) drawToasts() {
+	c := ui.Current()
+	due := ui.NewSignal(0)
+	cancel := func() {}
+	ui.OnCleanup(func() { cancel() })
+	type toastStep struct {
+		rev  uint64
+		due  int
+		mods bool
 	}
-	if !soonest.IsZero() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(soonest.Sub(now))
-	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
-	ui.Overlay(func() {
-		// max-w-sm: 384 is the most the stack takes, not what it takes. It
-		// is as wide as its widest toast, and from right-4 it has the rest
-		// of the window to be that in (aria.fm-i24e.19.32).
-		// TODO(mygo 1.0): .MaxWidth(min(384, w-16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		s.body(ui.Column()).Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.MaxWidth(min(384, w-16)), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for _, t := range live {
-				s.rig.toast(t.msg)
-				border, ink := k.Border, k.Foreground
-				switch t.kind {
-				case toastError:
-					border, ink = theme.WithAlpha(k.Destructive, 0.6), k.Destructive
-				case toastWarn:
-					border = theme.WithAlpha(k.Warning, 0.5)
-				}
-				id := t.id
-				// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .BorderColor(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				box := ui.Row().Key(id).Style(style.Padding(8, 12, 8, 12), style.Radius(roundMD), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.Gap(8), style.Align(style.Start))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if t.sticky && t.until.IsZero() && box.Hovered() {
-					s.armToast(id, now)
-				}
-				box.Children(func() {
-					glyph, color := s.toastGlyph(t.icon)
-					toastGlyphEl(glyph, color).Style(style.Margin(2, 0, 0, 0))
-					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textXS.on(ui.Text(t.msg)).Style(style.TextColor(ink), style.Grow(1), style.Basis(0), style.MinWidth(0))
-					if act := t.act; act != nil && t.action != "" {
-						a := ui.ButtonBase().Key("action").Style(style.NoShrink(true)).Label(t.action)
-						a.OnClick(func() {
-							s.dismissToast(id)
-							act()
-						})
-						a.Children(func() {
-							// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							textXS.on(ui.Text(t.action)).Style(style.TextColor(ink), style.FontWeight(500), style.Underline(true))
-						})
-					}
-					x := ui.ButtonBase().Key("dismiss").Style(style.Padding(2), style.Margin(-2)).Label("Dismiss")
-					op := float32(0.7)
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if x.Hovered() {
-						op = 1
-					}
-					x.OnClick(func() {
-						s.dismissToast(id)
-					})
-					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-					x.Style(ui.LiveOpacity(op)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Icon(icon("x")).Style(style.FontSize(12), style.TextColor(ink))
-					})
+	ui.Watch(func() toastStep {
+		s.follow()
+		return toastStep{s.rev.Peek(), due.Get(), c.Modifiers() != 0}
+	}, func(st, _ toastStep) {
+		now := c.Now()
+		changed, soonest := s.stepToasts(now, st.mods)
+		cancel()
+		cancel = func() {}
+		if !soonest.IsZero() {
+			cancel = c.After(soonest.Sub(now), func() { due.Update(func(n int) int { return n + 1 }) })
+		}
+		for _, t := range s.toasts.items {
+			s.rig.toast(t.msg)
+		}
+		if changed {
+			s.touch()
+		}
+	})
+	shown := bind(s, func() []toastShown {
+		out := make([]toastShown, len(s.toasts.items))
+		for i, t := range s.toasts.items {
+			out[i] = toastShown{t.id, t.msg, t.kind, t.icon, t.action, t.act != nil}
+		}
+		return out
+	})
+	size := c.Size()
+	ui.Show(func() bool { return len(shown()) > 0 }, func() {
+		ui.Overlay(func() {
+			// max-w-sm: 384 is the most the stack takes, not what it takes.
+			// It is as wide as its widest toast, and from right-4 it has the
+			// rest of the window to be that in (aria.fm-i24e.19.32).
+			s.body(ui.Column()).Style(style.Position(style.Absolute), style.Top(16), style.Right(16),
+				style.MaxWidth(func() float32 { return min(384, size.Get().Width-16) }), style.Gap(8)).Children(func() {
+				ui.For(shown, func(t toastShown) int { return t.id }, func(t toastShown) {
+					s.toastBox(t)
 				})
-			}
+			})
+		})
+	})
+}
+
+// toastBox is one toast.
+func (s *Shell) toastBox(t toastShown) {
+	k := &s.k
+	id := t.id
+	border := s.color(func() style.Color {
+		switch t.kind {
+		case toastError:
+			return theme.WithAlpha(k.Destructive, 0.6)
+		case toastWarn:
+			return theme.WithAlpha(k.Warning, 0.5)
+		}
+		return k.Border
+	})
+	ink := s.color(func() style.Color {
+		if t.kind == toastError {
+			return k.Destructive
+		}
+		return k.Foreground
+	})
+	box := ui.Row().Key(id).Style(style.Padding(8, 12, 8, 12), style.Radius(roundMD), style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.Gap(8), style.Align(style.Start))
+	// The pointer on a sticky toast is a sign of the listener: its
+	// countdown starts.
+	box.OnHover(func(in bool) {
+		if in {
+			s.act(func() { s.armToast(id, s.now) })()
+		}
+	})
+	box.Children(func() {
+		glyph, _ := s.toastGlyph(t.icon)
+		toastGlyphEl(glyph, s.color(func() style.Color { _, c := s.toastGlyph(t.icon); return c })).Style(style.Margin(2, 0, 0, 0))
+		textXS.on(ui.Text(t.msg)).Style(style.TextColor(ink), style.Grow(1), style.Basis(0), style.MinWidth(0))
+		if t.acts && t.action != "" {
+			a := ui.ButtonBase().Key("action").Style(style.NoShrink(true)).Label(t.action)
+			a.OnClick(s.act(func() {
+				var act func()
+				for _, it := range s.toasts.items {
+					if it.id == id {
+						act = it.act
+					}
+				}
+				s.dismissToast(id)
+				if act != nil {
+					act()
+				}
+			}))
+			a.Children(func() {
+				textXS.on(ui.Text(t.action)).Style(style.TextColor(ink), style.FontWeight(500), style.Underline(true))
+			})
+		}
+		x := ui.ButtonBase().Key("dismiss").Style(style.Padding(2), style.Margin(-2), style.Opacity(0.7), style.Hover(style.Opacity(1))).Label("Dismiss")
+		x.OnClick(s.act(func() {
+			s.dismissToast(id)
+		}))
+		x.Children(func() {
+			ui.Icon(icon("x")).Style(style.FontSize(12), style.TextColor(ink))
 		})
 	})
 }
@@ -242,10 +300,11 @@ func (s *Shell) armToast(id int, now time.Time) {
 }
 
 // toastGlyphEl is the toast's leading glyph; the spinner icon spins
-// (animate-spin), the rest stand still.
-func toastGlyphEl(glyph string, ink style.Color) ui.Element {
+// (animate-spin), the rest stand still. ink is a color binding; the
+// spinner takes its color as it is made.
+func toastGlyphEl(glyph string, ink func() style.Color) ui.Element {
 	if glyph == "loader-2" {
-		return loaderSpin(13, ink)
+		return loaderSpin(13, ui.Untrack(ink))
 	}
 	return ui.Icon(icon(glyph)).Style(style.FontSize(13), style.TextColor(ink), style.NoShrink(true))
 }

@@ -62,8 +62,9 @@ func enough(have, want int) bool { return have == 0 || want != 0 && have >= want
 
 // sized returns the cover at url for a square box side DIPs a side, or nil
 // while it loads or when it can't, as get does. side is the box's size in
-// this frame's DIPs, 0 for a box not laid out yet: it is new this frame, has
-// the size the next one, and its cover is asked for then.
+// DIPs, 0 for a box not laid out yet: the binding that asks reads the box's
+// size, runs again once it has one, and its cover is asked for then
+// (aria.fm-gt8g).
 func (a *artwork) sized(url string, side float32) *ui.Bitmap {
 	if url == "" {
 		return nil
@@ -78,8 +79,6 @@ func (a *artwork) sized(url string, side float32) *ui.Bitmap {
 		a.used(url)
 	case ok:
 		a.asking(url)
-	case !a.hold:
-		a.wait(url)
 	}
 	return bmp
 }
@@ -93,13 +92,10 @@ func (a *artwork) ask(url string, px int) *ui.Bitmap {
 			return nil
 		}
 		a.used(url)
-		if h := a.held[url]; h != nil && !h.pinned && !enough(h.px, px) && !a.hold {
+		if h := a.held[url]; h != nil && !h.pinned && !enough(h.px, px) {
 			a.grow(url, px)
 		}
 		return bmp
-	}
-	if a.hold {
-		return nil
 	}
 	a.m[url] = nil
 	a.start(url, func() (func(), bool) {
@@ -152,21 +148,10 @@ func (a *artwork) grow(url string, px int) {
 	})
 }
 
-// wait notes a cover whose box has no size yet, and asks for the frame that
-// gives it one. Once: a box that never gets a size draws nothing, and must
-// not keep the window building.
-func (a *artwork) wait(url string) {
-	if !a.waited[0][url] && !a.waited[1][url] && a.nudged != a.frame {
-		a.nudged = a.frame
-		a.update(func() {})
-	}
-	a.waited[0][url] = true
-}
-
 // watch has root's painter say how many of the window's pixels a DIP is, the
-// display's scale times the zoom, which only a painter knows. A frame built
-// for another scale (the first, a zoom step, a window moved to another
-// display) is built again.
+// display's scale times the zoom, which only a painter knows. A scale that
+// changes (the first paint, a zoom step, a window moved to another display)
+// wakes the bindings that asked for a size.
 func (a *artwork) watch(root ui.Element) {
 	root.Draw(func(p *ui.Painter, _ ui.Rect) {
 		if sc := p.Scale(); sc != a.scale {

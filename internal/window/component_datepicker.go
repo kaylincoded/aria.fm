@@ -134,37 +134,64 @@ func (d *datePicker) finish() {
 	}
 }
 
-// drawDates draws the calendar over everything else while it is open.
+// datesShape is what the calendar's squares are made for: the month shown,
+// today, the first play's day, and whether the window is narrow. A pick
+// moves only bindings; any of these makes the panel anew.
+type datesShape struct {
+	month, today, first time.Time
+	narrow              bool
+}
+
+// drawDates draws the calendar over everything else while it is open. The
+// shell calls it once (aria.fm-gt8g).
 func (s *Shell) drawDates() {
 	c := ui.Current()
 	d := &s.dates
-	if !d.open {
-		return
-	}
-	k := &s.k
-	today := dayNoon(c.Now())
-	if d.month.IsZero() {
-		d.month = monthOf(today)
-	}
-	// Nothing before the first play: an empty history has only today.
-	first := today
-	if ms, done, err := load(s, "stats:first-play", func(b Backend) (int64, error) { return b.StatsFirstPlay() }); !done || err != nil {
-		first = time.Time{}
-	} else if ms > 0 {
-		first = dayNoon(time.UnixMilli(ms).In(today.Location()))
-	}
-	allowed := func(day time.Time) bool { return !day.After(today) && (first.IsZero() || !day.Before(first)) }
+	size := c.Size()
+	today := func() time.Time { s.follow(); return dayNoon(c.Now()) }
+	shape := bind(s, func() datesShape {
+		t := today()
+		// Nothing before the first play: an empty history has only today.
+		first := t
+		if ms, done, err := load(s, "stats:first-play", func(b Backend) (int64, error) { return b.StatsFirstPlay() }); !done || err != nil {
+			first = time.Time{}
+		} else if ms > 0 {
+			first = dayNoon(time.UnixMilli(ms).In(t.Location()))
+		}
+		month := d.month
+		if month.IsZero() {
+			// With nothing chosen it opens on this month.
+			month = monthOf(t)
+		}
+		return datesShape{month, t, first, size.Get().Width < bpXS}
+	})
+	ui.Show(s.when(func() bool { return d.open }), func() {
+		ui.Overlay(func() {
+			shut := s.act(func() { d.open = false })
+			// A press anywhere else closes it and chooses nothing.
+			catcher := ui.ButtonBase().Key("dates-catcher").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label("Close the calendar").
+				OnClick(shut).OverlayShortcut(0, ui.KeyEscape, shut)
+			s.onRightClick(catcher, func(ui.Point) { d.open = false })
+			ui.DynamicOn(shape, func(sh datesShape) {
+				s.datesPanel(d, sh, size, shut)
+			})
+		})
+	})
+}
 
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	ww, wh := c.Size()
-	narrow := ww < bpXS
-	width, pad, step := float32(datesWidth), float32(datesPad), float32(statsCalStep)
+// datesPanel is the open calendar, made for sh.
+func (s *Shell) datesPanel(d *datePicker, sh datesShape, size ui.Reader[ui.Size], shut func()) {
+	k := &s.k
+	today, first := sh.today, sh.first
+	allowed := func(day time.Time) bool { return !day.After(today) && (first.IsZero() || !day.Before(first)) }
+	width := func() float32 { return float32(datesWidth) }
+	pad, step := float32(datesPad), float32(statsCalStep)
 	foot := float32(datesFoot)
-	if narrow {
-		// As wide as the window less its margins, its steps and buttons
-		// as tall as its days.
+	if sh.narrow {
+		// As wide as the window less its margins, its steps and buttons as
+		// tall as its days.
 		pad, step, foot = 12, statsCalRow, statsCalRow
-		width = ww - 2*libraryPadX(ww)
+		width = func() float32 { ww := size.Get().Width; return ww - 2*libraryPadX(ww) }
 	}
 	// Its height, with the line around it.
 	high := 2 + 2*pad + step + 12 + datesHead + datesGap + statsCalWeeks*statsCalRow + (statsCalWeeks-1)*datesGap
@@ -173,129 +200,117 @@ func (s *Shell) drawDates() {
 	}
 	// Under the control, from its left edge; from its right where that
 	// would run off the window.
-	x := d.anchor.X
-	if x+width > ww-8 {
-		x = d.anchor.X + d.anchor.W - width
-	}
-	if narrow {
-		x = libraryPadX(ww)
-	}
-	x = max(x, 8)
-	y := d.anchor.Y + d.anchor.H + datesBelow
-	if y+high > wh-8 {
-		y = max(8, wh-8-high)
-	}
-
-	ui.Overlay(func() {
-		// A press anywhere else closes it and chooses nothing.
-		catcher := ui.ButtonBase().Key("dates-catcher").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label("Close the calendar")
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-		if catcher.Clicked() || catcher.RightClicked() || catcher.OverlayShortcut(0, ui.KeyEscape) {
-			d.open = false
-			return
+	left := func() float32 {
+		ww := size.Get().Width
+		if sh.narrow {
+			return max(libraryPadX(ww), 8)
 		}
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		panel := s.body(ui.Column().Key("dates")).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(width), style.Padding(pad), style.Gap(12), style.Radius(roundXL), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.5)})).Label("Choose a date")
-		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-		if panel.Shortcut(0, ui.KeyEscape) {
-			d.open = false
-			return
+		x := d.anchor.X
+		if x+width() > ww-8 {
+			x = d.anchor.X + d.anchor.W - width()
 		}
-		panel.Children(func() {
-			earliest := first.IsZero() || d.month.Year() > first.Year() || d.month.Year() == first.Year() && d.month.Month() > first.Month()
-			latest := d.month.Year() < today.Year() || d.month.Year() == today.Year() && d.month.Month() < today.Month()
-			ui.Row().Key("dates-month").Style(style.Height(step), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if s.statsStep("dates-earlier", "Earlier month", "chevron-left", step, !earliest) {
-					d.month = d.month.AddDate(0, -1, 0)
-				}
-				textSM.on(ui.Text(d.month.Format("January 2006"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
-				if s.statsStep("dates-later", "Later month", "chevron-right", step, !latest) {
-					d.month = d.month.AddDate(0, 1, 0)
+		return max(x, 8)
+	}
+	top := func() float32 {
+		wh := size.Get().Height
+		y := d.anchor.Y + d.anchor.H + datesBelow
+		if y+high > wh-8 {
+			y = max(8, wh-8-high)
+		}
+		return y
+	}
+	panel := s.body(ui.Column().Key("dates")).Style(style.Position(style.Absolute), style.Left(left), style.Top(top), style.Width(width), style.Padding(pad), style.Gap(12), style.Radius(roundXL),
+		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.5)})).Label("Choose a date")
+	panel.OnShortcut(0, ui.KeyEscape, shut)
+	panel.Children(func() {
+		month := sh.month
+		earliest := first.IsZero() || month.Year() > first.Year() || month.Year() == first.Year() && month.Month() > first.Month()
+		latest := month.Year() < today.Year() || month.Year() == today.Year() && month.Month() < today.Month()
+		ui.Row().Key("dates-month").Style(style.Height(step), style.Gap(8), style.Align(style.Center)).Children(func() {
+			s.statsStep("dates-earlier", "Earlier month", "chevron-left", step, !earliest, s.act(func() {
+				d.month = month.AddDate(0, -1, 0)
+			}))
+			textSM.on(ui.Text(month.Format("January 2006"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
+			s.statsStep("dates-later", "Later month", "chevron-right", step, !latest, s.act(func() {
+				d.month = month.AddDate(0, 1, 0)
+			}))
+		})
+		ui.Column().Key("dates-grid").Style(style.Gap(datesGap)).Children(func() {
+			ui.Row().Key("dates-weekdays").Style(style.Height(datesHead), style.Gap(datesGap), style.Align(style.Center)).Children(func() {
+				for i, head := range [7]string{"M", "T", "W", "T", "F", "S", "S"} {
+					text10.on(ui.Text(head).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.TextAlign(style.Center), style.LetterSpacing(0.1*text10.px), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.NoWrap(true))
 				}
 			})
-			ui.Column().Key("dates-grid").Style(style.Gap(datesGap)).Children(func() {
-				ui.Row().Key("dates-weekdays").Style(style.Height(datesHead), style.Gap(datesGap), style.Align(style.Center)).Children(func() {
-					for i, head := range [7]string{"M", "T", "W", "T", "F", "S", "S"} {
-						// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						text10.on(ui.Text(head).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.TextAlign(style.Center), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.NoWrap(true))
+			// Six weeks' room whatever the month, so the calendar is one
+			// height and its buttons stay where they are.
+			from := statsMonday(month)
+			for week := range statsCalWeeks {
+				ui.Row().Key(week).Style(style.Height(statsCalRow), style.Gap(datesGap), style.Align(style.Stretch)).Children(func() {
+					for i := range 7 {
+						s.datesDay(d, month, from.AddDate(0, 0, week*7+i), allowed)
 					}
 				})
-				// Six weeks' room whatever the month, so the calendar is
-				// one height and its buttons stay where they are.
-				from := statsMonday(d.month)
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for week := range statsCalWeeks {
-					ui.Row().Key(week).Style(style.Height(statsCalRow), style.Gap(datesGap), style.Align(style.Stretch)).Children(func() {
-						for i := range 7 {
-							s.datesDay(d, from.AddDate(0, 0, week*7+i), allowed)
-						}
-					})
-				}
-			})
-			if d.ranged {
-				s.datesFoot(d, today, foot)
 			}
 		})
+		if d.ranged {
+			s.datesFoot(d, today, foot)
+		}
 	})
 }
 
-// datesDay is one square of the calendar.
-func (s *Shell) datesDay(d *datePicker, day time.Time, allowed func(time.Time) bool) {
+// datesDay is one square of the calendar shown for month.
+func (s *Shell) datesDay(d *datePicker, month, day time.Time, allowed func(time.Time) bool) {
 	k := &s.k
 	date := day.Format(time.DateOnly)
-	cell := func(e ui.Element) ui.Element {
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Basis is an attribute now: put s.Basis(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-		return e.Grow(1).Basis(0).MinWidth(0).Radius(6).Justify(style.Center).AlignItems(style.Center).BorderWidth(1)
-	}
+	cell := style.Of(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.Justify(style.Center), style.Align(style.Center), style.BorderWidth(1))
 	// A month shows its own days only; another month's keep their room.
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if day.Month() != d.month.Month() {
-		cell(ui.Row().Key("dates-none-" + date)).BorderColor(style.Color{})
+	if day.Month() != month.Month() {
+		ui.Row().Key("dates-none-"+date).Style(cell, style.BorderColor(style.Color{}))
 		return
 	}
 	text := itoa(day.Day())
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !allowed(day) {
-		cell(ui.Row().Key("dates-off-" + date)).BorderColor(k.Muted).Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
+		ui.Row().Key("dates-off-"+date).Style(cell, style.BorderColor(s.color(func() style.Color { return k.Muted }))).Children(func() {
+			textXS.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })))
 		})
 		return
 	}
-	end := !d.from.IsZero() && day.Equal(d.from) || !d.to.IsZero() && day.Equal(d.to)
-	within := !d.from.IsZero() && !d.to.IsZero() && day.After(d.from) && day.Before(d.to)
-	ground, ink, state := k.Muted, k.Foreground, ""
-	switch {
-	case end:
-		ground, ink, state = k.Foreground, k.Background, ", chosen"
-	case within:
-		ground, state = theme.WithAlpha(k.Foreground, 0.18), ", in the period"
-	}
-	label := day.Format("Mon, Jan 2") + state
-	b := cell(ui.ButtonBase().Key("dates-day-" + date)).Background(ground).Label(label).Cursor(style.CursorPointer)
-	// The outline is always there and shows under the pointer, so no day
-	// takes its width from its neighbors.
-	edge := style.Color{}
-	if b.Hovered() && !end {
-		edge = k.Foreground
-	}
-	b.BorderColor(edge)
-	if b.Clicked() {
-		d.pick(day)
-	}
+	end := func() bool { return !d.from.IsZero() && day.Equal(d.from) || !d.to.IsZero() && day.Equal(d.to) }
+	within := func() bool { return !d.from.IsZero() && !d.to.IsZero() && day.After(d.from) && day.Before(d.to) }
+	label := s.text(func() string {
+		state := ""
+		switch {
+		case end():
+			state = ", chosen"
+		case within():
+			state = ", in the period"
+		}
+		return day.Format("Mon, Jan 2") + state
+	})
+	b := ui.ButtonBase().Key("dates-day-"+date).Style(cell, style.Cursor(style.CursorPointer), s.themed(func() style.Attr {
+		ground := k.Muted
+		switch {
+		case end():
+			ground = k.Foreground
+		case within():
+			ground = theme.WithAlpha(k.Foreground, 0.18)
+		}
+		// The outline is always there and shows under the pointer, so no
+		// day takes its width from its neighbors.
+		if end() {
+			return style.Of(style.Background(ground), style.BorderColor(style.Color{}))
+		}
+		return style.Of(style.Background(ground), style.BorderColor(style.Color{}), style.Hover(style.BorderColor(k.Foreground)))
+	})).Label(label)
+	b.OnClick(s.act(func() { d.pick(day) }))
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textXS.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(ink))
+		textXS.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color {
+			if end() {
+				return k.Background
+			}
+			return k.Foreground
+		})))
 	})
 }
 
@@ -303,23 +318,34 @@ func (s *Shell) datesDay(d *datePicker, day time.Time, allowed func(time.Time) b
 // Show once there are two days to show.
 func (s *Shell) datesFoot(d *datePicker, today time.Time, high float32) {
 	k := &s.k
-	lines := []string{"Choose the first day."}
-	switch {
-	case !d.from.IsZero() && !d.to.IsZero():
-		n := statsDaysBetween(d.from, d.to) + 1
-		lines = []string{dayWords(d.from, today) + " to " + dayWords(d.to, today) + " · " + plural(n, "day")}
-		if n == 1 {
-			lines = []string{dayWords(d.from, today) + " · 1 day"}
+	lines := func() []string {
+		switch {
+		case !d.from.IsZero() && !d.to.IsZero():
+			n := statsDaysBetween(d.from, d.to) + 1
+			if n == 1 {
+				return []string{dayWords(d.from, today) + " · 1 day"}
+			}
+			return []string{dayWords(d.from, today) + " to " + dayWords(d.to, today) + " · " + plural(n, "day")}
+		case !d.from.IsZero():
+			return []string{dayWords(d.from, today) + " to …", "Choose the last day."}
 		}
-	case !d.from.IsZero():
-		lines = []string{dayWords(d.from, today) + " to …", "Choose the last day."}
+		return []string{"Choose the first day."}
 	}
+	line := func(i int) func() string {
+		return s.text(func() string {
+			if l := lines(); i < len(l) {
+				return l[i]
+			}
+			return ""
+		})
+	}
+	muted := s.color(func() style.Color { return k.MutedForeground })
 	ui.Row().Key("dates-foot").Style(style.Height(high), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Column().Key("dates-chosen").Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-			for i, line := range lines {
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(line).Key(i)).Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true))
-			}
+			textXS.on(ui.Text(line(0)).Key(0)).Style(style.FontFeatures("tnum"), style.TextColor(muted), style.SingleLine(true))
+			ui.Show(s.when(func() bool { return len(lines()) > 1 }), func() {
+				textXS.on(ui.Text(line(1)).Key(1)).Style(style.FontFeatures("tnum"), style.TextColor(muted), style.SingleLine(true))
+			})
 		})
 		// 28 high, and as tall as a day where the days are the room there
 		// is.
@@ -327,40 +353,26 @@ func (s *Shell) datesFoot(d *datePicker, today time.Time, high float32) {
 		if high > datesFoot {
 			tall = high
 		}
-		button := func(key, label string, solid bool) bool {
-			b := ui.ButtonBase().Key(key).Style(style.NoShrink(true), style.Height(tall), style.Padding(0, 12, 0, 12), style.Radius(rounded), style.Justify(style.Center), style.Align(style.Center)).Label(label)
-			ink := k.MutedForeground
-			if solid {
-				ink = k.Background
-				bg := k.Foreground
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					bg = theme.WithAlpha(k.Foreground, 0.9)
-				}
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(bg)
-			} else {
-				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-				b.BorderWidth(1).BorderColor(k.Border)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					ink = k.Foreground
-				}
-			}
-			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(label)).Style(style.TextColor(ink), style.NoWrap(true))
+		button := func(key, label string, solid bool, onClick func()) {
+			b := ui.ButtonBase().Key(key).Group().Style(style.NoShrink(true), style.Height(tall), style.Padding(0, 12, 0, 12), style.Radius(rounded), style.Justify(style.Center), style.Align(style.Center)).Label(label)
+			ink := s.themed(func() style.Attr {
+				return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)))
 			})
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			return b.Clicked()
+			if solid {
+				b.Style(s.hoverFill(func() style.Color { return k.Foreground }, func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) }))
+				ink = style.TextColor(s.color(func() style.Color { return k.Background }))
+			} else {
+				b.Style(style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })))
+			}
+			b.OnClick(s.act(onClick))
+			b.Children(func() {
+				textXS.on(ui.Text(label)).Style(ink, style.NoWrap(true))
+			})
 		}
-		if button("dates-cancel", "Cancel", false) {
-			d.open = false
-		}
+		button("dates-cancel", "Cancel", false, func() { d.open = false })
 		// One day chosen is nothing to show yet.
-		if !d.from.IsZero() && !d.to.IsZero() && button("dates-show", "Show", true) {
-			d.finish()
-		}
+		ui.Show(s.when(func() bool { return !d.from.IsZero() && !d.to.IsZero() }), func() {
+			button("dates-show", "Show", true, d.finish)
+		})
 	})
 }

@@ -72,47 +72,41 @@ func faultCopy(err error) (title, hint string) {
 // pageFault draws the page for a load that failed with err: EmptyState's
 // geometry, and under it the way back and the top of the Library for a
 // missing page, the way back for a withheld one, and Try again for a
-// failed load, which runs retry.
+// failed load, which runs retry. err is fixed for the element's life: a
+// page whose load fails anew makes it anew.
 func (s *Shell) pageFault(err error, retry func()) {
 	title, hint := faultCopy(err)
 	fault := faultOf(err)
 	s.emptyState("error", nil, 0, title, hint, func() {
 		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 			if fault == faultLoad {
-				if s.faultButton("retry", "Try again") {
-					retry()
-				}
+				s.faultButton("retry", "Try again", retry)
 				return
 			}
-			if s.faultButton("fault-back", "Back") {
-				s.nav.back()
-			}
-			if fault == faultMissing && s.faultButton("fault-library", "Library") {
-				s.lyricsOpen, s.navOpen = false, false
-				// A missing page is not one to come back to: it leaves for
-				// good, and Back from the Library returns to the page
-				// before it (aria.fm-hjy1).
-				s.nav.drop()
-				s.nav.reset("library")
+			s.faultButton("fault-back", "Back", s.nav.back)
+			if fault == faultMissing {
+				s.faultButton("fault-library", "Library", func() {
+					s.lyricsOpen, s.navOpen = false, false
+					// A missing page is not one to come back to: it leaves
+					// for good, and Back from the Library returns to the
+					// page before it (aria.fm-hjy1).
+					s.nav.drop()
+					s.nav.reset("library")
+				})
 			}
 		})
 	})
 }
 
-// faultButton is the pill the radio page's Try again was.
-func (s *Shell) faultButton(key, label string) bool {
+// faultButton is the pill the radio page's Try again was; a press runs
+// onClick.
+func (s *Shell) faultButton(key, label string, onClick func()) {
 	k := &s.k
-	b := ui.ButtonBase().Key(key).Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull)).Label(label)
-	bg := k.Secondary
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		bg = theme.WithAlpha(k.Secondary, 0.8)
-	}
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	b.Background(bg).Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textSM.on(ui.Text(label)).Style(style.TextColor(k.Foreground))
-	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	return b.Clicked()
+	ui.ButtonBase().Key(key).Label(label).
+		Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull),
+			s.hoverFill(func() style.Color { return k.Secondary }, func() style.Color { return theme.WithAlpha(k.Secondary, 0.8) })).
+		OnClick(s.act(onClick)).
+		Children(func() {
+			textSM.on(ui.Text(label)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+		})
 }

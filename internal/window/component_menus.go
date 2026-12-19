@@ -12,21 +12,21 @@ import (
 // menu when the answer lands (refreshMenu).
 
 // openTrackMenu, openAlbumMenu and openArtistMenu open the menu of a row,
-// a card or a link at the pointer over el. The factory holds a copy of the
+// a card or a link at at, the pointer in the window. The factory holds a copy of the
 // entity, as the list it came from can be replaced while the menu is open.
-func (s *Shell) openTrackMenu(el ui.Element, t *types.Track) {
+func (s *Shell) openTrackMenu(at ui.Point, t *types.Track) {
 	tc := *t
-	s.openMenu(el, func() []menuItem { return s.trackMenu(&tc) })
+	s.openMenu(at, func() []menuItem { return s.trackMenu(&tc) })
 }
 
-func (s *Shell) openAlbumMenu(el ui.Element, a *types.Album) {
+func (s *Shell) openAlbumMenu(at ui.Point, a *types.Album) {
 	ac := *a
-	s.openMenu(el, func() []menuItem { return s.albumMenu(&ac) })
+	s.openMenu(at, func() []menuItem { return s.albumMenu(&ac) })
 }
 
-func (s *Shell) openArtistMenu(el ui.Element, a *types.Artist) {
+func (s *Shell) openArtistMenu(at ui.Point, a *types.Artist) {
 	ac := *a
-	s.openMenu(el, func() []menuItem { return s.artistMenu(&ac) })
+	s.openMenu(at, func() []menuItem { return s.artistMenu(&ac) })
 }
 
 func (s *Shell) trackMenu(t *types.Track) []menuItem {

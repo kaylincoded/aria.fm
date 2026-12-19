@@ -26,60 +26,48 @@ import (
 // is its mb-8 less this, as the list puts the gap under the header too.
 const listGap = 2
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// listSlot is one row of a headedList: the header (i -1), track i, or the
+// tail (i -2), under its key.
+type listSlot struct {
+	i   int
+	key string
+}
+
 // headedList is that list: head as row 0, n rows built by row, then tail
 // when it isn't nil. key names row i's item; the position goes into the
 // list's key with it, so a track held twice is two rows with their own
 // state, and a row's state follows its item as long as it keeps its place.
-// The callbacks run when the list builds a row, which may be while it lays
-// out, after the page has returned: they must close over what they need.
+// n and key are read in a binding, which follows what they read: a row is
+// made as it shows, and made anew as its key changes (aria.fm-gt8g). The
+// callbacks run when the list makes a row, after the page has returned:
+// they must close over what they need.
 //
-// A list that showed no row in the last frame takes each for 32 high, where
-// a track row is 56, and builds about twice the rows that show, each asking
-// for its cover: those rows ask for none (firstRows).
-func (s *Shell) headedList(st *ui.ListState, n int, key func(i int) string, head func(), row func(i int), tail func()) ui.Element {
-	total := n + 1
-	if tail != nil {
-		total++
-	}
-	st.Key = func(i int) any {
-		switch {
-		case i == 0:
-			return "head"
-		case i > n:
-			return "tail"
+// The v0.11 list took each row it had not measured for 32 high and held
+// back the covers of the rows its first frame built (firstRows); give the
+// list .EstimatedRowHeight(56) where its rows are tracks.
+func (s *Shell) headedList(n func() int, key func(i int) string, head func(), row func(i int), tail func()) *ui.ListElement[listSlot, string] {
+	slots := bind(s, func() []listSlot {
+		count := n()
+		out := make([]listSlot, 0, count+2)
+		out = append(out, listSlot{i: -1, key: "head"})
+		for i := range count {
+			out = append(out, listSlot{i: i, key: key(i) + "#" + itoa(i)})
 		}
-		return key(i-1) + "#" + itoa(i-1)
-	}
-	return ui.List(st, total, s.art.firstRows(st, func(i int) {
-		switch {
-		case i == 0:
+		if tail != nil {
+			out = append(out, listSlot{i: -2, key: "tail"})
+		}
+		return out
+	})
+	return ui.List(slots, func(sl listSlot) string { return sl.key }, func(sl listSlot, _ ui.ListRow) {
+		switch sl.i {
+		case -1:
 			head()
-		case i > n:
+		case -2:
 			tail()
 		default:
-			row(i - 1)
+			row(sl.i)
 		}
-	}))
-}
-
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// firstRows wraps a list's row builder for a frame in which the list has
-// measured no row: it takes each for 32 high (ui.ListState sets its estimate
-// from the theme every frame) and builds the rows of a window that tall,
-// most of which won't show. Those rows draw the covers in hand and ask for
-// none; the frame after, which the list builds because its rows changed,
-// has the rows in view and asks for theirs (aria.fm-i24e.24, .32). Call it
-// before the list, which is what makes it measured.
-func (a *artwork) firstRows(st *ui.ListState, row func(i int)) func(i int) {
-	if first, last := st.Visible(); last >= first {
-		return row
-	}
-	return func(i int) {
-		a.hold = true
-		defer func() { a.hold = false }()
-		row(i)
-	}
+	})
 }
 
 // skeletonList is SkeletonRows in a track list's place, spaced as its rows
@@ -135,15 +123,16 @@ const (
 	listAimStall = 3
 )
 
-// tick is called once a build, before the list. The page sets view from
-// the list once it has built it.
+// tick is called once a frame while an aim is out (ui.OnFrame), before
+// step, with the list's scroll offset. The page sets view from the list's
+// box.
 func (a *listAim) tick(y float32) {
 	a.frame++
 	a.y = y
 }
 
-// saw is called by each track row as it is built, with its box: target is
-// the row being aimed at, -1 with none.
+// saw is called by each track row as its box is laid out, with that box:
+// target is the row being aimed at, -1 with none.
 func (a *listAim) saw(i, target int, box ui.Rect) {
 	if target < 0 || box.H == 0 || a.view.H == 0 {
 		return
@@ -155,21 +144,18 @@ func (a *listAim) saw(i, target int, box ui.Rect) {
 	a.ref = b
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // step moves toward centering row target of the list, and reports when it
-// is done. rows is how many list rows come before the first track (the
-// header is one), and gap the space between rows.
-func (a *listAim) step(sc *ui.ScrollState, ls *ui.ListState, target, rows int, gap float32) bool {
-	c := ui.Current()
+// is done. sc is the list's scroll (TrackScroll) and toRow the list's
+// ScrollTo; rows is how many list rows come before the first track (the
+// header is one), and gap the space between rows. It runs a frame each
+// until it is done, the boxes coming a frame late: the page calls it from
+// ui.OnFrame, with the frame's time, and asks for the next frame while it
+// reports false.
+func (a *listAim) step(now time.Time, sc *ui.ScrollState, toRow func(i int, align style.Alignment), target, rows int, gap float32) bool {
 	done := func() bool {
 		a.asked, a.stalled, a.since = false, 0, time.Time{}
 		return true
 	}
-	// A frame each until it is done: the boxes come a frame late.
-	// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-	c.AnimationFrame()
-	now := c.Now()
 	if a.since.IsZero() {
 		a.since = now
 	}
@@ -183,12 +169,12 @@ func (a *listAim) step(sc *ui.ScrollState, ls *ui.ListState, target, rows int, g
 		top = a.ref.top + float32(target-a.ref.i)*(a.ref.h+gap) - (a.view.H-a.ref.h)/2
 	case late && !a.asked:
 		// Nothing to go by at all: the list finds the row, at once.
-		ls.ScrollTo(rows+target, style.Center)
+		toRow(rows+target, style.Center)
 		return done()
 	default:
 		return late && done()
 	}
-	want := max(0, min(top, sc.MaxY))
+	want := max(0, min(top, sc.MaxY()))
 	if d := want - a.want; !late && (!a.asked || d > 0.5 || d < -0.5) {
 		a.asked, a.want, a.stalled = true, want, 0
 		sc.ScrollTo(0, top, ui.Smooth)

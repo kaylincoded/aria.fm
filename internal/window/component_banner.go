@@ -38,119 +38,158 @@ const (
 	revealReconnecting = 4 * time.Second
 )
 
-func (s *Shell) connectionBanner(_ float32) {
+// connectionBanner is the strip. The shell calls it once: which strip
+// shows follows the session and reachability, and the clock wakes it for
+// what time alone changes, a strip's reveal floor and the ages and
+// countdowns it shows each second (aria.fm-gt8g).
+func (s *Shell) connectionBanner() {
 	c := ui.Current()
-	if !s.acct.signedIn {
-		return
-	}
 	k := &s.k
-	now := c.Now()
-	kind := stripKind(s.acct.session, s.conn.reach.State,
-		s.revealed(app.SessionConnecting, revealConnecting),
-		s.revealed(app.SessionReconnecting, revealReconnecting))
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch kind {
-	case stripUnreachable:
-		// Ticks once a second only while this strip shows its age: the
-		// backend sends an instant, not an age, so the view owns the clock
-		// (aria.fm-tebo).
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second)
-		age, known := reachAgeMs(s.conn.reach, now)
-		label := reachBannerLabel(age, known)
-		s.rig.banner(kind, label)
-		s.banner("warn", "cloud-off", func(ink style.Color) {
-			ui.Text(label).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
-		}, nil)
-	case stripReconnecting:
-		s.banner("warn", "loader-2", func(ink style.Color) {
-			quiet := theme.WithAlpha(k.MutedForeground, 0.7)
-			spans := []ui.Span{
-				{Text: "Reconnecting to Spotify", Style: style.TextColor(ink)},
-				{Text: " · attempt " + itoa(s.conn.attempt) + "/" + itoa(s.conn.maxAttempts), Style: style.TextColor(quiet)},
+	// wake moves when the clock has something to show: now reads it, so
+	// every binding that tells time runs again.
+	wake := ui.NewSignal(0)
+	now := func() time.Time {
+		wake.Get()
+		return c.Now()
+	}
+	cancel := func() {}
+	ui.OnCleanup(func() { cancel() })
+	kindAt := func(n time.Time) string {
+		if !s.acct.signedIn {
+			return ""
+		}
+		return stripKind(s.acct.session, s.conn.reach.State,
+			s.revealed(app.SessionConnecting, revealConnecting, n),
+			s.revealed(app.SessionReconnecting, revealReconnecting, n))
+	}
+	kind := bind(s, func() string { return kindAt(now()) })
+	// The next wake: a reveal floor's end, and a second on while a strip
+	// shows an age or a countdown. The unreachable strip ticks once a
+	// second only while it shows its age: the backend sends an instant, not
+	// an age, so the view owns the clock (aria.fm-tebo).
+	type alarm struct {
+		in   time.Duration
+		wake int
+	}
+	ui.Watch(bind(s, func() alarm {
+		n := now()
+		var in time.Duration
+		soon := func(d time.Duration) {
+			if d > 0 && (in == 0 || d < in) {
+				in = d
 			}
-			if secs, ok := s.retryCountdown(now); ok {
-				spans = append(spans, ui.Span{Text: " · next try in " + itoa(secs) + "s", Style: style.TextColor(quiet)})
+		}
+		if s.acct.signedIn {
+			soon(s.revealIn(app.SessionConnecting, revealConnecting, n))
+			soon(s.revealIn(app.SessionReconnecting, revealReconnecting, n))
+			if kd := kindAt(n); kd == stripUnreachable || kd == stripReconnecting {
+				soon(time.Second)
 			}
-			if s.rig != nil {
-				var text strings.Builder
-				for _, sp := range spans {
-					text.WriteString(sp.Text)
-				}
-				s.rig.banner(kind, text.String())
+		}
+		return alarm{in, wake.Peek()}
+	}), func(a, _ alarm) {
+		cancel()
+		cancel = func() {}
+		if a.in > 0 {
+			cancel = c.After(a.in, func() { wake.Update(func(n int) int { return n + 1 }) })
+		}
+	})
+	quiet := func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) }
+	reconnecting := func(ink style.Color) []ui.Span {
+		spans := []ui.Span{
+			{Text: "Reconnecting to Spotify", Style: style.TextColor(ink)},
+			{Text: " · attempt " + itoa(s.conn.attempt) + "/" + itoa(s.conn.maxAttempts), Style: style.TextColor(quiet())},
+		}
+		if secs, ok := s.retryCountdown(now()); ok {
+			spans = append(spans, ui.Span{Text: " · next try in " + itoa(secs) + "s", Style: style.TextColor(quiet())})
+		}
+		return spans
+	}
+	unreachable := func() string {
+		age, known := reachAgeMs(s.conn.reach, now())
+		return reachBannerLabel(age, known)
+	}
+	const disconnected = "Disconnected from Spotify. Check your network and retry."
+	const connecting = "Connecting to Spotify…"
+	// What the strip says, for the live-proof rig.
+	ui.Watch(bind(s, func() [2]string {
+		switch kd := kind(); kd {
+		case stripUnreachable:
+			return [2]string{kd, unreachable()}
+		case stripReconnecting:
+			var text strings.Builder
+			for _, sp := range reconnecting(style.Color{}) {
+				text.WriteString(sp.Text)
 			}
-			ui.Spans(spans).Style(style.SingleLine(true), style.MinWidth(0))
-		}, func() {
-			b := ui.ButtonBase().Key("retry-now").Label("retry now").Disabled(s.conn.busy)
-			ink := theme.WithAlpha(k.Foreground, 0.8)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			b.OnClick(func() {
-				s.retryConnect()
-			})
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			b.Style(ui.LiveOpacity(dim(s.conn.busy, 0.4))).Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				l := textXS.on(ui.Text("retry now")).Style(style.TextColor(ink))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-					l.Underline()
-				}
-			})
-		})
-	case stripDisconnected:
-		label := "Disconnected from Spotify. Check your network and retry."
-		s.rig.banner(kind, label)
-		s.banner("error", "wifi-off", func(ink style.Color) {
-			ui.Text(label).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
-		}, func() {
-			b := ui.ButtonBase().Key("retry-now").Style(style.Padding(4, 10, 4, 10), style.Radius(rounded)).
-				Label("Retry now").Disabled(s.conn.busy)
-			bg := theme.WithAlpha(k.Foreground, 0.1)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				bg = theme.WithAlpha(k.Foreground, 0.15)
-			}
-			b.OnClick(func() {
-				s.retryConnect()
-			})
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(bg).Style(ui.LiveOpacity(dim(s.conn.busy, 0.4))).Children(func() {
-				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(k.Destructive) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icon("rotate-cw")).Style(style.FontSize(12), style.TextColor(k.Destructive))
-					// TODO(mygo 1.0): .TextColor(k.Destructive) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textXS.on(ui.Text("Retry now")).Style(style.TextColor(k.Destructive))
+			return [2]string{kd, text.String()}
+		case stripDisconnected:
+			return [2]string{kd, disconnected}
+		case stripConnecting:
+			return [2]string{kd, connecting}
+		}
+		return [2]string{}
+	}), func(b, _ [2]string) {
+		if b[0] != "" {
+			s.rig.banner(b[0], b[1])
+		}
+	})
+	busy := s.when(func() bool { return s.conn.busy })
+	ui.DynamicOn(kind, func(kd string) {
+		switch kd {
+		case stripUnreachable:
+			s.banner("warn", "cloud-off", func(ink func() style.Color) {
+				ui.Text(s.text(unreachable)).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
+			}, nil)
+		case stripReconnecting:
+			s.banner("warn", "loader-2", func(ink func() style.Color) {
+				ui.Spans(bind(s, func() []ui.Span { return reconnecting(ink()) })).Style(style.SingleLine(true), style.MinWidth(0))
+			}, func() {
+				b := ui.ButtonBase().Key("retry-now").Label("retry now").Disabled(busy).Group()
+				b.OnClick(s.act(s.retryConnect))
+				b.Style(ui.LiveOpacity(func() float32 { return dim(busy(), 0.4) })).Children(func() {
+					textXS.on(ui.Text("retry now")).Style(s.themed(func() style.Attr {
+						return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.8)), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+					}))
 				})
 			})
-		})
-	case stripConnecting:
-		label := "Connecting to Spotify…"
-		s.rig.banner(kind, label)
-		s.banner("muted", "loader-2", func(ink style.Color) {
-			ui.Text(label).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
-		}, nil)
-	}
+		case stripDisconnected:
+			s.banner("error", "wifi-off", func(ink func() style.Color) {
+				ui.Text(disconnected).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
+			}, func() {
+				b := ui.ButtonBase().Key("retry-now").Style(style.Padding(4, 10, 4, 10), style.Radius(rounded),
+					s.hoverFill(func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) }, func() style.Color { return theme.WithAlpha(k.Foreground, 0.15) })).
+					Label("Retry now").Disabled(busy)
+				b.OnClick(s.act(s.retryConnect))
+				b.Style(ui.LiveOpacity(func() float32 { return dim(busy(), 0.4) })).Children(func() {
+					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						destructive := s.color(func() style.Color { return k.Destructive })
+						ui.Icon(icon("rotate-cw")).Style(style.FontSize(12), style.TextColor(destructive))
+						textXS.on(ui.Text("Retry now")).Style(style.TextColor(destructive))
+					})
+				})
+			})
+		case stripConnecting:
+			s.banner("muted", "loader-2", func(ink func() style.Color) {
+				ui.Text(connecting).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
+			}, nil)
+		}
+	})
 }
 
 // revealed is useDelayedFlag: true only once the session has been in state
-// continuously for d, so a fast bring-up or reconnect never flashes.
-func (s *Shell) revealed(state app.SessionLifecycle, d time.Duration) bool {
-	c := ui.Current()
+// continuously for d at now, so a fast bring-up or reconnect never
+// flashes.
+func (s *Shell) revealed(state app.SessionLifecycle, d time.Duration, now time.Time) bool {
+	return s.acct.session == string(state) && s.revealIn(state, d, now) <= 0
+}
+
+// revealIn is how long until state, the session's now, is revealed: 0 for
+// a state revealed already or not the session's.
+func (s *Shell) revealIn(state app.SessionLifecycle, d time.Duration, now time.Time) time.Duration {
 	if s.acct.session != string(state) {
-		return false
+		return 0
 	}
-	left := d - c.Now().Sub(s.conn.stateSince)
-	if left > 0 {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(left)
-		return false
-	}
-	return true
+	return max(0, d-now.Sub(s.conn.stateSince))
 }
 
 // retryCountdown is Countdown's visible seconds until the next attempt. The
@@ -168,29 +207,35 @@ func (s *Shell) retryCountdown(now time.Time) (int, bool) {
 // tones, with its glyph, its label and an optional action at the end. An
 // error strip draws the warning triangle whatever glyph it was given, as
 // v0.8.2's ConnectionBanner chose it.
-func (s *Shell) banner(kind, glyph string, label func(ink style.Color), action func()) {
+//
+// kind is fixed for the element's life (the strip is made anew for each);
+// label is given the ink as a color binding.
+func (s *Shell) banner(kind, glyph string, label func(ink func() style.Color), action func()) {
 	k := &s.k
-	bg, border, ink := theme.WithAlpha(k.Secondary, 0.4), k.Border, k.MutedForeground
-	switch kind {
-	case "error":
-		bg, border, ink = theme.WithAlpha(k.Destructive, 0.1), theme.WithAlpha(k.Destructive, 0.3), k.Destructive
-		glyph = "alert-triangle"
-	case "warn":
-		bg, border, ink = theme.WithAlpha(k.Primary, 0.1), theme.WithAlpha(k.Primary, 0.3), k.Foreground
+	tone := func() (bg, border, ink style.Color) {
+		switch kind {
+		case "error":
+			return theme.WithAlpha(k.Destructive, 0.1), theme.WithAlpha(k.Destructive, 0.3), k.Destructive
+		case "warn":
+			return theme.WithAlpha(k.Primary, 0.1), theme.WithAlpha(k.Primary, 0.3), k.Foreground
+		}
+		return theme.WithAlpha(k.Secondary, 0.4), k.Border, k.MutedForeground
 	}
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	if kind == "error" {
+		glyph = "alert-triangle"
+	}
+	bg := s.color(func() style.Color { b, _, _ := tone(); return b })
+	border := s.color(func() style.Color { _, b, _ := tone(); return b })
+	ink := s.color(func() style.Color { _, _, i := tone(); return i })
 	textXS.on(ui.Row().Key("banner").Style(style.NoShrink(true), style.Padding(8, 16, 8, 16), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(bg), style.BorderColor(border), style.BorderWidth(0, 0, 1, 0))).Children(func() {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if glyph == "loader-2" {
-				loaderSpin(14, ink)
+				loaderSpin(14, ui.Untrack(ink))
 			} else {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(icon(glyph)).Style(style.FontSize(14), style.TextColor(ink), style.NoShrink(true))
 			}
 			label(ink)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if action != nil {
 			ui.Row().Style(style.NoShrink(true)).Children(action)
 		}
