@@ -164,8 +164,6 @@ func (a *account) setCache(cs types.CacheStats) {
 	}
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // likedSongs is the Library page's Songs tab and the state the other tabs
 // share with it: lib/savedTracksPager.ts's store (the paged Liked Songs
 // list, its cursor, total and status), the library filter, and each tab's
@@ -206,11 +204,12 @@ type likedSongs struct {
 
 	// filterQ is the debounced, normalized query the pools run on — empty
 	// is not filtering; pending is the query the pause is counting out and
-	// filterAt when it ends. box focuses the input for "/".
+	// filterAt when it ends. box is the input, kept with .Ref, which "/"
+	// focuses.
 	filterQ  string
 	pending  string
 	filterAt time.Time
-	box      ui.Handle
+	box      ui.Element
 	// matches is the Songs match pool and picks the indices each grid
 	// tab matched, with the pools they were built from.
 	matches   []*types.Track
@@ -222,10 +221,12 @@ type likedSongs struct {
 	// shuffling disables the header button while a shuffle play lands.
 	shuffling bool
 
-	// list, filtered and grids keep each tab's scroll and its rows' state.
-	list     ui.ListState
-	filtered ui.ListState
-	grids    map[string]*ui.ListState
+	// list, filtered and grids keep each tab's scroll across remounts
+	// (TrackScroll); nil until the list that keeps it is first made, on
+	// the main thread (aria.fm-gt8g).
+	list     *ui.ScrollState
+	filtered *ui.ScrollState
+	grids    map[string]*ui.ScrollState
 }
 
 // endMark is the Liked Songs list as it stood when its end came into view:

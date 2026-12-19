@@ -26,8 +26,13 @@ var (
 // reduceMotion is prefers-reduced-motion. Every animation here asks it
 // rather than leaning on MyGo's own answer: MyGo keeps fading colors and
 // opacities while the desktop asks for less motion, where the 0.8.x app's
-// media queries set `transition: none` and the change was instant.
-func reduceMotion() bool { c := ui.Current(); return c.Preferences().ReduceMotion }
+// media queries set `transition: none` and the change was instant. It is
+// read once, where it is asked: an animation made while the desktop asks
+// for less motion stays still (aria.fm-gt8g).
+func reduceMotion() bool {
+	c := ui.Current()
+	return ui.Untrack(c.Preferences).ReduceMotion
+}
 
 // at picks between two values, for the targets an animation heads toward.
 func at(on bool, yes, no float32) float32 {
@@ -35,6 +40,25 @@ func at(on bool, yes, no float32) float32 {
 		return yes
 	}
 	return no
+}
+
+// animateBy is a value following target, each move along the animation
+// anim gives for where it heads (the way up and the way down often differ
+// here), and jumping while the desktop asks for less motion. It starts at
+// target, so what was already in place when it was made does not animate
+// in (aria.fm-gt8g).
+func animateBy(target func() float32, anim func(to float32) ui.Animation) *ui.Animated {
+	from := ui.Untrack(target)
+	x := ui.NewAnimated(from, anim(from))
+	still := reduceMotion()
+	ui.Watch(target, func(v, _ float32) {
+		if still {
+			x.Jump(v)
+			return
+		}
+		x.Animate(v, anim(v))
+	})
+	return x
 }
 
 // PageStack.tsx's clock. DURATION_MS and EASE are exported there so
@@ -69,40 +93,43 @@ var (
 )
 
 // stackFade is the opacity of a page stack layer fading toward shown: in
-// after what leaves has gone, out at once.
-func stackFade(e ui.Element, shown bool) float32 {
-	if shown {
-		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		return e.AnimateTo("fade", 1, pageFadeIn)
-	}
-	return e.AnimateTo("fade", 0, pageFadeOut)
+// after what leaves has gone, out at once. Its Settled says when it has
+// arrived.
+func stackFade(shown func() bool) *ui.Animated {
+	return animateBy(func() float32 { return at(shown(), 1, 0) }, func(to float32) ui.Animation {
+		if to == 1 {
+			return pageFadeIn
+		}
+		return pageFadeOut
+	})
 }
 
-// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
-// pageTransition is how a card comes and goes. PageStack keeps a leaving
-// card mounted until its transition ends and flips an entering one to its
+// pageCard is how a card comes and goes. PageStack keeps a leaving card
+// mounted until its transition ends and flips an entering one to its
 // resting place on the second frame; MyGo's Enter and Exit are that
 // bookkeeping, so the card statuses, the double rAF and the transitionend
 // safety net have no port. Positive X is from and to the right, the
-// push/pop way, in both directions, as PageStack.tsx's SHIFT was.
-var pageTransition = ui.ElementTransition{
-	// An arriving card waits for the leaving one to go (pageFadeIn); a
-	// leaving card goes at once, in the first part (aria.fm-ea44).
-	Animation:    &pageFadeIn,
-	ExitDuration: pageOutDur,
-	ExitDelay:    -1,
-	Enter:        &ui.Motion{X: pageShift},
-	Exit:         &ui.Motion{X: pageShift},
-}
+// push/pop way, in both directions, as PageStack.tsx's SHIFT was. An
+// arriving card waits for the leaving one to go (pageFadeIn); a leaving
+// card goes at once, in the first part (aria.fm-ea44). The cards' opacity
+// is stackFade's, so the Enter and Exit move them and do not fade them.
+var pageCard = s.Of(
+	s.Enter(s.X(pageShift)),
+	s.Exit(s.X(pageShift)),
+	ui.Animate(&ui.Transition{
+		Animation:    pageFadeIn,
+		ExitDuration: pageOutDur,
+		ExitDelay:    -1,
+		Pose:         true,
+	}),
+)
 
 // pageFade is the page stack's whole beat, for what rides along with it.
 var pageFade = ui.Animation{Duration: pageDur, Ease: pageEase}
 
-// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 // navFill is .nav-row: the sidebar's selected fill and its glyph move on
 // the page stack's clock rather than Tailwind's default 150ms.
-var navFill = ui.ElementTransition{Colors: true, Duration: pageDur, Ease: pageEase}
+var navFill = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: pageDur, Ease: pageEase}})
 
 // NowPlayingBar.tsx's two sizes and the beats between them. Arrivals
 // stagger, departures don't: growing, the container opens first and
@@ -133,87 +160,73 @@ func barOut() (fade, move ui.Animation) {
 // barBox is NowPlayingBar's footerStyle: one surface at two sizes. On the
 // way down the height waits for the content to clear (delay OUT_MS) so the
 // box never collapses through artwork that is still on screen. It returns
-// the height this frame, which the cells inside it stretch to.
-func barBox(e ui.Element, idle bool, h float32, border s.Color) float32 {
-	if reduceMotion() {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		e.Height(h).BorderColor(border)
-		return h
+// the box's style and its height as it moves, which the cells inside it
+// stretch to.
+func barBox(idle func() bool, h func() float32, border func() s.Color) (s.Attr, *ui.Animated) {
+	grow := func(to float32) ui.Animation {
+		if idle() {
+			return ui.Animation{Duration: shrinkDur, Ease: growEase, Delay: outDur}
+		}
+		return ui.Animation{Duration: growDur, Ease: growEase}
 	}
-	a := ui.Animation{Duration: growDur, Ease: growEase}
-	if idle {
-		a = ui.Animation{Duration: shrinkDur, Ease: growEase, Delay: outDur}
-	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	h = e.AnimateTo("height", h, a)
-	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-	e.Height(h).BorderColor(e.AnimateColor("border", border, a))
-	return h
+	height := animateBy(h, grow)
+	ink := ui.AnimateColorTo(border, ui.Animation{Duration: growDur, Ease: growEase})
+	return s.Of(s.Height(height.Get), s.BorderColor(ink.Get)), height
 }
 
 // barCell is NowPlayingBar's cell(): a transient cell rises and fades in
 // on its own beat when the bar grows, and leaves with everything else when
 // it collapses. A collapsed cell takes no pointer, as cell()'s
-// pointerEvents says.
-func barCell(e ui.Element, idle bool, delay time.Duration) ui.Element {
-	o, y := at(idle, 0, 1), at(idle, 6, 0)
-	e.Disabled(idle)
-	if reduceMotion() {
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		return e.Style(ui.LiveOpacity(o)).Translate(0, y)
+// pointerEvents says: the caller gives the element .Disabled(idle).
+func barCell(idle func() bool, delay time.Duration) s.Attr {
+	pick := func(fade bool) func(float32) ui.Animation {
+		return func(float32) ui.Animation {
+			f, m := barIn(delay)
+			if idle() {
+				f, m = barOut()
+			}
+			if fade {
+				return f
+			}
+			return m
+		}
 	}
-	fade, move := barIn(delay)
-	if idle {
-		fade, move = barOut()
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	e.Style(ui.LiveOpacity(e.AnimateTo("cell", o, fade)))
-	return e.Translate(0, e.AnimateTo("rise", y, move))
+	o := animateBy(func() float32 { return at(idle(), 0, 1) }, pick(true))
+	y := animateBy(func() float32 { return at(idle(), 6, 0) }, pick(false))
+	return s.Of(ui.LiveOpacity(o), ui.LivePose(func() s.Transform { return s.Transform{Y: y.Get()} }))
 }
 
 // barArt is NowPlayingBar's artCell: cell(60), except that the artwork
-// grows into place rather than sliding.
-func barArt(e ui.Element, idle bool) ui.Element {
-	o, g := at(idle, 0, 1), at(idle, 0.86, 1)
-	e.Disabled(idle)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if reduceMotion() {
-		// TODO(mygo 1.0): an element's transform is attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate, s.Skew…, or s.Pose(s.Transform{…}), or ui.Transforms([]s.Transform{…}) in the order given); painting takes a ui.Matrix (p.Transform)
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		return e.Style(ui.LiveOpacity(o)).Transform(ui.Scaling(g, g))
+// grows into place rather than sliding. The caller disables it while idle.
+func barArt(idle func() bool) s.Attr {
+	pick := func(fade bool) func(float32) ui.Animation {
+		return func(float32) ui.Animation {
+			f, m := barIn(60 * time.Millisecond)
+			if idle() {
+				f, m = barOut()
+			}
+			if fade {
+				return f
+			}
+			return m
+		}
 	}
-	fade, move := barIn(60 * time.Millisecond)
-	if idle {
-		fade, move = barOut()
-	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	g = e.AnimateTo("grow", g, move)
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	return e.Style(ui.LiveOpacity(e.AnimateTo("cell", o, fade))).Transform(ui.Scaling(g, g))
+	o := animateBy(func() float32 { return at(idle(), 0, 1) }, pick(true))
+	g := animateBy(func() float32 { return at(idle(), 0.86, 1) }, pick(false))
+	return s.Of(ui.LiveOpacity(o), ui.LivePose(func() s.Transform { v := g.Get(); return s.Transform{Scale: v} }))
 }
 
 // barLabel is NowPlayingBar's labelCell: the idle label is the last thing
 // in and the first thing out — it belongs to the collapsed state, so it
-// waits for the collapse to finish.
-func barLabel(e ui.Element, idle bool) ui.Element {
-	o := at(idle, 1, 0)
-	e.Disabled(!idle)
-	if reduceMotion() {
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		return e.Style(ui.LiveOpacity(o))
-	}
-	a := ui.Animation{Duration: outDur, Ease: easeIn}
-	if idle {
-		a = ui.Animation{Duration: inDur, Ease: easeOut, Delay: outDur + shrinkDur - 140*time.Millisecond}
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	return e.Style(ui.LiveOpacity(e.AnimateTo("label", o, a)))
+// waits for the collapse to finish. The caller disables it while not idle.
+func barLabel(idle func() bool) s.Attr {
+	o := animateBy(func() float32 { return at(idle(), 1, 0) }, func(to float32) ui.Animation {
+		if to == 1 {
+			return ui.Animation{Duration: inDur, Ease: easeOut, Delay: outDur + shrinkDur - 140*time.Millisecond}
+		}
+		return ui.Animation{Duration: outDur, Ease: easeIn}
+	})
+	return ui.LiveOpacity(o)
 }
 
 // lib/motion's CONTROL_SPRING. The overshoot bezier (a gentle back-out) is
@@ -229,37 +242,31 @@ var springEase = ui.CubicBezier(0.34, 1.56, 0.64, 1)
 // dip from the hovered size (115 -> 105); anything deeper reads as the
 // control flinching. A parked control must not look live, so it does not
 // spring, and neither does anything while the desktop asks for less
-// motion.
-func controlSpring(e ui.Element) ui.Element {
-	g := float32(1)
-	// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case e.IsDisabled() || reduceMotion():
-	case e.Pressed():
-		g = 1.05
-	case e.Hovered():
-		g = 1.15
+// motion. In 1.0 it is style states, which update without running any
+// binding.
+func controlSpring() s.Attr {
+	if reduceMotion() {
+		return s.Of()
 	}
-	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	return e.AnimatePose(s.Transform{Scale: g}, ui.Animation{Duration: springDur, Ease: springEase})
+	return s.Of(
+		s.Hover(s.Scale(1.15)),
+		s.Pressed(s.Scale(1.05)),
+		s.Disabled(s.Scale(1)),
+		ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: springDur, Ease: springEase}}),
+	)
 }
 
 // imgFade is FadeImg.tsx: artwork fades in when its bytes arrive, but
 // paints at once if it was already decoded when the element was first
 // built (aria.fm-2ew3) — otherwise a row scrolled back into view would
-// fade all over again. host is the element that stands in both states, so
-// the value starts where it should.
+// fade all over again. animateBy starts at where ready puts it, which is
+// that.
 const imgFadeDur = 300 * time.Millisecond
 
-func imgFade(host ui.Element, ready bool) float32 {
-	o := at(ready, 1, 0)
-	if reduceMotion() {
-		return o
-	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	return host.AnimateTo("img", o, ui.Animation{Duration: imgFadeDur, Ease: easeOut})
+func imgFade(ready func() bool) *ui.Animated {
+	return animateBy(func() float32 { return at(ready(), 1, 0) }, func(float32) ui.Animation {
+		return ui.Animation{Duration: imgFadeDur, Ease: easeOut}
+	})
 }
 
 // The equalizer glyph's geometry: three 3px bars 2px apart in a 14px box
@@ -414,31 +421,21 @@ func (k clock) untilTick(now time.Time, durationMs float64) time.Duration {
 
 // sectionsIn is globals.css's .sections-in: each section of a page fades
 // in and rises 6px over 300ms ease-out, the second 60ms after the first,
-// the third 120ms, the fourth 180ms and every later one 240ms. since is
-// when this section was first built; i is its place among them.
-// MyGo plays an Enter only in a parent that was there the frame before, and
-// the sections arrive with their parent, so this keeps its own clock.
+// the third 120ms, the fourth 180ms and every later one 240ms; i is the
+// section's place among them. It plays once, when the section mounts.
 const sectionInDur = 300 * time.Millisecond
 
-func sectionIn(e ui.Element, since time.Time, i int) ui.Element {
-	c := ui.Current()
-	if reduceMotion() || since.IsZero() {
-		return e
+func sectionAnim(i int) ui.Animation {
+	return ui.Animation{Duration: sectionInDur, Ease: easeOut, Delay: time.Duration(min(i, 4)) * 60 * time.Millisecond}
+}
+
+func sectionIn(i int) s.Attr {
+	if reduceMotion() {
+		return s.Of()
 	}
-	delay := time.Duration(min(i, 4)) * 60 * time.Millisecond
-	t := float64(c.Now().Sub(since)-delay) / float64(sectionInDur)
-	if t >= 1 {
-		return e
-	}
-	// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-	c.AnimationFrame()
-	p := float32(0)
-	if t > 0 {
-		p = float32(1 - (1-t)*(1-t)*(1-t)) // close to ease-out's curve
-	}
-	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	return e.Style(ui.LiveOpacity(p)).Translate(0, 6*(1-p))
+	p := ui.NewAnimated(0, sectionAnim(i))
+	p.Set(1)
+	return s.Of(ui.LiveOpacity(p), ui.LivePose(func() s.Transform { return s.Transform{Y: 6 * (1 - p.Get())} }))
 }
 
 // sectionFade is sectionIn's fade without its rise: a section fades in on
@@ -448,24 +445,13 @@ func sectionIn(e ui.Element, since time.Time, i int) ui.Element {
 // artist page jumped on open (aria.fm-ya9g). Without the fade it could not
 // be made to jump, nor faded without the rise, which keeps the fade the
 // entrance reads by (aria.fm-tt8o). The artist page's sections use this.
-func sectionFade(e ui.Element, since time.Time, i int) ui.Element {
-	c := ui.Current()
-	if reduceMotion() || since.IsZero() {
-		return e
+func sectionFade(i int) s.Attr {
+	if reduceMotion() {
+		return s.Of()
 	}
-	delay := time.Duration(min(i, 4)) * 60 * time.Millisecond
-	t := float64(c.Now().Sub(since)-delay) / float64(sectionInDur)
-	if t >= 1 {
-		return e
-	}
-	// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-	c.AnimationFrame()
-	p := float32(0)
-	if t > 0 {
-		p = float32(1 - (1-t)*(1-t)*(1-t))
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	return e.Style(ui.LiveOpacity(p))
+	p := ui.NewAnimated(0, sectionAnim(i))
+	p.Set(1)
+	return ui.LiveOpacity(p)
 }
 
 // loaderSpin is lucide's Loader2 with animate-spin: the three-quarter arc
@@ -474,9 +460,8 @@ func sectionFade(e ui.Element, since time.Time, i int) ui.Element {
 func loaderSpin(size float32, ink s.Color) ui.Element {
 	g := ui.Icon(icon("loader-2")).Style(s.FontSize(size), s.TextColor(ink), s.NoShrink(true))
 	if !reduceMotion() {
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-		g.Rotate(g.Loop("spin", time.Second, ui.Linear) * 360)
+		turn := ui.Loop(time.Second, ui.Linear)
+		g.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: turn.Get() * 360} }))
 	}
 	return g
 }

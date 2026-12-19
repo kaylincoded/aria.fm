@@ -146,3 +146,50 @@ Keep a `Dynamic` small: its whole subtree remounts, losing scroll and focus.
   worktree off `feat/mygo-1`.
 - `go build -gcflags=-e ./internal/window` lists every error in the package
   at once; a group fixes the ones in its files.
+
+## Signatures the foundation fixed
+
+The foundation (`shell.go`, `reactive.go`, `motion.go`, `nav.go`,
+`shellparts.go`, `state.go`, `common.go`) is ported and compiles; what
+remains in `shell.go` are calls into the file groups, which must end up
+with these signatures. Every other function loses its `w float32`
+parameter the same way and reads `s.winW` in a binding.
+
+| Function | 1.0 signature |
+|---|---|
+| a page (`registerPage`) | `func(s *Shell, r route)` |
+| a panel / overlay (`registerPanel`, `registerOverlay`) | `func(s *Shell)` |
+| `signInStage`, `zoomHud`, `sidebarEdge`, `connectionBanner`, `nowPlayingBar`, `navDrawer` | `()` |
+| `titleStrip` | `() bool`, read in a binding |
+| `backBar` | `(controls func() bool)` |
+| `sidebar` | `(rail func() bool, drawer bool)` |
+| `sidebarWidth`, `pageWidth` | `() float32`; `sidebarCollapsed() bool` |
+| `heroBackdrop` | `(r func() route)` |
+| `spaceKey` (shortcuts.go) | `(root ui.Element)`: claims Space on the root, setting `s.spacePressed` as `bare(root, ui.KeySpace)` did |
+| `stackFade` | `(shown func() bool) *ui.Animated` |
+| `pageCard`, `navFill` | style attributes (`card.Style(pageCard)`) |
+| `barBox` | `(idle func() bool, h func() float32, border func() s.Color) (s.Attr, *ui.Animated)` |
+| `barCell` / `barArt` / `barLabel` | `(idle func() bool[, delay])` → `s.Attr`; the caller sets `.Disabled` |
+| `controlSpring` | `() s.Attr` (hover and press style states) |
+| `imgFade` | `(ready func() bool) *ui.Animated` |
+| `sectionIn`, `sectionFade` | `(i int) s.Attr`, playing once on mount |
+| `loaderSpin` | unchanged |
+
+Helpers in `reactive.go`: `s.act(fn)` for handlers, `bind(s, fn)`,
+`s.text`, `s.when`, `s.color` for bindings, `animateBy` (motion.go) for a
+value whose animation depends on where it heads.
+
+### What moved out of the frame
+
+- `housekeep` (reactive.go) runs `watchSession`, `warmAccount`,
+  `evictPendingPlay`, the Library's visibility and the pending clipboard
+  after every write. Those functions must not call `touch` or `act`.
+- `s.now` is moved by every `act` and by `tickClock` while something plays;
+  `syncGlide` runs from `tickClock`.
+- `frame.go`'s `beginFrame` is no longer called. `s.frame` stays at zero,
+  so `load.go` shows a failure until its Retry asks again; the artwork
+  cache's eviction (`art.begin`) needs reference counts in `art.go` (taken
+  when an image's element mounts, given back in `ui.OnCleanup`).
+- `stepThemeFade` needs a frame loop (`OnFrame`) in `themefade.go` while a
+  fade runs; `focusTheme`, `readLights` and `globalShortcuts` are called
+  once from the root and must set up what they did per frame as watches.

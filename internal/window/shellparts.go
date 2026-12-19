@@ -190,10 +190,14 @@ type chromeView struct {
 	windowBlurred bool
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // frameView is what the frame being built measured or read, which the
 // handlers that run inside it use; each frame sets it again.
 type frameView struct {
+	// inTouch guards touch against the writes housekeep makes.
+	inTouch bool
+	// winW is the window's width, which the root keeps from c.Size and
+	// which bindings read through the revision (aria.fm-gt8g).
+	winW float32
 	// now is the clock of the frame being built, which the handlers that
 	// run inside it anchor to.
 	now time.Time
@@ -216,6 +220,6 @@ type frameView struct {
 	spacePressed bool
 	space        spaceLatch
 	// seekBox and volumeBox are the bar's two sliders, which the keymap
-	// asks about the focus (arrow, shortcuts.go).
-	seekBox, volumeBox ui.Handle
+	// asks about the focus (arrow, shortcuts.go), kept with .Ref.
+	seekBox, volumeBox ui.Element
 }

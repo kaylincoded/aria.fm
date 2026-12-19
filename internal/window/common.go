@@ -25,7 +25,6 @@ var themeForeground = theme.AriaTokens.Foreground
 // already normalized, as normQuery leaves it.
 func emph(text, q string, ink style.Color, muted bool) ui.Element {
 	spans := emphSpans(text, q, ink, muted)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(spans) == 1 {
 		return ui.Text(text).Style(style.TextColor(ink))
 	}
@@ -41,7 +40,7 @@ func emphSpans(text, q string, ink style.Color, muted bool) []ui.Span {
 	}
 	hi := ui.Span{Text: text[i:j], Style: style.Of(style.TextColor(ink), style.FontWeight(600))}
 	if muted {
-		hi.Color, hi.Weight = themeForeground, 500
+		hi.Style = style.Of(style.TextColor(themeForeground), style.FontWeight(500))
 	}
 	return []ui.Span{{Text: text[:i], Style: style.TextColor(ink)}, hi, {Text: text[j:], Style: style.TextColor(ink)}}
 }
@@ -182,9 +181,6 @@ func (s *Shell) playTrackList(uris []string, offsetURI string) {
 // body's tracking as every character is: what a text's trailing space
 // would have taken, had it taken any.
 func spaceWidth(size float32) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	with, _ := c.MeasureText(0, ui.Span{Text: "a a", Style: style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking))})
-	without, _ := c.MeasureText(0, ui.Span{Text: "aa", Style: style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking))})
-	return with - without
+	st := style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking))
+	return ui.ShapeText("a a", st, 0).Width - ui.ShapeText("aa", st, 0).Width
 }

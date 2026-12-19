@@ -1,6 +1,9 @@
 package window
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // The Shell's state is plain fields; one revision signal makes it
 // reactive (PORTING-1.0.md, aria.fm-gt8g). Every write to the state bumps
@@ -14,8 +17,32 @@ import "github.com/egoist/mygo/ui"
 // from code that already runs on the main thread outside both, as the
 // tests' settle does.
 func (s *Shell) touch() {
-	if s.rev != nil {
-		s.rev.Update(func(n uint64) uint64 { return n + 1 })
+	if s.rev == nil || s.inTouch {
+		return
+	}
+	s.inTouch = true
+	s.housekeep()
+	s.inTouch = false
+	s.rev.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+// housekeep is what the v0.11 root ran on every frame, run after every
+// write instead, before the revision that shows it (PORTING-1.0.md). Each
+// step changes state only when it has something to do, writes fields
+// directly, and never calls touch: the revision after it shows its writes
+// too. A step that needs time to pass rather than a write asks the clock.
+func (s *Shell) housekeep() {
+	// A session that has ended takes its state with it (session.go).
+	s.watchSession()
+	// The Library is in view while it is the page in front (libraryShown).
+	if len(s.nav.stack) > 0 && s.nav.current().kind != "library" {
+		s.songs.visible = false
+	}
+	s.warmAccount()
+	s.evictPendingPlay()
+	if s.pendingClipboard != "" {
+		ui.Current().WriteClipboard(s.pendingClipboard)
+		s.pendingClipboard = ""
 	}
 }
 
@@ -23,9 +50,27 @@ func (s *Shell) touch() {
 // .OnClick(s.act(func() { s.queueOpen = true })).
 func (s *Shell) act(fn func()) func() {
 	return func() {
+		// Everything a handler does is anchored to the instant it ran, as
+		// the frame's clock anchored it in v0.11 (aria.fm-epux.9).
+		s.now = ui.Current().Now()
 		fn()
 		s.touch()
 	}
+}
+
+// tickClock moves the Shell's clock (s.now) and, while something plays,
+// asks to run again at the bar's next tick: the timestamp beside the seek
+// line changes once a second, and paused nothing moves (aria.fm-yvdb).
+// The root starts it when playback starts; the seek line itself glides
+// from its Draw, which reads the clock at paint time.
+func (s *Shell) tickClock() {
+	if !s.st.clk.running || s.st.dragging {
+		return
+	}
+	c := ui.Current()
+	s.now = c.Now()
+	s.syncGlide(s.now)
+	c.After(s.st.clk.untilTick(s.now, float64(s.st.durationMs())), s.act(s.tickClock))
 }
 
 // follow subscribes the binding running to the Shell's state.
@@ -48,6 +93,11 @@ func (s *Shell) text(fn func() string) func() string { return bind(s, fn) }
 
 // when is bind for a condition: ui.Show(s.when(func() bool { … }), …).
 func (s *Shell) when(fn func() bool) func() bool { return bind(s, fn) }
+
+// color is bind for a color, the form every theme token takes in a style
+// (the tokens move as a theme fades in): s.TextColor(s.color(func()
+// s.Color { return k.MutedForeground })).
+func (s *Shell) color(fn func() style.Color) func() style.Color { return bind(s, fn) }
 
 // newRev makes the revision signal; newShell calls it.
 func newRev() *ui.Signal[uint64] { return ui.NewSignal[uint64](0) }
