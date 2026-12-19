@@ -153,7 +153,7 @@ func (s *Shell) view() {
 	// before anything reads the tokens, the stages included, as App.tsx
 	// applies it on mount (aria.fm-i24e.19.30).
 	s.bootTheme()
-	themeForeground = s.k.Foreground
+	themeInk = &s.k
 	// The clock: set now, moved by every handler (act) and, while
 	// something plays, once a second (tickClock).
 	s.now = c.Now()

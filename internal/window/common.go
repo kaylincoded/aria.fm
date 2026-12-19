@@ -13,12 +13,13 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// themeForeground is text-foreground for the frame being built: the active
-// theme's foreground, which the shell sets as each frame starts (view),
-// after a theme's cross-fade has stepped. Emph steps a muted line's match
-// up to it, and the spans are built by callers that hold no shell
-// (aria.fm-i24e.19.36).
-var themeForeground = theme.AriaTokens.Foreground
+// themeInk is the tokens of the shell on screen: the active theme's, as a
+// cross-fade steps them. Emph steps a muted line's match up to its
+// foreground, read as the spans are built, and the spans are built by
+// callers that hold no shell (aria.fm-i24e.19.36). The callers rebuild
+// them when their own ink changes, which a theme or its fade always moves
+// (aria.fm-gt8g).
+var themeInk = &theme.AriaTokens
 
 // emph is lib/libraryFilter's Emph: text with the first match of q set
 // apart — semibold, or for muted text medium in the foreground color. q is
@@ -40,7 +41,7 @@ func emphSpans(text, q string, ink style.Color, muted bool) []ui.Span {
 	}
 	hi := ui.Span{Text: text[i:j], Style: style.Of(style.TextColor(ink), style.FontWeight(600))}
 	if muted {
-		hi.Style = style.Of(style.TextColor(themeForeground), style.FontWeight(500))
+		hi.Style = style.Of(style.TextColor(themeInk.Foreground), style.FontWeight(500))
 	}
 	return []ui.Span{{Text: text[:i], Style: style.TextColor(ink)}, hi, {Text: text[j:], Style: style.TextColor(ink)}}
 }
