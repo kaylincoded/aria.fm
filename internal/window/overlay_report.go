@@ -283,45 +283,45 @@ func reportFailureWords(err error) string {
 	return (&report.Failure{Kind: report.FailServer}).Message()
 }
 
-func (s *Shell) reportOverlay(w float32) {
+func (s *Shell) reportOverlay() {
 	c := ui.Current()
 	f := reportState(s)
-	if !f.open {
-		return
-	}
 	k := &s.k
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, h := c.Size()
-	ui.Overlay(func() {
-		// The scrim and the centered dialog, as Preferences draws them.
-		scrim := ui.ButtonBase().Key("report-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
-			Label("Close the report")
-		backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
-		scrim.OnClick(func() {
-			s.closeReport()
-		})
-		// TODO(mygo 1.0): this handler changes f.view, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-			if f.view != "" {
-				f.view = ""
-			} else {
-				s.closeReport()
-			}
-		})
-		s.body(ui.Row()).Key("report-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-			// TODO(mygo 1.0): .MaxHeight(h * 0.9) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("report").Label("Report a problem").Style(style.Width(min(560, w*0.9)), style.MaxHeight(h*0.9), style.Radius(rounded), style.Background(k.Card), style.BorderWidth(1), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.Overflow(style.Clip)).Children(func() {
-				if f.receipt != nil {
-					s.reportSent(f)
-					return
+	ui.Show(s.when(func() bool { return f.open }), func() {
+		ui.Overlay(func() {
+			// The scrim and the centered dialog, as Preferences draws them.
+			scrim := ui.ButtonBase().Key("report-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
+				Label("Close the report")
+			backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+			scrim.OnClick(s.act(s.closeReport))
+			scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
+				if f.view != "" {
+					f.view = ""
+				} else {
+					s.closeReport()
 				}
-				s.reportHeader()
-				ui.ScrollView().Key("report-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 20, 16, 20)).Children(func() {
-					ui.Column().Style(style.Gap(20)).Children(func() { s.reportFields(f, w) })
+			}))
+			s.body(ui.Row()).Key("report-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
+				ui.Column().Key("report").Label("Report a problem").Style(
+					style.Width(bind(s, func() float32 { return min(560, s.winW*0.9) })),
+					style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
+					style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),
+					style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+					style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
+					style.Overflow(style.Clip)).Children(func() {
+					// The form, until the report is filed; then its receipt.
+					ui.DynamicOn(bind(s, func() bool { return f.receipt != nil }), func(sent bool) {
+						if sent {
+							s.reportSent(f)
+							return
+						}
+						s.reportHeader()
+						ui.ScrollView().Key("report-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 20, 16, 20)).Children(func() {
+							ui.Column().Style(style.Gap(20)).Children(func() { s.reportFields(f) })
+						})
+						s.reportFooter(f)
+					})
 				})
-				s.reportFooter(f)
 			})
 		})
 	})
@@ -329,22 +329,17 @@ func (s *Shell) reportOverlay(w float32) {
 
 func (s *Shell) reportHeader() {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("report-head").Style(style.NoShrink(true), style.Padding(14, 20, 14, 20), style.Gap(12), style.Align(style.Start), style.BorderColor(k.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+	ui.Row().Key("report-head").Style(style.NoShrink(true), style.Padding(14, 20, 14, 20), style.Gap(12), style.Align(style.Start), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textSM.on(ui.Text("Report a problem")).Style(style.FontWeight(500), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textSM.on(ui.Text("Report a problem")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 			textXS.on(ui.Text("It goes to aria.fm's issue tracker and nowhere else. No account needed.")).
-				Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
+				Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 		})
-		s.glyphPad("report-close", "x", "Close the report", 16, 4, theme.WithAlpha(k.MutedForeground, 0.8)).OnClick(func() {
-			s.closeReport()
-		})
+		s.glyphPad("report-close", "x", "Close the report", 16, 4, theme.WithAlpha(k.MutedForeground, 0.8)).OnClick(s.act(s.closeReport))
 	})
 }
 
-func (s *Shell) reportFields(f *reportForm, w float32) {
+func (s *Shell) reportFields(f *reportForm) {
 	ui.Column().Key("category").Style(style.Gap(6)).Children(func() {
 		s.dialogLabel("What is it about?")
 		ui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
@@ -352,25 +347,25 @@ func (s *Shell) reportFields(f *reportForm, w float32) {
 				// The pills are sized for the dialog, not the window: at the
 				// window's width they take tracking-widest and wrap one onto a
 				// row of its own.
-				// TODO(mygo 1.0): this handler changes f.draft.Category, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				s.tabPill("cat-"+cat.id, cat.name, f.draft.Category == cat.id, min(560, w*0.9)).Role(ui.RoleRadio).
-					Checked(f.draft.Category == cat.id).OnClick(func() {
+				on := s.when(func() bool { return f.draft.Category == cat.id })
+				s.tabPill("cat-"+cat.id, cat.name, on, bind(s, func() float32 { return min(560, s.winW*0.9) })).Role(ui.RoleRadio).
+					Checked(on).OnClick(s.act(func() {
 					f.draft.Category = cat.id
-				})
+				}))
 			}
 		})
 	})
+	// The inputs edit signals that stand for the draft's fields, which the
+	// draft read in the background may still fill (fieldSignal).
 	ui.Column().Key("what").Style(style.Gap(4)).Children(func() {
 		s.dialogLabel("What happened?")
-		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep f.draft.What in a *ui.Signal and pass it
-		s.dialogInput(textSM.on(ui.TextAreaBase(&f.draft.What).Lines(4, 8).
+		s.dialogInput(textSM.on(ui.TextAreaBase(fieldSignal(s, &f.draft.What)).Lines(4, 8).
 			Placeholder("What did you expect, and what did aria.fm do instead?").Key("what-in").
 			Label("What happened?")))
 	})
 	ui.Column().Key("doing").Style(style.Gap(4)).Children(func() {
 		s.dialogLabel("What were you doing?")
-		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep f.draft.Doing in a *ui.Signal and pass it
-		s.dialogInput(textSM.on(ui.TextAreaBase(&f.draft.Doing).Lines(2, 4).
+		s.dialogInput(textSM.on(ui.TextAreaBase(fieldSignal(s, &f.draft.Doing)).Lines(2, 4).
 			Placeholder("Optional").Key("doing-in").
 			Label("What were you doing?")))
 	})
@@ -385,28 +380,43 @@ func (s *Shell) reportAttachments(f *reportForm) {
 		s.dialogLabel("Include with this report")
 		// Until GatherReport answers, the rows stand in their places with
 		// their usual words, so the form does not grow when it does
-		// (aria.fm-gxdu.6).
-		att, loading := f.att, f.att == nil
-		if loading {
-			att = &app.ReportAttachments{}
+		// (aria.fm-gxdu.6): what they say follows the answer in place.
+		att := func() *app.ReportAttachments {
+			if f.att == nil {
+				return &app.ReportAttachments{}
+			}
+			return f.att
 		}
-		sys := att.System
-		sysText, sysValue := reportSystemText(sys), sys.Version+" · "+sys.OS+" "+sys.OSVersion+" · "+sys.Arch
-		if loading {
-			sysText, sysValue = "", "Reading…"
-		}
-		s.reportAttachment(f, "system", "App version and system", sysValue, "Always included.", nil, sysText)
+		loading := func() bool { return f.att == nil }
+		sysValue := s.text(func() string {
+			if loading() {
+				return "Reading…"
+			}
+			sys := att().System
+			return sys.Version + " · " + sys.OS + " " + sys.OSVersion + " · " + sys.Arch
+		})
+		sysText := s.text(func() string {
+			if loading() {
+				return ""
+			}
+			return reportSystemText(att().System)
+		})
+		s.reportAttachment(f, "system", "App version and system", sysValue, func() string { return "Always included." }, nil, sysText)
 		// It names the songs played, so it says so, as "What was playing" does.
-		logDesc := "The last 200 KB of aria.log, songs played included. Your account, computer and addresses are taken out."
-		if !loading && (att.LogErr != nil || att.Log == "") {
-			logDesc = "No log was found on this computer."
-		}
-		s.reportAttachment(f, "log", "Recent log", "", logDesc, &f.draft.Log, att.Log)
-		playDesc := "The song and where it was playing from. It shows what you listen to, so it is off."
-		if !loading && att.Playing == "" {
-			playDesc = "Nothing is playing."
-		}
-		s.reportAttachment(f, "playing", "What was playing", "", playDesc, &f.draft.Playing, att.Playing)
+		logDesc := s.text(func() string {
+			if a := att(); !loading() && (a.LogErr != nil || a.Log == "") {
+				return "No log was found on this computer."
+			}
+			return "The last 200 KB of aria.log, songs played included. Your account, computer and addresses are taken out."
+		})
+		s.reportAttachment(f, "log", "Recent log", func() string { return "" }, logDesc, &f.draft.Log, s.text(func() string { return att().Log }))
+		playDesc := s.text(func() string {
+			if !loading() && att().Playing == "" {
+				return "Nothing is playing."
+			}
+			return "The song and where it was playing from. It shows what you listen to, so it is off."
+		})
+		s.reportAttachment(f, "playing", "What was playing", func() string { return "" }, playDesc, &f.draft.Playing, s.text(func() string { return att().Playing }))
 		s.reportScreenshot(f)
 	})
 }
@@ -415,63 +425,65 @@ func (s *Shell) reportAttachments(f *reportForm) {
 // form was asked for, previewed by View, sent only when switched on.
 func (s *Shell) reportScreenshot(f *reportForm) {
 	k := &s.k
-	desc := "aria.fm's window as it was when you opened this form. It can show what you were playing."
-	if f.shot == nil && !f.shotPending {
-		desc = "Couldn't capture the window."
-		f.draft.Screenshot = false
-	}
+	missing := s.when(func() bool { return f.shot == nil && !f.shotPending })
+	// No capture, nothing to send: the switch stays off.
+	ui.Watch(missing, func(gone, _ bool) {
+		if gone {
+			f.draft.Screenshot = false
+		}
+	})
+	desc := s.text(func() string {
+		if missing() {
+			return "Couldn't capture the window."
+		}
+		return "aria.fm's window as it was when you opened this form. It can show what you were playing."
+	})
+	previewed := s.when(func() bool { return f.shotBmp != nil })
 	ui.Column().Key("att-screenshot").Style(style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textSM.on(ui.Text("Screenshot of this window")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-					if f.shotBmp != nil {
-						s.reportViewButton(f, "screenshot")
+					textSM.on(ui.Text("Screenshot of this window")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+					ui.Show(previewed, func() { s.reportViewButton(f, "screenshot") })
+				})
+				textXS.on(ui.Text(desc)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
+			})
+			// With no capture in hand the switch shows off and does nothing.
+			none := s.when(func() bool { return f.shot == nil })
+			ui.Box().Style(ui.LiveOpacity(func() float32 { return dim(none(), 0.4) })).Children(func() {
+				s.toggleSwitch("sw-screenshot", func() bool { return f.shot != nil && f.draft.Screenshot }, "Include the screenshot", func() {
+					if f.shot != nil {
+						f.draft.Screenshot = !f.draft.Screenshot
 					}
 				})
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(desc)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if f.shot == nil {
-				ui.Box().Style(style.Opacity(0.4)).Children(func() { _ = s.toggleSwitch("sw-screenshot", false, "Include the screenshot") })
-			} else if s.toggleSwitch("sw-screenshot", f.draft.Screenshot, "Include the screenshot") {
-				f.draft.Screenshot = !f.draft.Screenshot
-			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.view == "screenshot" && f.shotBmp != nil {
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Image(f.shotBmp).Fit(ui.Contain).Style(style.Height(220), style.Radius(roundSM), style.BorderWidth(1), style.BorderColor(k.Border)).Label("The screenshot that would be sent")
-		}
+		ui.Show(s.when(func() bool { return f.view == "screenshot" && f.shotBmp != nil }), func() {
+			ui.Image(f.shotBmp).Fit(ui.Contain).Style(style.Height(220), style.Radius(roundSM), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Label("The screenshot that would be sent")
+		})
 	})
 }
 
 // reportViewButton is an attachment's View / Hide.
 func (s *Shell) reportViewButton(f *reportForm, id string) {
 	k := &s.k
-	label := "View"
-	if f.view == id {
-		label = "Hide"
-	}
-	b := ui.ButtonBase().Key("view-" + id).Label(reportViewLabel(id, f.view == id))
-	// TODO(mygo 1.0): this handler changes f.view, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	b.OnClick(func() {
+	b := ui.ButtonBase().Key("view-" + id).Label(s.text(func() string { return reportViewLabel(id, f.view == id) }))
+	b.OnClick(s.act(func() {
 		if f.view == id {
 			f.view = ""
 		} else {
 			f.view = id
 		}
-	})
+	}))
+	// The accent, underlined under the pointer.
+	b.Style(style.TextColor(s.color(func() style.Color { return k.Primary })), style.Hover(style.Underline(true)))
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		l := textXS.on(ui.Text(label)).Style(style.TextColor(k.Primary))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-			l.Underline()
-		}
+		textXS.on(ui.Text(s.text(func() string {
+			if f.view == id {
+				return "Hide"
+			}
+			return "View"
+		})))
 	})
 }
 
@@ -481,47 +493,45 @@ func reportSystemText(s report.System) string {
 
 // reportAttachment is one row of "Include with this report". on is nil for
 // what always goes; content is what View shows, and with none there is
-// nothing to switch on.
-func (s *Shell) reportAttachment(f *reportForm, id, title, value, desc string, on *bool, content string) {
+// nothing to switch on. value, desc and content are bindings, which follow
+// the attachments as they arrive.
+func (s *Shell) reportAttachment(f *reportForm, id, title string, value, desc func() string, on *bool, content func() string) {
 	k := &s.k
+	empty := s.when(func() bool { return content() == "" })
 	ui.Column().Key("att-" + id).Style(style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textSM.on(ui.Text(title)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-					if content != "" {
-						s.reportViewButton(f, id)
-					}
+					textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+					ui.Show(func() bool { return !empty() }, func() { s.reportViewButton(f, id) })
 				})
-				if value != "" {
-					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textXS.on(ui.Text(value).Style(style.Font(fontMono))).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.9)))
-				}
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(desc)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+				ui.Show(s.when(func() bool { return value() != "" }), func() {
+					textXS.on(ui.Text(value).Style(style.Font(fontMono))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+				})
+				textXS.on(ui.Text(desc)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if on != nil {
 				label := map[string]string{"log": "Include the recent log", "playing": "Include what was playing"}[id]
-				if content == "" {
-					*on = false
-					// Nothing to send: the switch shows off and does nothing.
-					ui.Box().Style(style.Opacity(0.4)).Children(func() { _ = s.toggleSwitch("sw-"+id, false, label) })
-				} else if s.toggleSwitch("sw-"+id, *on, label) {
-					*on = !*on
-				}
+				// Nothing to send: the switch shows off and does nothing.
+				ui.Watch(empty, func(none, _ bool) {
+					if none {
+						*on = false
+					}
+				})
+				ui.Box().Style(ui.LiveOpacity(func() float32 { return dim(empty(), 0.4) })).Children(func() {
+					s.toggleSwitch("sw-"+id, func() bool { return !empty() && *on }, label, func() {
+						if content() != "" {
+							*on = !*on
+						}
+					})
+				})
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.view == id && content != "" {
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Secondary, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.ScrollView().Key("shown-"+id).Style(style.MaxHeight(180), style.Padding(10), style.Radius(roundSM), style.Background(theme.WithAlpha(k.Secondary, 0.4)), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(content).Style(style.Font(fontMono))).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.85))).Selectable()
+		ui.Show(s.when(func() bool { return f.view == id && content() != "" }), func() {
+			ui.ScrollView().Key("shown-"+id).Style(style.MaxHeight(180), style.Padding(10), style.Radius(roundSM), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.4) })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
+				textXS.on(ui.Text(content).Style(style.Font(fontMono))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }))).Selectable()
 			})
-		}
+		})
 	})
 }
 
@@ -537,171 +547,130 @@ func reportViewLabel(id string, open bool) string {
 // address only when the listener says so, with how it is kept beside it.
 func (s *Shell) reportContact(f *reportForm) {
 	k := &s.k
+	note := s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })
 	ui.Column().Key("contact").Style(style.Gap(8)).Children(func() {
 		s.dialogLabel("Can we contact you?")
-		s.reportChoice("anon", "Send anonymously", !f.contact, func() { f.contact = false })
-		s.reportChoice("email", "You can email me about this report", f.contact, func() { f.contact = true })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.contact {
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep f.draft.Email in a *ui.Signal and pass it
-			s.dialogInput(textSM.on(ui.TextInputBase(&f.draft.Email).
+		s.reportChoice("anon", "Send anonymously", func() bool { return !f.contact }, func() { f.contact = false })
+		s.reportChoice("email", "You can email me about this report", func() bool { return f.contact }, func() { f.contact = true })
+		ui.Show(s.when(func() bool { return f.contact }), func() {
+			s.dialogInput(textSM.on(ui.TextInputBase(fieldSignal(s, &f.draft.Email)).
 				Placeholder("you@example.com").Key("email-in").
 				Label("Email address"))).AutoFocus()
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			textXS.on(ui.Text("Your email is kept only with this report, in a private project only aria.fm's maintainer can read. It's erased when the report is closed, or after 90 days at the latest, and never used for anything else.")).
-				Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
-		} else {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				Style(style.LineHeight(1.5), style.TextColor(note))
+		}, func() {
 			textXS.on(ui.Text("Anonymous means no email, no account and no computer name: only what you see above.")).
-				Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
-		}
-		// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textXS.on(ui.Link("How reports are handled", prefsPrivacyURL)).Style(style.TextColor(k.Primary))
+				Style(style.LineHeight(1.5), style.TextColor(note))
+		})
+		textXS.on(ui.Link("How reports are handled", prefsPrivacyURL)).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 	})
 }
 
 // reportChoice is one of the two contact choices: a radio dot and its words.
-func (s *Shell) reportChoice(key, label string, on bool, pick func()) {
+func (s *Shell) reportChoice(key, label string, on func() bool, pick func()) {
 	k := &s.k
-	b := ui.ButtonBase().Key("choice-"+key).Role(ui.RoleRadio).Checked(on).Label(label).
-		Style(style.AlignSelf(style.Start), style.Gap(8))
-	b.OnClick(func() {
-		pick()
-	})
-	ink := theme.WithAlpha(k.Foreground, 0.85)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		ink = k.Foreground
-	}
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Row is an attribute now: put s.Direction(s.Horizontal) in the element's Style, given a signal or a function of the state
-	b.Row().AlignItems(style.Center).Children(func() {
-		ring := ui.Box().Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Radius(roundFull), style.BorderWidth(1))
-		if on {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			ring.BorderColor(k.Primary)
-		} else {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			ring.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6))
-		}
-		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		ring.Justify(style.Center).AlignItems(style.Center).Children(func() {
-			if on {
-				// TODO(mygo 1.0): .Background(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(roundFull), style.Background(k.Primary))
-			}
+	chosen := s.when(on)
+	b := ui.ButtonBase().Key("choice-"+key).Role(ui.RoleRadio).Checked(chosen).Label(label).
+		Style(style.AlignSelf(style.Start), style.Gap(8), style.Direction(style.Horizontal), style.Align(style.Center))
+	b.OnClick(s.act(pick))
+	b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }, func() style.Color { return k.Foreground }))
+	b.Children(func() {
+		ring := ui.Box().Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Radius(roundFull), style.BorderWidth(1),
+			style.BorderColor(s.color(func() style.Color {
+				if chosen() {
+					return k.Primary
+				}
+				return theme.WithAlpha(k.MutedForeground, 0.6)
+			})))
+		ring.Style(style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Show(chosen, func() {
+				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Primary })))
+			})
 		})
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textSM.on(ui.Text(label)).Style(style.TextColor(ink))
+		textSM.on(ui.Text(label))
 	})
 }
 
 func (s *Shell) reportFooter(f *reportForm) {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("report-foot").Style(style.NoShrink(true), style.Padding(12, 20, 12, 20), style.Gap(8), style.BorderColor(k.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.failure != "" {
+	ui.Column().Key("report-foot").Style(style.NoShrink(true), style.Padding(12, 20, 12, 20), style.Gap(8), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Show(s.when(func() bool { return f.failure != "" }), func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.Destructive) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(icon("alert-triangle")).Style(style.FontSize(14), style.NoShrink(true), style.TextColor(k.Destructive))
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(f.failure)).Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+				ui.Icon(icon("alert-triangle")).Style(style.FontSize(14), style.NoShrink(true), style.TextColor(s.color(func() style.Color { return k.Destructive })))
+				textXS.on(ui.Text(s.text(func() string { return f.failure }))).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 			})
-		}
+		})
 		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Align(style.Center)).Children(func() {
 			cancel := ui.ButtonBase().Key("report-cancel").Style(style.Padding(6, 12, 6, 12)).Label("Cancel")
-			ink := theme.WithAlpha(k.MutedForeground, 0.8)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if cancel.Hovered() {
-				ink = k.Foreground
-			}
-			cancel.OnClick(func() {
-				s.closeReport()
-			})
+			cancel.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
+			cancel.OnClick(s.act(s.closeReport))
 			cancel.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text("Cancel")).Style(style.TextColor(ink))
+				textXS.on(ui.Text("Cancel"))
 			})
 
-			label := "Send"
-			switch {
-			case f.sending:
-				label = "Sending…"
-			case f.failed:
-				label = "Retry"
-			}
-			send := ui.ButtonBase().Key("report-send").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull)).
-				Label(label).Disabled(f.sending || f.att == nil)
-			bg := k.Primary
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if send.Hovered() {
-				bg = theme.WithAlpha(k.Primary, 0.9)
-			}
-			send.OnClick(func() {
-				s.sendReport()
+			label := s.text(func() string {
+				switch {
+				case f.sending:
+					return "Sending…"
+				case f.failed:
+					return "Retry"
+				}
+				return "Send"
 			})
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			send.Background(bg).Style(ui.LiveOpacity(dim(f.sending || f.att == nil, 0.4))).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(label)).Style(style.TextColor(k.PrimaryFg))
+			off := s.when(func() bool { return f.sending || f.att == nil })
+			send := ui.ButtonBase().Key("report-send").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull)).
+				Label(label).Disabled(off).DimDisabled(false)
+			send.Style(s.restyle(func() style.Attr {
+				return style.Of(style.Background(k.Primary), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9))))
+			}))
+			send.OnClick(s.act(s.sendReport))
+			send.Style(ui.LiveOpacity(func() float32 { return dim(off(), 0.4) })).Children(func() {
+				textXS.on(ui.Text(label)).Style(style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
 			})
 		})
 	})
 }
 
 // reportSent is the form's last state: the reference to quote, with Copy.
+// It is made once the report is filed, from its receipt.
 func (s *Shell) reportSent(f *reportForm) {
 	k := &s.k
+	receipt := f.receipt
 	ui.Column().Key("report-sent").Style(style.Padding(24), style.Gap(16)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(icon("check")).Style(style.FontSize(16), style.TextColor(k.Primary))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textSM.on(ui.Text("Report sent")).Style(style.FontWeight(500), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
+			ui.Icon(icon("check")).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return k.Primary })))
+			textSM.on(ui.Text("Report sent")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 		})
-		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		textSM.on(ui.Text("Thanks. If you write about this report again, quote its reference.")).
-			Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.9)))
+			Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
 		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXL.on(ui.Text(f.receipt.Reference).Style(style.Font(fontMono))).Style(style.FontFeatures("tnum"), style.TextColor(k.Foreground)).Selectable()
-			label := "Copy"
-			if f.copied {
-				label = "Copied"
-			}
+			textXL.on(ui.Text(receipt.Reference).Style(style.Font(fontMono))).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
 			b := ui.ButtonBase().Key("copy-ref").Style(style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy reference")
 			// The outline pill's hover, with a faint fill so the small pill
 			// reads as answering (aria.fm-gxdu.5).
-			ink, edge, fill := theme.WithAlpha(k.Foreground, 0.85), k.Border, style.Color{}
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				ink, edge, fill = k.Foreground, theme.WithAlpha(k.MutedForeground, 0.6), theme.WithAlpha(k.Foreground, 0.05)
-			}
-			// TODO(mygo 1.0): this handler changes s.pendingClipboard, f.copied, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			b.OnClick(func() {
-				s.pendingClipboard, f.copied = f.receipt.Reference, true
-			})
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			b.BorderColor(edge).Background(fill).Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(label)).Style(style.TextColor(ink))
+			b.Style(s.restyle(func() style.Attr {
+				return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
+					style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
+			}))
+			b.OnClick(s.act(func() {
+				s.pendingClipboard, f.copied = receipt.Reference, true
+			}))
+			b.Children(func() {
+				textXS.on(ui.Text(s.text(func() string {
+					if f.copied {
+						return "Copied"
+					}
+					return "Copy"
+				})))
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.contact && !f.receipt.EmailSaved {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		if f.contact && !receipt.EmailSaved {
 			textXS.on(ui.Text("Your report was filed, but your email address could not be kept with it, so we can't reply.")).
-				Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.9)))
+				Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
 		}
 		ui.Row().Style(style.Justify(style.End)).Children(func() {
-			done := s.primaryButton("report-done", "Done", textXS, roundFull, false).AutoFocus()
-			done.OnClick(func() {
-				s.closeReport()
-			})
+			done := s.primaryButton("report-done", "Done", textXS, roundFull, func() bool { return false }).AutoFocus()
+			done.OnClick(s.act(s.closeReport))
 		})
 	})
 }
