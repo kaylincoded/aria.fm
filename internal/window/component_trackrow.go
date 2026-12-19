@@ -11,9 +11,11 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// trackRowOpts are TrackRow.tsx's props past the track.
+// trackRowOpts are TrackRow.tsx's props past the track. current, playing,
+// pending and plays are read in bindings, so a row follows the player
+// without being made anew; nil is false, or no count (aria.fm-gt8g).
 type trackRowOpts struct {
-	current, playing, pending bool
+	current, playing, pending func() bool
 	dense                     bool
 	trackNumber               int // 0: show the artwork
 	hideArtists, hideAlbum    bool
@@ -31,254 +33,266 @@ type trackRowOpts struct {
 	// the listener's count of this track, which is blank for a track never
 	// played (aria.fm-wl67.8). Zero is a row that shows no count.
 	playsRoom float32
-	plays     string
+	plays     func() string
+}
+
+// is reads an optional condition: nil is false.
+func is(f func() bool) bool { return f != nil && f() }
+
+// rowLayout is what a row is laid out by: the window's breakpoints, and
+// the cells its width has room for.
+type rowLayout struct {
+	sm, md bool
+	fit    rowCells
+}
+
+// rowMetrics are a row's measures at a breakpoint: its padding across, the
+// gap between its cells, its lead square, the duration's width and the
+// margin it keeps on its side.
+func rowMetrics(o trackRowOpts, sm bool) (padX, gap, size, dw, trail float32) {
+	padX, gap, dw = 6, 8, 40
+	if sm {
+		padX, gap, dw = 8, 12, 48
+	}
+	size = 36
+	switch {
+	case o.dense && sm:
+		size = 36
+	case o.dense:
+		size = 32
+	case sm:
+		size = 40
+	}
+	// A numbered row's number sits centered in the lead square, a glyph's
+	// margin inside the row's padding; the duration, flush to the padding,
+	// sat a third as far from the right edge as the number from the left,
+	// tight against the row's hover fill (aria.fm-kifv). It keeps the
+	// number's margin on its side, on every row, so durations end one
+	// distance from the edge wherever a track list is: an artwork row's
+	// square starts at the padding, but a picture's edge reads where text
+	// 8 DIPs from the fill reads cramped.
+	trail = (size - leadGlyph) / 2
+	return padX, gap, size, dw, trail
 }
 
 // trackRow is TrackRow.tsx: artwork or the track number with the
 // play/pause/equalizer overlay, the title linking to the album, the
 // artists linking to theirs, the album from md, the heart, add-to-queue
 // from md, the duration; right-click for the track menu.
-func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts, w float32) {
+//
+// The row is a group: what it draws differently under the pointer (its
+// ground, the play glyph over the art, add-to-queue) is a Hover or
+// GroupHover state, and its cells are made anew only as a breakpoint or
+// the room for a cell changes (aria.fm-gt8g).
+func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 	k := &s.k
-	sm, md := w >= bpSM, w >= bpMD
 	const padY = 6
-	padX := float32(6)
-	if sm {
-		padX = 8
-	}
-	row := ui.ButtonBase().Key(key).Style(style.Padding(padY, padX, padY, padX), style.Radius(rounded)).Label(t.Name)
-	// A song that will not play is dimmed, and a press says why
-	// (aria.fm-0hrx.14). The one playing is left as it is: App moves off it.
+	row := ui.ButtonBase().Key(key).Group().Label(t.Name)
 	if t.Explicit {
 		// A row is one button to a screen reader, which reads its name and
 		// nothing drawn inside it: the name carries the E.
 		row.Label(t.Name + ", explicit")
 	}
-	why := playable
-	if !o.current {
-		why = s.blocked(t)
+	// A song that will not play is dimmed, and a press says why
+	// (aria.fm-0hrx.14). The one playing is left as it is: App moves off it.
+	why := bind(s, func() string {
+		if is(o.current) {
+			return playable
+		}
+		return s.blocked(t)
+	})
+	padX := func() float32 {
+		s.follow()
+		p, _, _, _, _ := rowMetrics(o, s.winW >= bpSM)
+		return p
 	}
-	if why != playable {
-		o.onPlay = nil
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		row.Style(ui.LiveOpacity(blockedDim)).Cursor(style.CursorPointer)
-	}
-	if o.onPlay != nil || o.current {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		row.Cursor(style.CursorPointer)
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hover := row.Hovered()
-	switch {
-	case o.current && hover:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(theme.WithAlpha(k.Primary, 0.15))
-	case o.current:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(theme.WithAlpha(k.Primary, 0.10))
-	case hover:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(theme.WithAlpha(k.Secondary, 0.4))
-	}
-	// TODO(mygo 1.0): this handler changes s.askedTrack, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	row.OnClick(func() {
-		switch {
-		case o.current:
+	row.Style(style.PaddingTop(padY), style.PaddingBottom(padY), style.PaddingLeft(padX), style.PaddingRight(padX), style.Radius(rounded),
+		ui.LiveOpacity(func() float32 { return dim(why() != playable, blockedDim) }),
+		style.When(func() bool { return why() != playable || o.onPlay != nil || is(o.current) }, style.Cursor(style.CursorPointer)),
+		s.themed(func() style.Attr {
+			if is(o.current) {
+				return style.Of(style.Background(theme.WithAlpha(k.Primary, 0.10)), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.15))))
+			}
+			return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))
+		}))
+	row.OnClick(s.act(func() {
+		switch w := why(); {
+		case is(o.current):
 			s.togglePlay()
-		case why != playable:
-			s.sayBlocked(t.Name, why)
+		case w != playable:
+			s.sayBlocked(t.Name, w)
 		case o.onPlay != nil:
 			s.askedTrack = t
 			o.onPlay(t.URI)
 		}
+	}))
+	menu := func(at ui.Point) { s.openTrackMenu(at, t) }
+	s.onRightClick(row, menu)
+	layout := bind(s, func() rowLayout {
+		sm, md := s.winW >= bpSM, s.winW >= bpMD
+		px, gap, size, dw, trail := rowMetrics(o, sm)
+		return rowLayout{sm, md, rowFit(row.Size().Get().Width-2*px, o, md, gap, size, dw+trail, trail)}
 	})
-	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-	if row.RightClicked() {
-		s.openTrackMenu(row, t)
-	}
 	row.Children(func() {
-		gap := float32(8)
-		if sm {
-			gap = 12
-		}
-		size := float32(36)
-		switch {
-		case o.dense && sm:
-			size = 36
-		case o.dense:
-			size = 32
-		case sm:
-			size = 40
-		}
-		dw := float32(40)
-		if sm {
-			dw = 48
-		}
-		// A numbered row's number sits centered in the lead square, a
-		// glyph's margin inside the row's padding; the duration, flush to
-		// the padding, sat a third as far from the right edge as the number
-		// from the left, tight against the row's hover fill (aria.fm-kifv).
-		// It keeps the number's margin on its side, on every row, so
-		// durations end one distance from the edge wherever a track list
-		// is: an artwork row's square starts at the padding, but a
-		// picture's edge reads where text 8 DIPs from the fill reads
-		// cramped.
-		trail := (size - leadGlyph) / 2
-		fit := s.rowFit(row, o, md, padX, gap, size, dw+trail, trail)
-		o.wrapTitle = fit.wrap
-		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(gap), style.Align(style.Center)).Children(func() {
-			if o.current {
-				// `absolute left-0 top-1 bottom-1` on the ROW. This box is
-				// placed from the row's content box, so the row's own
-				// padding comes off each inset (aria.fm-i24e.19.48).
-				// TODO(mygo 1.0): .Background(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(k.Primary))
-			}
-			s.rowLead(t, o, size, hover)
-			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-				titleInk := k.Foreground
-				if o.current {
-					titleInk = k.Primary
+		ui.DynamicOn(layout, func(l rowLayout) {
+			s.rowCells(t, o, l, why, menu)
+		})
+	})
+}
+
+// rowCells are a row's cells, laid out by l.
+func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func() string, menu func(at ui.Point)) {
+	k := &s.k
+	const padY = 6
+	padX, gap, size, dw, trail := rowMetrics(o, l.sm)
+	fit := l.fit
+	o.wrapTitle = fit.wrap
+	muted := s.color(func() style.Color { return k.MutedForeground })
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(gap), style.Align(style.Center)).Children(func() {
+		ui.Show(s.when(func() bool { return is(o.current) }), func() {
+			// `absolute left-0 top-1 bottom-1` on the ROW. This box is
+			// placed from the row's content box, so the row's own padding
+			// comes off each inset (aria.fm-i24e.19.48).
+			ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Primary })))
+		})
+		s.rowLead(t, o, size, why)
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+			titleInk := s.color(func() style.Color {
+				if is(o.current) {
+					return k.Primary
 				}
-				linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
-				// The title's line: the title, and an explicit song's E a small gap
-				// after it, inside the title's cell, so no column after it moves with
-				// it. The title gives way to the E when the cell is short
-				// (aria.fm-0hrx.32).
-				ui.Row().Key("title-line").Style(style.MinWidth(0), style.Align(style.Start), style.Gap(explicitGap)).Children(func() {
-					// The E is centered on the title's first line: the line's own 20,
-					// below the margin an inline title takes.
-					eTop := float32(0)
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if linked {
-						// NOT block: sized to its text, so its tooltip sits over the
-						// title and the space beside a short one still plays the row.
-						// A button keeps its size by default; this one shrinks, so
-						// a long title is what gives way to the E.
-						b := ui.ButtonBase().Key("title").Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1)).Label(t.Name).Tooltip(t.Name)
-						if !o.wrapTitle {
-							// The button is inline in its column, so it sits in one of
-							// the column's own lines: the body's 24px, with the 20px
-							// title 2 under its top. That is what makes a linked row 52
-							// tall under a 36px cover. A wrapping title is line-clamp's
-							// box, a block, and has no line around it.
-							above, below := textBase.holding(textSM)
-							// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-							b.Margin(above, 0, below, 0)
-							eTop = above
-						}
-						b.OnClick(func() {
-							// goTrack: the title leaves the hint that paints the album's
-							// header and the one-shot hint the album page centers on, as
-							// the palette's track rows do; the album column below
-							// deliberately leaves only the first (aria.fm-i24e.19.23).
-							s.hintAlbum(&t.Album)
-							s.hintFocusTrack(t.Album.ID, t.URI)
-							s.navAlbum(t.Album.ID)
-						})
-						// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-						if b.RightClicked() {
-							s.openTrackMenu(b, t)
-						}
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if b.Hovered() {
-							s.warmAlbum(t.Album.ID)
-						}
-						b.Children(func() {
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							s.rowTitle(t.Name, o, titleInk, b.Hovered())
-						})
-					} else {
-						s.rowTitle(t.Name, o, titleInk, false)
+				return k.Foreground
+			})
+			linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
+			// The title's line: the title, and an explicit song's E a small
+			// gap after it, inside the title's cell, so no column after it
+			// moves with it. The title gives way to the E when the cell is
+			// short (aria.fm-0hrx.32).
+			ui.Row().Key("title-line").Style(style.MinWidth(0), style.Align(style.Start), style.Gap(explicitGap)).Children(func() {
+				// The E is centered on the title's first line: the line's own
+				// 20, below the margin an inline title takes.
+				eTop := float32(0)
+				if linked {
+					// NOT block: sized to its text, so its tooltip sits over the
+					// title and the space beside a short one still plays the
+					// row. A button keeps its size by default; this one
+					// shrinks, so a long title is what gives way to the E.
+					b := ui.ButtonBase().Key("title").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1)).Label(t.Name).Tooltip(t.Name)
+					if !o.wrapTitle {
+						// The button is inline in its column, so it sits in one
+						// of the column's own lines: the body's 24px, with the
+						// 20px title 2 under its top. That is what makes a
+						// linked row 52 tall under a 36px cover. A wrapping
+						// title is line-clamp's box, a block, and has no line
+						// around it.
+						above, below := textBase.holding(textSM)
+						b.Style(style.Margin(above, 0, below, 0))
+						eTop = above
 					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if t.Explicit {
-						ui.Row().Key("explicit-line").Style(style.NoShrink(true), style.Height(textSM.line), style.Margin(eTop, 0, 0, 0), style.Align(style.Center)).Children(func() { s.explicitTag() })
-					}
-				})
-				if !o.hideArtists {
-					// The row's menu, as a right-click on a link bubbles to the row.
-					s.artistLinks("artists", t.Artists, k.MutedForeground, o.highlight,
-						func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
+					b.OnClick(s.act(func() {
+						// goTrack: the title leaves the hint that paints the
+						// album's header and the one-shot hint the album page
+						// centers on, as the palette's track rows do; the
+						// album column below deliberately leaves only the
+						// first (aria.fm-i24e.19.23).
+						s.hintAlbum(&t.Album)
+						s.hintFocusTrack(t.Album.ID, t.URI)
+						s.navAlbum(t.Album.ID)
+					}))
+					s.onRightClick(b, menu)
+					s.whileHovered(b, func() { s.warmAlbum(t.Album.ID) })
+					b.Children(func() {
+						s.rowTitle(t.Name, o, titleInk, true)
+					})
+				} else {
+					s.rowTitle(t.Name, o, titleInk, false)
+				}
+				if t.Explicit {
+					ui.Row().Key("explicit-line").Style(style.NoShrink(true), style.Height(textSM.line), style.Margin(eTop, 0, 0, 0), style.Align(style.Center)).Children(func() { s.explicitTag() })
 				}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if fit.album {
-				ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-					// The button shrinks with its cell (truncate max-w-full):
-					// a main-axis child that didn't would draw a long name
-					// over the heart and the duration (aria.fm-i24e.19.14).
-					b := ui.ButtonBase().Key("album").Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1)).Label(t.Album.Name)
-					b.OnClick(func() {
-						if t.Album.ID != "" {
-							s.hintAlbum(&t.Album)
-						}
-						s.navAlbum(t.Album.ID)
-					})
-					// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-					if b.RightClicked() {
-						s.openTrackMenu(b, t)
-					}
-					ink := k.MutedForeground
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if b.Hovered() {
-						s.warmAlbum(t.Album.ID)
-						ink = k.Foreground
-					}
-					b.Children(func() {
-						l := textXS.on(emph(t.Album.Name, o.highlight, ink, true)).Style(style.SingleLine(true), style.MinWidth(0))
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if b.Hovered() {
-							// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-							l.Underline()
-						}
-					})
-				})
+			if !o.hideArtists {
+				// The row's menu, as a right-click on a link bubbles to the row.
+				s.artistLinks("artists", t.Artists, muted, o.highlight,
+					func(at ui.Point, _ *types.Artist) { menu(at) })
 			}
-			// A right-click on the row's own buttons is the row's, as the
-			// contextmenu event bubbles to it (aria.fm-i24e.19.48).
-			// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-			if like := s.likeButton("like", t.ID, 14, 6); like.RightClicked() {
-				s.openTrackMenu(like, t)
-			}
-			if fit.queue {
-				b := s.glyphPad("add-queue", "list-plus", "Add to queue", 14, 6, theme.WithAlpha(k.MutedForeground, 0.8))
-				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-				b.Style(ui.LiveOpacity(dim(!hover, 0)))
-				b.OnClick(func() {
-					o.onAddToQueue(t.URI)
-				})
-				// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-				if b.RightClicked() {
-					s.openTrackMenu(b, t)
-				}
-			}
-			if o.trailing != "" {
-				// TODO(mygo 1.0): .Padding(trail) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(o.trailing).Style(style.Padding(0, trail, 0, 8), style.TextAlign(style.End), style.Font(fontMono))).
-					Style(style.TextColor(k.MutedForeground), style.FontFeatures("tnum"), style.NoShrink(true), style.NoWrap(true))
-				return
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if fit.plays {
-				// The room is the row's from the first frame, so a count
-				// that lands moves neither the heart nor the title.
-				// TODO(mygo 1.0): .MinWidth(o.playsRoom) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Key("plays").Style(style.MinWidth(o.playsRoom), style.NoShrink(true), style.Justify(style.End)).Children(func() {
-					if o.plays != "" {
-						// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						textXS.on(ui.Text(o.plays).Style(style.Font(fontMono))).Style(style.TextColor(k.MutedForeground), style.FontFeatures("tnum"), style.NoWrap(true))
-					}
-				})
-			}
-			// TODO(mygo 1.0): .Width(dw + trail) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(trail) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text(fmtTime(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End), style.Font(fontMono))).
-				Style(style.TextColor(k.MutedForeground), style.FontFeatures("tnum"), style.NoShrink(true))
 		})
+		if fit.album {
+			ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				// The button shrinks with its cell (truncate max-w-full): a
+				// main-axis child that didn't would draw a long name over
+				// the heart and the duration (aria.fm-i24e.19.14).
+				b := ui.ButtonBase().Key("album").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1)).Label(t.Album.Name)
+				b.OnClick(s.act(func() {
+					if t.Album.ID != "" {
+						s.hintAlbum(&t.Album)
+					}
+					s.navAlbum(t.Album.ID)
+				}))
+				s.onRightClick(b, menu)
+				s.whileHovered(b, func() { s.warmAlbum(t.Album.ID) })
+				b.Children(func() {
+					ui.DynamicOn(muted, func(ink style.Color) {
+						textXS.on(emph(t.Album.Name, o.highlight, ink, true)).Style(style.SingleLine(true), style.MinWidth(0),
+							s.themed(func() style.Attr { return style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)) }))
+					})
+				})
+			})
+		}
+		// A right-click on the row's own buttons is the row's, as the
+		// contextmenu event bubbles to it (aria.fm-i24e.19.48).
+		s.onRightClick(s.likeButton("like", t.ID, 14, 6), menu)
+		if fit.queue {
+			// Shown as the row is hovered.
+			ui.Row().Key("add-queue-box").Style(style.NoShrink(true), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
+				b := s.glyphPad("add-queue", "list-plus", "Add to queue", 14, 6, s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }))
+				b.OnClick(s.act(func() {
+					o.onAddToQueue(t.URI)
+				}))
+				s.onRightClick(b, menu)
+			})
+		}
+		if o.trailing != "" {
+			textXS.on(ui.Text(o.trailing).Style(style.Padding(0, trail, 0, 8), style.TextAlign(style.End), style.Font(fontMono))).
+				Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true), style.NoWrap(true))
+			return
+		}
+		if fit.plays {
+			// The room is the row's from the first frame, so a count that
+			// lands moves neither the heart nor the title.
+			plays := bind(s, func() string {
+				if o.plays == nil {
+					return ""
+				}
+				return o.plays()
+			})
+			ui.Row().Key("plays").Style(style.MinWidth(o.playsRoom), style.NoShrink(true), style.Justify(style.End)).Children(func() {
+				ui.Show(func() bool { return plays() != "" }, func() {
+					textXS.on(ui.Text(plays).Style(style.Font(fontMono))).Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoWrap(true))
+				})
+			})
+		}
+		textXS.on(ui.Text(fmtTime(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End), style.Font(fontMono))).
+			Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true))
+	})
+}
+
+// whileHovered runs fn as the pointer enters el, and again each time Shell
+// state moves while it stays: the warms (warm.go) were called on every
+// hovered frame, so an album that lands under the pointer warms its cover.
+func (s *Shell) whileHovered(el ui.Element, fn func()) {
+	in := ui.NewSignal(false)
+	el.OnHover(func(v bool) { in.Set(v) })
+	ui.Watch(func() uint64 {
+		if !in.Get() {
+			return 0
+		}
+		s.follow()
+		return s.rev.Peek() + 1
+	}, func(v, _ uint64) {
+		if v != 0 {
+			fn()
+		}
 	})
 }
 
@@ -296,32 +310,23 @@ type rowCells struct {
 	wrap bool
 }
 
-// rowFit is what row, as wide as it was last frame, has room for: every
+// rowFit is what a row inner wide inside its padding has room for: every
 // cell its options ask for, less those that would squeeze the title below
 // titleMin, the album column first, then the plays, then add-to-queue. A
-// row not yet laid out asks for the frame that measures it.
-func (s *Shell) rowFit(row ui.Element, o trackRowOpts, md bool, padX, gap, lead, durW, trail float32) rowCells {
-	c := ui.Current()
+// row not yet laid out (inner <= 0) has them all; the binding that asks
+// reads the row's size, and runs again once it has one.
+func rowFit(inner float32, o trackRowOpts, md bool, gap, lead, durW, trail float32) rowCells {
 	f := rowCells{
 		album: !o.dense && !o.hideAlbum && md,
 		plays: o.playsRoom > 0 && o.trailing == "",
 		queue: o.onAddToQueue != nil && md,
 		wrap:  o.wrapTitle,
 	}
-	inner := row.LayoutBounds().W - 2*padX
 	if inner <= 0 {
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if asked := ui.Local(row, "measured", func() bool { return false }); !*asked {
-			*asked = true
-			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-			c.Invalidate()
-		}
 		return f
 	}
 	if o.trailing != "" {
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		w, _ := c.MeasureText(0, ui.Span{Text: o.trailing, Style: style.Of(style.Font(fontMono), style.FontSize(textXS.px))})
+		w := ui.ShapeText(o.trailing, style.Of(style.Font(fontMono), style.FontSize(textXS.px)), 0).Width
 		durW = w + trail + 8
 	}
 	const heart = 14 + 2*6 // likeButton's glyph and padding; add-to-queue's too
@@ -367,34 +372,33 @@ const blockedDim = 0.45
 // rest: a track number, which the duration mirrors.
 const leadGlyph = 8
 
-func (s *Shell) rowTitle(title string, o trackRowOpts, ink style.Color, hover bool) {
-	l := emph(title, o.highlight, ink, false)
-	if readsRightToLeft(title) {
-		// A title that reads right to left starts at the left of its cell
-		// all the same, as in the TSX's left-to-right page. MyGo starts
-		// such a paragraph at the right of a left-to-right element; of an
-		// element laid out right to left, its end is the left
-		// (aria.fm-i24e.19.48).
-		// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
-		l.Direction(ui.RightToLeft).TextAlign(style.End)
-	}
-	textSM.on(l).Style(style.MinWidth(0))
-	if o.current {
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		l.FontWeight(700)
-	}
-	if o.wrapTitle {
-		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
-		l.MaxLines(2).MaxWidthPercent(100)
-	} else {
-		// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(true) in the element's Style, given a signal or a function of the state
-		l.SingleLine()
-	}
-	if hover {
-		// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-		l.Underline()
-	}
+// rowTitle is the row's title in ink, a color binding; linked is a title
+// inside its own button, underlined while that button, its group, is
+// hovered.
+func (s *Shell) rowTitle(title string, o trackRowOpts, ink func() style.Color, linked bool) {
+	ui.DynamicOn(ink, func(c style.Color) {
+		l := emph(title, o.highlight, c, false)
+		if readsRightToLeft(title) {
+			// A title that reads right to left starts at the left of its
+			// cell all the same, as in the TSX's left-to-right page. MyGo
+			// starts such a paragraph at the right of a left-to-right
+			// element; of an element laid out right to left, its end is the
+			// left (aria.fm-i24e.19.48).
+			l.Direction(ui.RightToLeft).Style(style.TextAlign(style.End))
+		}
+		textSM.on(l).Style(style.MinWidth(0))
+		if o.current != nil {
+			l.Style(style.When(s.when(o.current), style.FontWeight(700)))
+		}
+		if o.wrapTitle {
+			l.Style(style.MaxLines(2), style.MaxWidth(style.Percent(100)))
+		} else {
+			l.Style(style.SingleLine(true))
+		}
+		if linked {
+			l.Style(style.GroupHover(style.Underline(true)))
+		}
+	})
 }
 
 // readsRightToLeft reports whether MyGo lays s out as a right-to-left
@@ -412,9 +416,16 @@ func readsRightToLeft(s string) bool {
 	return false
 }
 
+// leadState is what the lead square's layers are made for.
+type leadState struct {
+	pending, current, playing, plays bool
+}
+
 // rowLead is the row's leading square: the number or the artwork, and over
-// it the spinner, the equalizer, or play/pause on hover.
-func (s *Shell) rowLead(t *types.Track, o trackRowOpts, size float32, hover bool) {
+// it the spinner, the equalizer, or play/pause on hover. The hover layers
+// are made with the state they stand for and shown by the row's GroupHover
+// (aria.fm-gt8g); v0.11 made one only on the frames the row was hovered.
+func (s *Shell) rowLead(t *types.Track, o trackRowOpts, size float32, why func() string) {
 	k := &s.k
 	numbered := o.trackNumber > 0
 	lead := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
@@ -424,52 +435,69 @@ func (s *Shell) rowLead(t *types.Track, o trackRowOpts, size float32, hover bool
 			// The number column is centered in its square, as the row's
 			// artwork is (aria.fm-epux.2): TextAlign alone leaves it at
 			// the top of the box.
-			// TODO(mygo 1.0): .Opacity(dim(o.current || o.pending || hover, 0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(size), style.Height(size), style.Justify(style.Center), style.Align(style.Center), style.Opacity(dim(o.current || o.pending || hover, 0))).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(style.Width(size), style.Height(size), style.Justify(style.Center), style.Align(style.Center),
+				s.themed(func() style.Attr {
+					if is(o.current) || is(o.pending) {
+						return style.Opacity(0)
+					}
+					return style.GroupHover(style.Opacity(0))
+				})).Children(func() {
 				textXS.on(ui.Text(itoa(o.trackNumber)).Style(style.Font(fontMono))).
-					Style(style.FontFeatures("tnum"), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+					Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 			})
 		default:
-			bmp := s.art.get(artURL(t.Album.Images, "small"))
-			o := imgFade(lead, bmp != nil)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if bmp != nil {
-				// TODO(mygo 1.0): .Opacity(o) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(bmp).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(roundSM), style.Opacity(o))
-			} else {
-				// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(size), style.Height(size), style.Radius(roundSM), style.Background(k.Secondary))
-			}
+			url := artURL(t.Album.Images, "small")
+			s.art.onScreen(url)
+			bmp := bind(s, func() *ui.Bitmap { return s.art.get(url) })
+			fade := imgFade(func() bool { return bmp() != nil })
+			ui.Show(func() bool { return bmp() != nil }, func() {
+				ui.Image(func() ui.ImageSource {
+					if b := bmp(); b != nil {
+						return b
+					}
+					return nil
+				}).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(roundSM), ui.LiveOpacity(fade))
+			}, func() {
+				ui.Box().Style(style.Width(size), style.Height(size), style.Radius(roundSM), style.Background(s.color(func() style.Color { return k.Secondary })))
+			})
 		}
-		layer := func(scrimA float32, fn func()) {
-			l := ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center))
+		layer := func(scrimA float32, shown style.Attr, fn func()) {
+			l := ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center), shown)
 			if !numbered {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				l.Background(theme.WithAlpha(k.ScrimArtwork, scrimA))
+				l.Style(style.Background(s.color(func() style.Color { return theme.WithAlpha(k.ScrimArtwork, scrimA) })))
 			}
 			l.Children(fn)
 		}
-		onArt := k.OnArtwork
-		if numbered {
-			onArt = k.Foreground
-		}
-		switch {
-		case o.pending:
-			layer(0.6, func() { loaderSpin(14, k.Primary) })
-		case o.current && !hover:
-			layer(0.5, func() { s.eqGlyph(o.playing) })
-		case o.current && o.playing:
-			layer(0.6, func() {
-				// TODO(mygo 1.0): .TextColor(onArt) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(solidIcon("pause")).Style(style.FontSize(14), style.TextColor(onArt))
-			})
-		case o.current || (hover && o.onPlay != nil):
-			layer(0.6, func() {
-				// TODO(mygo 1.0): .TextColor(onArt) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(solidIcon("play")).Style(style.FontSize(14), style.TextColor(onArt))
-			})
-		}
+		onArt := s.color(func() style.Color {
+			if numbered {
+				return k.Foreground
+			}
+			return k.OnArtwork
+		})
+		always := style.Attr{}
+		onHover := style.Of(style.Opacity(0), style.GroupHover(style.Opacity(1)))
+		offHover := style.GroupHover(style.Opacity(0))
+		ui.DynamicOn(bind(s, func() leadState {
+			return leadState{is(o.pending), is(o.current), is(o.playing), o.onPlay != nil && why() == playable}
+		}), func(st leadState) {
+			switch {
+			case st.pending:
+				layer(0.6, always, func() { loaderSpin(14, ui.Untrack(func() style.Color { return k.Primary })) })
+			case st.current:
+				layer(0.5, offHover, func() { s.eqGlyph(o.playing) })
+				glyph := "play"
+				if st.playing {
+					glyph = "pause"
+				}
+				layer(0.6, onHover, func() {
+					ui.Icon(solidIcon(glyph)).Style(style.FontSize(14), style.TextColor(onArt))
+				})
+			case st.plays:
+				layer(0.6, onHover, func() {
+					ui.Icon(solidIcon("play")).Style(style.FontSize(14), style.TextColor(onArt))
+				})
+			}
+		})
 	})
 }
 
@@ -482,11 +510,19 @@ func (s *Shell) rowLead(t *types.Track, o trackRowOpts, size float32, hover bool
 //
 // Painted rather than laid out: .eq-bar-live animates scaleY only,
 // composited, with no layout and no React render, and a drawing that moves
-// from its own Draw paints without building the view (aria.fm-epux.9).
-func (s *Shell) eqGlyph(playing bool) {
+// from its own Draw paints without building the view (aria.fm-epux.9):
+// p.RepaintNext asks for the next paint while it moves, and playing
+// starting or stopping asks for one (aria.fm-gt8g).
+func (s *Shell) eqGlyph(playing func() bool) {
 	k := &s.k
-	live := playing && !reduceMotion()
-	ui.Box().Style(style.Width(eqW), style.Height(eqH)).Draw(func(p *ui.Painter, r ui.Rect) {
+	on := s.when(func() bool { return is(playing) })
+	box := ui.Box().Style(style.Width(eqW), style.Height(eqH))
+	ui.Effect(func() {
+		on()
+		box.Repaint()
+	})
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		live := on() && !reduceMotion()
 		for i := range 3 {
 			g := eqRest[i]
 			if live {
@@ -496,21 +532,22 @@ func (s *Shell) eqGlyph(playing bool) {
 			p.Fill(ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}, k.Primary, eqBar/2)
 		}
 		if live {
-			p.AnimationFrame()
+			p.RepaintNext()
 		}
 	})
 }
 
 // artistLinks are a track's artists, comma separated, each a link to the
-// artist; a right-click on one calls menu, which opens the menu it is to
-// show at the pointer over the link.
+// artist; a right-click on one calls menu with the pointer's place in the
+// window. ink is a color binding.
 //
 // The TSX line is `truncate` over inline-block links: a link that doesn't
 // fit whole is dropped and the line ends with an ellipsis ("…Forever, …"),
 // while the first, when it alone is too long, is clipped. So the names
 // that fit in the line's width are drawn and the rest are not
-// (aria.fm-i24e.19.48).
-func (s *Shell) artistLinks(key string, as []types.Artist, ink style.Color, highlight string, menu func(el ui.Element, a *types.Artist)) {
+// (aria.fm-i24e.19.48). The line's width is a reader, and the names are
+// made anew as how many fit, or the ink, changes (aria.fm-gt8g).
+func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Color, highlight string, menu func(at ui.Point, a *types.Artist)) {
 	k := &s.k
 	// One line of text in the TSX — names and ", " inline. Here each name
 	// is its own button, so the row lines them up on their baselines (a
@@ -519,52 +556,53 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink style.Color, high
 	// space, plain or non-breaking, takes no width, which ran the names
 	// together ("Ninth Key'Ekoh").
 	space := spaceWidth(textXS.px)
+	widths, full := artistWidths(as, highlight, space)
 	line := ui.Column().Key(key).Style(style.MinWidth(0), style.Overflow(style.Clip))
-	shown, tail, full := s.artistsThatFit(line, as, ink, highlight, space)
+	type linksKey struct {
+		fit artistsFit
+		ink style.Color
+	}
+	shape := func() linksKey {
+		f := artistsFit{len(as), artistsTailNone}
+		if len(as) >= 2 {
+			f = artistsThatFit(widths, line.Size().Get().Width, space)
+		}
+		return linksKey{f, ink()}
+	}
 	line.Children(func() {
 		// As wide as every name, so the line asks for the room they all
 		// need whatever it is showing, and is given what there is.
-		// TODO(mygo 1.0): .Width(full) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Key("room").Style(style.Width(full), style.Height(0))
-		ui.Row().Key("names").Style(style.Align(style.Baseline)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i := range as[:shown] {
-				a := &as[i]
-				if i > 0 {
-					textXS.on(ui.Text(",")).Style(style.TextColor(ink), style.NoShrink(true), style.Margin(0, space, 0, 0))
-				}
-				b := ui.ButtonBase().Key(i).Style(style.MinWidth(0)).Label(a.Name)
-				b.OnClick(func() {
-					s.hintArtist(a)
-					s.navArtist(a.ID)
-				})
-				// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-				if b.RightClicked() {
-					menu(b, a)
-				}
-				c2 := ink
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					c2 = k.Foreground
-					s.warmArtist(a.ID)
-				}
-				b.Children(func() {
-					l := textXS.on(emph(a.Name, highlight, c2, true)).Style(style.SingleLine(true), style.MinWidth(0))
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if b.Hovered() {
-						// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-						l.Underline()
+		ui.DynamicOn(shape, func(lk linksKey) {
+			f, c := lk.fit, lk.ink
+			ui.Row().Key("names").Style(style.Align(style.Baseline)).Children(func() {
+				for i := range as[:f.shown] {
+					a := &as[i]
+					if i > 0 {
+						textXS.on(ui.Text(",")).Style(style.TextColor(c), style.NoShrink(true), style.Margin(0, space, 0, 0))
 					}
-				})
-			}
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			switch tail {
-			case artistsTailComma:
-				textXS.on(ui.Text(",")).Style(style.TextColor(ink), style.NoShrink(true), style.Margin(0, space, 0, 0))
-				textXS.on(ui.Text("…")).Style(style.TextColor(ink), style.NoShrink(true))
-			case artistsTailBare:
-				textXS.on(ui.Text("…")).Style(style.TextColor(ink), style.NoShrink(true))
-			}
+					b := ui.ButtonBase().Key(i).Group().Style(style.MinWidth(0)).Label(a.Name)
+					b.OnClick(s.act(func() {
+						s.hintArtist(a)
+						s.navArtist(a.ID)
+					}))
+					if menu != nil {
+						s.onRightClick(b, func(at ui.Point) { menu(at, a) })
+					}
+					s.whileHovered(b, func() { s.warmArtist(a.ID) })
+					b.Children(func() {
+						textXS.on(emph(a.Name, highlight, c, true)).Style(style.SingleLine(true), style.MinWidth(0),
+							s.themed(func() style.Attr { return style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)) }))
+					})
+				}
+				switch f.tail {
+				case artistsTailComma:
+					textXS.on(ui.Text(",")).Style(style.TextColor(c), style.NoShrink(true), style.Margin(0, space, 0, 0))
+					textXS.on(ui.Text("…")).Style(style.TextColor(c), style.NoShrink(true))
+				case artistsTailBare:
+					textXS.on(ui.Text("…")).Style(style.TextColor(c), style.NoShrink(true))
+				}
+			})
 		})
 	})
 }
@@ -577,108 +615,111 @@ const (
 	artistsTailBare
 )
 
-// artistsThatFit is how many of as fit on line, what ends the line when
-// that isn't all of them, and the width all of them would take. The line's
-// width is the last frame's; a line that has none yet shows every name and
-// asks for the frame that measures it.
-func (s *Shell) artistsThatFit(line ui.Element, as []types.Artist, ink style.Color, highlight string, space float32) (shown, tail int, full float32) {
-	c := ui.Current()
+// artistsFit is how many names a line shows, and what ends it.
+type artistsFit struct{ shown, tail int }
+
+// artistWidth is the width of spans in an artist line's text.
+func artistWidth(spans ...ui.Span) float32 {
+	return ui.ShapeRichText(spans, style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)), 0).Width
+}
+
+// artistWidths are the names' widths, as emphasized for highlight, and the
+// width all of them take with their separators. A line of one name needs
+// neither.
+func artistWidths(as []types.Artist, highlight string, space float32) (names []float32, full float32) {
 	if len(as) < 2 {
-		return len(as), artistsTailNone, 0
+		return nil, 0
 	}
-	width := func(spans ...ui.Span) float32 {
-		for i := range spans {
-			spans[i].Font, spans[i].Size, spans[i].LetterSpacing = fontSans, textXS.px, bodyTracking
-		}
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		w, _ := c.MeasureText(0, spans...)
-		return w
-	}
-	sep := width(ui.Span{Text: ","}) + space
-	names := make([]float32, len(as))
+	sep := artistWidth(ui.Span{Text: ","}) + space
+	names = make([]float32, len(as))
 	for i := range as {
-		names[i] = width(emphSpans(as[i].Name, highlight, ink, true)...)
+		// The ink takes no room: any color measures the same.
+		names[i] = artistWidth(emphSpans(as[i].Name, highlight, style.Color{}, true)...)
 		full += names[i]
 	}
-	full += sep * float32(len(as)-1)
-	avail := line.LayoutBounds().W
-	if avail <= 0 {
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if asked := ui.Local(line, "measured", func() bool { return false }); !*asked {
-			*asked = true
-			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-			c.Invalidate()
+	return names, full + sep*float32(len(as)-1)
+}
+
+// artistsThatFit is how many names fit in avail, and what ends the line
+// when that isn't all of them. A line not laid out yet shows every name.
+func artistsThatFit(names []float32, avail, space float32) artistsFit {
+	sep := artistWidth(ui.Span{Text: ","}) + space
+	var full float32
+	for i, n := range names {
+		if i > 0 {
+			full += sep
 		}
-		return len(as), artistsTailNone, full
+		full += n
 	}
 	// Half a DIP of slack: the line's width and the sum of its parts round
 	// apart.
 	const slack = 0.5
-	if full <= avail+slack {
-		return len(as), artistsTailNone, full
+	if avail <= 0 || full <= avail+slack {
+		return artistsFit{len(names), artistsTailNone}
 	}
-	ell := width(ui.Span{Text: "…"})
+	ell := artistWidth(ui.Span{Text: "…"})
 	x := names[0]
-	shown = 1
-	for shown < len(as) && x+sep+names[shown]+sep+ell <= avail+slack {
+	shown := 1
+	for shown < len(names) && x+sep+names[shown]+sep+ell <= avail+slack {
 		x += sep + names[shown]
 		shown++
 	}
+	tail := artistsTailNone
 	switch {
 	case x+sep+ell <= avail+slack:
 		tail = artistsTailComma
 	case x+ell <= avail+slack:
 		tail = artistsTailBare
 	}
-	return shown, tail, full
+	return artistsFit{shown, tail}
 }
 
 // likeButton is LikeButton.tsx: the heart, filled in the brand color when
-// the track is in Liked Songs, known through the library set. It returns
-// the button, for the caller whose right-click it is.
+// the track is in Liked Songs, known through the library set. The glyph,
+// its ink and the label follow the set as bindings. It returns the button,
+// for the caller whose right-click it is.
 func (s *Shell) likeButton(key, trackID string, size, pad float32) ui.Element {
 	k := &s.k
 	s.ensureKnown(libTrack, trackID)
-	saved, _ := s.isSaved(libTrack, trackID)
-	label := "Save to Liked Songs"
-	if saved {
-		label = "Remove from Liked Songs"
-	}
-	b := ui.ButtonBase().Key(key).Style(style.Padding(pad), style.NoShrink(true)).Label(label).Tooltip(label).KeepFocus()
-	ink, glyph := theme.WithAlpha(k.MutedForeground, 0.8), icon("heart")
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case saved && b.Hovered():
-		ink, glyph = theme.WithAlpha(k.Primary, 0.9), solidIcon("heart")
-	case saved:
-		ink, glyph = k.Primary, solidIcon("heart")
-	case b.Hovered():
-		ink = k.Foreground
+	saved := s.when(func() bool { v, _ := s.isSaved(libTrack, trackID); return v })
+	label := func() string {
+		if saved() {
+			return "Remove from Liked Songs"
+		}
+		return "Save to Liked Songs"
 	}
 	// A heart is a control you operate, so it springs (CONTROL_SPRING).
-	controlSpring(b)
-	b.OnClick(func() {
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.NoShrink(true), controlSpring()).Label(label).Tooltip(label).KeepFocus()
+	b.OnClick(s.act(func() {
 		s.toggleSaved(libTrack, trackID, "Could not update Liked Songs")
-	})
+	}))
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(glyph).Style(style.FontSize(size), style.TextColor(ink))
+		ui.Icon(func() *ui.SVG {
+			if saved() {
+				return solidIcon("heart")
+			}
+			return icon("heart")
+		}).Style(style.FontSize(size), s.themed(func() style.Attr {
+			if saved() {
+				return style.Of(style.TextColor(k.Primary), style.GroupHover(style.TextColor(theme.WithAlpha(k.Primary, 0.9))))
+			}
+			return style.Of(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.GroupHover(style.TextColor(k.Foreground)))
+		}))
 	})
 	return b
 }
 
 // glyph is a bare icon button, brightening to the foreground under the
-// pointer.
-func (s *Shell) glyph(key, name, label string, size float32, ink style.Color, filled bool) ui.Element {
+// pointer. ink is a color binding.
+func (s *Shell) glyph(key, name, label string, size float32, ink func() style.Color, filled bool) ui.Element {
 	return s.glyphButton(key, name, label, size, 4, ink, filled)
 }
 
-func (s *Shell) glyphPad(key, name, label string, size, pad float32, ink style.Color) ui.Element {
+func (s *Shell) glyphPad(key, name, label string, size, pad float32, ink func() style.Color) ui.Element {
 	return s.glyphButton(key, name, label, size, pad, ink, false)
 }
 
-func (s *Shell) glyphButton(key, name, label string, size, pad float32, ink style.Color, filled bool) ui.Element {
+func (s *Shell) glyphButton(key, name, label string, size, pad float32, ink func() style.Color, filled bool) ui.Element {
 	return s.glyphTip(key, name, label, size, pad, ink, filled, false)
 }
 
@@ -686,50 +727,45 @@ func (s *Shell) glyphButton(key, name, label string, size, pad float32, ink styl
 // and which is not a flex container: the glyph stands on the baseline of
 // the body's line (textSize.standing), so the button is that line and its
 // padding tall whatever the glyph's size.
-func (s *Shell) glyphInLine(key, name, label string, size, pad float32, ink style.Color, beside bool) ui.Element {
+func (s *Shell) glyphInLine(key, name, label string, size, pad float32, ink func() style.Color, beside bool) ui.Element {
 	above, below := textBase.standing(size)
-	// TODO(mygo 1.0): .Padding(pad + above) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	return s.glyphTip(key, name, label, size, pad, ink, false, beside).Style(style.Padding(pad+above, pad, pad+below, pad))
 }
 
 // glyphTip is glyphButton with its tip beside it (tip) rather than above.
-func (s *Shell) glyphTip(key, name, label string, size, pad float32, ink style.Color, filled, beside bool) ui.Element {
+func (s *Shell) glyphTip(key, name, label string, size, pad float32, ink func() style.Color, filled, beside bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase().Key(key).Style(style.Padding(pad), style.Radius(rounded)).Label(label).KeepFocus()
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.Radius(rounded)).Label(label).KeepFocus()
 	s.tip(b, label, beside)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		ink = k.Foreground
-	}
 	g := icon(name)
 	if filled {
 		g = solidIcon(name)
 	}
-	b.Children(func() { ui.Icon(g).Style(style.FontSize(size), style.TextColor(ink)) })
+	b.Children(func() {
+		ui.Icon(g).Style(style.FontSize(size), s.themed(func() style.Attr {
+			return style.Of(style.TextColor(ink()), style.GroupHover(style.TextColor(k.Foreground)))
+		}))
+	})
 	return b
 }
 
 // toggle is shuffle's and repeat's button: the brand color when on. It
 // returns the button rather than its click so the caller can hang motion
 // on it — the transport's copies wear CONTROL_SPRING and the More sheet's
-// do not (aria.fm-epux.9).
-func (s *Shell) toggle(key, glyph, label string, on bool, size float32, disabled bool) ui.Element {
+// do not (aria.fm-epux.9). The glyph, the label, on and disabled are read
+// in bindings (aria.fm-gt8g).
+func (s *Shell) toggle(key string, glyph, label func() string, on func() bool, size float32, disabled func() bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase().Key(key).Style(style.Padding(4)).Label(label).Tooltip(label).Disabled(disabled).KeepFocus()
-	ink := k.MutedForeground
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case on && b.Hovered():
-		ink = theme.WithAlpha(k.Primary, 0.9)
-	case on:
-		ink = k.Primary
-	case b.Hovered():
-		ink = k.Foreground
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	b.Style(ui.LiveOpacity(dim(disabled, 0.4))).Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(icon(glyph)).Style(style.FontSize(size), style.TextColor(ink))
+	label = s.text(label)
+	off := s.when(func() bool { return is(disabled) })
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(4)).Label(label).Tooltip(label).Disabled(off).KeepFocus()
+	b.Style(ui.LiveOpacity(func() float32 { return dim(off(), 0.4) })).Children(func() {
+		ui.Icon(bind(s, func() *ui.SVG { return icon(glyph()) })).Style(style.FontSize(size), s.themed(func() style.Attr {
+			if is(on) {
+				return style.Of(style.TextColor(k.Primary), style.GroupHover(style.TextColor(theme.WithAlpha(k.Primary, 0.9))))
+			}
+			return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)))
+		}))
 	})
 	return b
 }
