@@ -427,6 +427,40 @@ func TestBarGrowsBeforeItsContent(t *testing.T) {
 	}
 }
 
+// The first track to load takes the idle label away at once, as v0.11's
+// bar did: the track's cells arrive whole on that first load, and a label
+// still fading under them read as "…ying" drawn through the new title
+// (bar-artists-ellipsis-622, motion-bar-growing; aria.fm-gt8g.24). The
+// band read is the 12px gap between the artwork and the title's column,
+// where the label's "yi" falls and nothing of the track is drawn.
+func TestBarIdleLabelLeavesWithTheFirstTrack(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, true)
+	r, ok := tt.Find("Nothing playing")
+	if !ok {
+		t.Fatalf("no idle label: %q", tt.Texts())
+	}
+	card := luma(toRGBA(s.k.Card))
+	poke(s, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 150_000, RepeatState: "off"}, testNow(tt))
+	})
+	for i := 0; i < 8; i++ {
+		tt.Frame()
+		img := tt.Image()
+		b := img.Bounds()
+		h := barHeight(t, tt)
+		peak := card
+		for y := b.Max.Y - h + 4; y < b.Max.Y-1; y++ {
+			for x := int(r.X) + 57; x < int(r.X)+67; x++ {
+				peak = max(peak, luma(img.RGBAAt(x, y)))
+			}
+		}
+		if peak > card+12 {
+			shot(t, tt, "bar-idle-label-ghost")
+			t.Fatalf("frame %d after the first track loaded: the idle label still inks the gap beside the artwork (luma %d over the card's %d)", i, peak, card)
+		}
+	}
+}
+
 // Under reduced motion the bar changes size with no beats at all.
 func TestReducedMotionBarIsInstant(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)

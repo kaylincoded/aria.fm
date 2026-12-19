@@ -137,8 +137,9 @@ func (s *Shell) nowPlayingBar() {
 				}
 				return barGrowStyle
 			})))
+		label, labelOpacity := barLabel(idle)
 		left.Children(func() {
-			ui.Row().Key("bar-label").Style(barFill, style.Align(style.Center), barLabel(idle)).
+			ui.Row().Key("bar-label").Style(barFill, style.Align(style.Center), label).
 				Disabled(func() bool { return !idle() }).Children(func() {
 				// The bar is at rest while another device plays, and says
 				// where the sound is (aria.fm-0hrx.5).
@@ -151,6 +152,14 @@ func (s *Shell) nowPlayingBar() {
 				textXS.on(ui.Text(words)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.SingleLine(true))
 			})
 			ui.Show(func() bool { return last() != nil }, func() {
+				// The first track's cells are made already arrived, whole,
+				// as v0.11's were; the label goes with them at once rather
+				// than fading under them, which read as "…ying" through
+				// the new title. A later load, after a collapse, finds the
+				// cells made and cross-fades on the beats (aria.fm-gt8g.24).
+				if !ui.Untrack(idle) {
+					labelOpacity.Jump(0)
+				}
 				ui.Row().Key("bar-track").Style(barFill, style.Gap(12), style.Align(style.Center)).Disabled(idle).DimDisabled(false).Children(func() {
 					s.barArtwork(last, idle)
 					col := ui.Column().Key("bar-text").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)

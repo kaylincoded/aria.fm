@@ -232,14 +232,16 @@ func barArt(idle func() bool) s.Attr {
 // barLabel is NowPlayingBar's labelCell: the idle label is the last thing
 // in and the first thing out — it belongs to the collapsed state, so it
 // waits for the collapse to finish. The caller disables it while not idle.
-func barLabel(idle func() bool) s.Attr {
+// It returns the opacity too, for the caller to take the label away at
+// once when the first track's cells arrive whole.
+func barLabel(idle func() bool) (s.Attr, *ui.Animated) {
 	o := animateBy(func() float32 { return at(idle(), 1, 0) }, func(to float32) ui.Animation {
 		if to == 1 {
 			return ui.Animation{Duration: inDur, Ease: easeOut, Delay: outDur + shrinkDur - 140*time.Millisecond}
 		}
 		return ui.Animation{Duration: outDur, Ease: easeIn}
 	})
-	return ui.LiveOpacity(o)
+	return ui.LiveOpacity(o), o
 }
 
 // lib/motion's CONTROL_SPRING. The overshoot bezier (a gentle back-out) is
