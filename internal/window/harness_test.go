@@ -40,15 +40,29 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 	// The window tests run on the wall clock's day, as the v0.11 tester
 	// did: the fixture's dates are relative to it (CI runs in UTC). The
 	// tester's clock then moves only with its frames.
-	start := time.Now()
-	tt := ui.NewTesterWith(s.view, float32(w), float32(h), ui.TesterOptions{Now: start})
-	s.post(func() {
-		loadFixture(s, start, idle)
-		s.touch()
-	})
+	tt, start := newTesterNow(s.view, w, h)
+	fixtureOn(s, start, idle)
 	settle(tt)
 	checksReactivity(t, tt)
 	return s, tt, calls
+}
+
+// newTesterNow is a tester whose clock starts at the wall clock's now,
+// which it returns: the window tests run on the day they run, as the
+// v0.11 tester did, and the fixture's dates are relative to it (CI runs
+// in UTC). The tester's clock then moves only with its frames.
+func newTesterNow(view func(), w, h int) (*ui.Tester, time.Time) {
+	start := time.Now()
+	return ui.NewTesterWith(view, float32(w), float32(h), ui.TesterOptions{Now: start}), start
+}
+
+// fixtureOn loads the fixture into s on its window's main thread, as a
+// handler, so the revision after it shows it.
+func fixtureOn(s *Shell, now time.Time, idle bool) {
+	s.post(func() {
+		loadFixture(s, now, idle)
+		s.touch()
+	})
 }
 
 // checksReactivity fails t, when it ends, on what 1.0 reports as a view
@@ -67,6 +81,18 @@ func checksReactivity(t testing.TB, tt *ui.Tester) {
 			t.Errorf("writes to owned signals: %v", w)
 		}
 	})
+}
+
+// landUpdate lands a function a goroutine handed to update: posted to the
+// window, it runs as a handler on the tester's next frame, as Window.Update
+// runs it in the app. A test reading testUpdates itself lands what it takes
+// with this, never by calling it (aria.fm-gt8g).
+func landUpdate(fn func()) {
+	if testPost != nil {
+		testPost(fn)
+		return
+	}
+	fn()
 }
 
 // testPost is the post of the Shell whose root was made last: what lands
@@ -259,11 +285,7 @@ func settle(tt *ui.Tester) {
 	land := func(fn func()) bool {
 		// Posted, it runs in the tester's window as a handler, on its
 		// next frame.
-		if testPost != nil {
-			testPost(fn)
-		} else {
-			fn()
-		}
+		landUpdate(fn)
 		tt.Frame()
 		if time.Now().After(deadline) {
 			stuck()
@@ -326,11 +348,7 @@ func next(t *testing.T, calls chan string) string {
 		case c := <-calls:
 			return c
 		case fn := <-testUpdates:
-			if testPost != nil {
-				testPost(fn)
-			} else {
-				fn()
-			}
+			landUpdate(fn)
 		case <-deadline:
 			t.Fatal("the UI asked nothing of the backend")
 			return ""

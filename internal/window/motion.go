@@ -49,7 +49,8 @@ func at(on bool, yes, no float32) float32 {
 // in (aria.fm-gt8g).
 func animateBy(target func() float32, anim func(to float32) ui.Animation) *ui.Animated {
 	from := ui.Untrack(target)
-	x := ui.NewAnimated(from, anim(from))
+	first := ui.Untrack(func() ui.Animation { return anim(from) })
+	x := ui.NewAnimated(from, first)
 	still := reduceMotion()
 	ui.Watch(target, func(v, _ float32) {
 		if still {
