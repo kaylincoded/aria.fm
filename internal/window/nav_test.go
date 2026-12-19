@@ -82,7 +82,7 @@ func restPage(tt *ui.Tester) {
 
 // pagesEmitter is the backend's event stream, landing on the test's thread.
 func pagesEmitter(s *Shell) *emitter {
-	return &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	return &emitter{update: s.update, s: s}
 }
 
 // AlbumPage.tsx: "Consumed once per mount — detail pages remount per
@@ -100,11 +100,11 @@ func TestAlbumRevisitStartsFresh(t *testing.T) {
 	s.navigate(r)
 	restPage(tt)
 	st := pageState(s, r, func() *albumState { return nil })
-	first := st.scroll.Y
+	first := st.scroll.Y()
 	// The listener scrolls somewhere else on the page.
-	tt.Wheel(800, 300, 0, 400)
+	tt.Wheel(ui.Point{X: 800, Y: 300}, 0, (400)/40, false, 0)
 	restPage(tt)
-	moved := st.scroll.Y
+	moved := st.scroll.Y()
 	if moved == first {
 		t.Fatalf("the wheel didn't move the page from Y=%v; nothing to compare", first)
 	}
@@ -116,11 +116,11 @@ func TestAlbumRevisitStartsFresh(t *testing.T) {
 	if st2 == st {
 		t.Errorf("the reopened album has the popped page's state")
 	}
-	if st2.scroll.Y == moved {
+	if st2.scroll.Y() == moved {
 		t.Errorf("a popped album page keeps its state: reopened at the old scroll offset %.0f instead of starting fresh and centering the playing track (%.0f)", moved, first)
 	}
-	if st2.scroll.Y != first {
-		t.Errorf("the second visit opens at Y=%.0f; the first aimed at the playing track, Y=%.0f", st2.scroll.Y, first)
+	if st2.scroll.Y() != first {
+		t.Errorf("the second visit opens at Y=%.0f; the first aimed at the playing track, Y=%.0f", st2.scroll.Y(), first)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestAlbumRevisitAimsAtThePlayingTrackAgain(t *testing.T) {
 	s.navigate(r)
 	restPage(tt)
 	st := pageState(s, r, func() *albumState { return &albumState{} })
-	first := st.scroll.Y
+	first := st.scroll.Y()
 	if first <= 0 {
 		t.Fatalf("the first visit did not scroll to the playing track: Y %v", first)
 	}
@@ -149,8 +149,8 @@ func TestAlbumRevisitAimsAtThePlayingTrackAgain(t *testing.T) {
 	s.navigate(r)
 	restPage(tt)
 	st2 := pageState(s, s.nav.current(), func() *albumState { return &albumState{} })
-	if st2.scroll.Y <= 0 {
-		t.Errorf("the second visit did not aim at the playing track: Y %v (first visit %v)", st2.scroll.Y, first)
+	if st2.scroll.Y() <= 0 {
+		t.Errorf("the second visit did not aim at the playing track: Y %v (first visit %v)", st2.scroll.Y(), first)
 	}
 }
 
@@ -301,20 +301,24 @@ func TestLeavingForTheLibraryThePageFadesOutWithoutVanishing(t *testing.T) {
 		return best
 	}
 	rest := name()
-	s.nav.reset("library") // the sidebar's Library
+	poke(s, func() { s.nav.reset("library") }) // the sidebar's Library
 	tt.Frame()
 	var seen []float64
+	// A frame a step: 1.0's Frame moves the clock 16ms, where v0.11's
+	// Advance(16ms) and Frame did between them (aria.fm-gt8g).
 	for range 14 {
 		seen = append(seen, name())
-		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
 	if seen[0] < rest*0.7 {
 		t.Fatalf("the page was at %.0f of its %.0f in the first frame of leaving: it vanished: %.0f", seen[0], rest, seen)
 	}
 	// The first frames only: later, the library's own text rises where
-	// the name was.
-	for i := 1; i < 6; i++ {
+	// the name was. Through 80ms, as v0.11's first six frames were: 1.0
+	// times the move from the frame before the handler that made it, so
+	// its first frame is already 16ms in and frame i is v0.11's i+1
+	// (aria.fm-gt8g).
+	for i := 1; i < 5; i++ {
 		if seen[i] > seen[i-1]+8 {
 			t.Fatalf("the leaving page brightened from %.0f to %.0f (frame %d) on its way out: %.0f", seen[i-1], seen[i], i, seen)
 		}
@@ -353,7 +357,7 @@ func TestBackdropOnlyDarkensLeavingForTheLibrary(t *testing.T) {
 	fieldAccelerated = func(*ui.Painter) bool { return true }
 	t.Cleanup(func() { fieldAccelerated = was })
 	tt.Frame()
-	s.nav.reset("library")
+	poke(s, func() { s.nav.reset("library") })
 	tt.Frame()
 	var seen []float64
 	for range 16 {
@@ -402,7 +406,7 @@ func TestBackFromAnAlbumFadesThrough(t *testing.T) {
 	}
 	// Both boxes where the other page has nothing bright of its own.
 	albumRest := brightest(title)
-	s.nav.back()
+	poke(s, func() { s.nav.back() })
 	tt.Frame()
 	var album, artist []float64
 	for range 16 {
@@ -503,8 +507,8 @@ func TestBackAndForwardStandInTheStrip(t *testing.T) {
 		t.Errorf("on the Library Back is at %+v and Forward at %+v", back, fwd)
 	}
 	// With nowhere to go a press does nothing.
-	tt.ClickAt(back.X+back.W/2, back.Y+back.H/2)
-	tt.ClickAt(fwd.X+fwd.W/2, fwd.Y+fwd.H/2)
+	tt.ClickAt(ui.Point{X: back.X + back.W/2, Y: back.Y + back.H/2})
+	tt.ClickAt(ui.Point{X: fwd.X + fwd.W/2, Y: fwd.Y + fwd.H/2})
 	settle(tt)
 	if got := s.nav.current(); got.kind != "library" || s.nav.canForward() {
 		t.Fatalf("Back and Forward with nowhere to go moved to %+v", got)
@@ -617,7 +621,7 @@ func TestTheSectionRowIsTheTopAfterASwitch(t *testing.T) {
 	if !ok {
 		t.Fatal("no Back in the strip")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settleMotion(tt)
 	if got := s.nav.current(); got.kind != "artist" {
 		t.Errorf("Back from Stats went to %+v", got)

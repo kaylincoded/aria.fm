@@ -3,6 +3,7 @@ package window
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,12 +19,12 @@ func gpu(t *testing.T) {
 // two (the backdrop is blurred), and the tint lies over them at its alpha.
 func TestBackdropBlurField(t *testing.T) {
 	gpu(t)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Children(func() {
-			ui.Box(c).Width(100).Height(100).Background(ui.RGB(0, 0, 0))
-			ui.Box(c).Width(100).Height(100).Background(ui.RGB(255, 255, 255))
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(100), s.Height(100), s.Background(s.RGB(0, 0, 0)))
+			ui.Box().Style(s.Width(100), s.Height(100), s.Background(s.RGB(255, 255, 255)))
 		})
-		backdropBlur(ui.Box(c).Absolute().Top(0).Left(0).Width(200).Height(100), 4, ui.RGBA(255, 0, 0, 0.25), 0)
+		backdropBlur(ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(200), s.Height(100)), 4, s.RGBA(255, 0, 0, 0.25), 0)
 	}, 200, 100)
 	tt.Frame()
 	img := tt.Image()
@@ -44,9 +45,9 @@ func TestBackdropBlurField(t *testing.T) {
 // holds, and again by the shader (aria.fm-i24e.17).
 func TestBackdropBlurTintOnce(t *testing.T) {
 	gpu(t)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Width(200).Height(100).Background(ui.RGB(255, 255, 255))
-		backdropBlur(ui.Box(c).Absolute().Top(0).Left(0).Width(200).Height(100), 4, ui.RGBA(0, 0, 0, 0.7), 0)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(200), s.Height(100), s.Background(s.RGB(255, 255, 255)))
+		backdropBlur(ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(200), s.Height(100)), 4, s.RGBA(0, 0, 0, 0.7), 0)
 	}, 200, 100)
 	tt.Frame()
 	px := tt.Image().RGBAAt(100, 50)

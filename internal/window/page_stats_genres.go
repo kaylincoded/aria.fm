@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -66,7 +67,7 @@ type statsGenreList struct {
 }
 
 // statsGenreListOf measures a list of genres whose rows are cell wide.
-func statsGenreListOf(c *ui.Context, items []history.TopItem, by history.Order, cell float32) statsGenreList {
+func statsGenreListOf(items []history.TopItem, by history.Order, cell float32) statsGenreList {
 	l := statsGenreList{rank: 18, name: statsGenreName, stat: 64}
 	if len(items) > 99 {
 		l.rank = 24
@@ -81,61 +82,62 @@ func statsGenreListOf(c *ui.Context, items []history.TopItem, by history.Order, 
 			longest = stat
 		}
 	}
-	if wide, _ := c.MeasureText(0, ui.Span{Text: longest, Font: fontMono, Size: text11.px}); wide+2 > l.stat {
+	if wide := ui.ShapeText(longest, style.Of(style.Font(fontMono), style.FontSize(text11.px)), 0).Width; wide+2 > l.stat {
 		l.stat = float32(math.Ceil(float64(wide))) + 2
 	}
 	return l
 }
 
-// statsGenreCell is how wide one of per rows in a line is, on a page w
-// wide.
-func (s *Shell) statsGenreCell(w float32, per int) float32 {
-	room := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
-	return (room - 40*float32(per-1)) / float32(per)
+// statsGenreCell is how wide one of per rows in a line is. It reads the
+// Shell, so it is read in a binding.
+func (s *Shell) statsGenreCell(per int) float32 {
+	return (s.statsInner() - 40*float32(per-1)) / float32(per)
 }
 
 // statsGenreLine is one line of a ranking of genres: the per from
-// items[from], side by side. Each is its rank, its name, its bar and its
-// plays, and opens the genre's page. A line the ranking cannot fill
-// keeps its columns' width.
-func (s *Shell) statsGenreLine(c *ui.Context, items []history.TopItem, from, per int, l statsGenreList, by history.Order) {
-	k := &s.k
-	ui.Row(c).Key(from).Gap(40).AlignItems(ui.Center).Children(func() {
+// items[from], side by side. A line the ranking cannot fill keeps its
+// columns' width. l is a binding: the rows' columns follow it.
+func (s *Shell) statsGenreLine(items []history.TopItem, from, per int, l func() statsGenreList, by history.Order) {
+	ui.Row().Key(from).Style(style.Gap(40), style.Align(style.Center)).Children(func() {
 		for i := from; i < from+per; i++ {
 			if i >= len(items) {
-				ui.Column(c).Key(i).Grow(1).Basis(0)
+				ui.Column().Key(i).Style(style.Grow(1), style.Basis(0))
 				continue
 			}
-			it := &items[i]
-			stat := statsStat(it, by)
-			share := statsGenreShare(it, l.most, by)
-			// The rank stands outside the row, as a track's does, so the
-			// two lists' ranks and names are in line.
-			ui.Row(c).Key(i).Grow(1).Basis(0).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-				text11.on(ui.Text(c, itoa(i+1))).Width(l.rank).TextAlign(ui.End).Font(fontMono).FontFeatures("tnum").
-					TextColor(k.MutedForeground).Shrink(0)
-				b := ui.ButtonBase(c.Key("stats-genre-"+itoa(i))).Grow(1).Basis(0).MinWidth(0).Height(statsGenreRow).
-					Padding(0, 8).Radius(roundMD).Gap(14).AlignItems(ui.Center).Justify(ui.Start).
-					Label(it.Name + ", " + stat).Cursor(ui.CursorPointer)
-				if b.Hovered() {
-					b.Background(theme.WithAlpha(k.Secondary, 0.4))
-				}
-				b.Children(func() {
-					textSM.on(ui.Text(c, it.Name)).Width(l.name).Shrink(0).SingleLine()
-					ui.Row(c).Key("bar").Grow(1).Basis(0).MinWidth(0).Height(6).Radius(3).Background(k.Secondary).Children(func() {
-						// Something of every genre shows: it was played.
-						ui.Box(c).Key("fill").Grow(share).Basis(0).MinWidth(2).Height(6).Radius(3).
-							Background(theme.WithAlpha(k.Foreground, 0.7))
-						ui.Box(c).Key("rest").Grow(1 - share).Basis(0).Height(6)
-					})
-					text11.on(ui.Text(c, stat)).Width(l.stat).TextAlign(ui.End).Font(fontMono).FontFeatures("tnum").
-						TextColor(k.MutedForeground).Shrink(0).NoWrap()
-				})
-				if b.Clicked() {
-					s.navigate(route{kind: "stats-genre", id: it.Name})
-				}
+			ui.Row().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				s.statsGenreItem(items, i, l, by)
 			})
 		}
+	})
+}
+
+// statsGenreItem is items[i] of a ranking of genres: its rank, its name,
+// its bar and its plays, and it opens the genre's page.
+func (s *Shell) statsGenreItem(items []history.TopItem, i int, l func() statsGenreList, by history.Order) {
+	k := &s.k
+	muted := s.color(func() style.Color { return k.MutedForeground })
+	it := &items[i]
+	stat := statsStat(it, by)
+	share := func() float32 { return statsGenreShare(it, l().most, by) }
+	// The rank stands outside the row, as a track's does, so the two
+	// lists' ranks and names are in line.
+	ui.Row().Key(i).Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+		text11.on(ui.Text(itoa(i+1))).Style(style.Width(func() float32 { return l().rank }), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(muted), style.NoShrink(true))
+		ui.ButtonBase().Key("stats-genre-"+itoa(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(statsGenreRow), style.Padding(0, 8), style.Radius(roundMD), style.Gap(14), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer),
+			s.statsHover(func(k *theme.Tokens) style.Attr {
+				return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))
+			})).
+			Label(it.Name + ", " + stat).
+			OnClick(s.act(func() { s.navigate(route{kind: "stats-genre", id: it.Name}) })).
+			Children(func() {
+				textSM.on(ui.Text(it.Name)).Style(style.Width(func() float32 { return l().name }), style.NoShrink(true), style.SingleLine(true))
+				ui.Row().Key("bar").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(6), style.Radius(3), style.Background(s.color(func() style.Color { return k.Secondary }))).Children(func() {
+					// Something of every genre shows: it was played.
+					ui.Box().Key("fill").Style(style.Grow(share), style.Basis(0), style.MinWidth(2), style.Height(6), style.Radius(3), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.7) })))
+					ui.Box().Key("rest").Style(style.Grow(func() float32 { return 1 - share() }), style.Basis(0), style.Height(6))
+				})
+				text11.on(ui.Text(stat)).Style(style.Width(func() float32 { return l().stat }), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(muted), style.NoShrink(true), style.NoWrap(true))
+			})
 	})
 }
 
@@ -149,33 +151,41 @@ func statsGenresNote(g *history.Genres) string {
 	return "from " + comma(g.Known) + " of " + plural(g.Plays, "play") + " so far"
 }
 
-// statsGenres is the Overview's list of genres.
-func (s *Shell) statsGenres(c *ui.Context, g *history.Genres, by history.Order, w float32) {
+// statsGenres is the Overview's list of genres: from lg two to a line,
+// read across, in a grid whose columns follow the width.
+func (s *Shell) statsGenres(g *history.Genres, by history.Order) {
 	// The page asked for statsGenreRows of them, and draws what came.
 	items, n := g.Items, len(g.Items)
 	if n == 0 {
 		return
 	}
-	per := statsTracksPer(w)
-	l := statsGenreListOf(c, items, by, s.statsGenreCell(w, per))
-	s.statsSection(c, history.KindGenres, "Top genres", statsGenresNote(g), 10, g.Total, n, func() {
-		ui.Column(c.Key("stats-genres")).Children(func() {
-			for i := 0; i < n; i += per {
-				s.statsGenreLine(c, items, i, per, l, by)
+	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.winW) }))
+	l := ui.NewMemo(bind(s, func() statsGenreList { return statsGenreListOf(items, by, s.statsGenreCell(per.Get())) }))
+	s.statsSection(history.KindGenres, "Top genres", statsGenresNote(g), 10, g.Total, func() int { return n }, func() {
+		ui.Column().Key("stats-genres").Style(
+			style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
+			style.GapX(func() float32 {
+				if per.Get() > 1 {
+					return 40
+				}
+				return 0
+			}), style.Align(style.Center)).Children(func() {
+			for i := range n {
+				ui.Row().Key(i).Style(style.MinWidth(0)).Children(func() { s.statsGenreItem(items, i, l.Get, by) })
 			}
 		})
 	})
 }
 
-// statsGenreState is what a genre's page keeps between frames.
+// statsGenreState is what a genre's page keeps while it is open.
 type statsGenreState struct {
 	// shown is the last answer that arrived, and stays up while another
 	// period's is on its way.
 	shown *history.GenrePage
-	// gen is the nav's move count at the last frame: a new visit reads
-	// the log again.
+	// gen is the nav's move count the page last read the log at: a new
+	// visit reads the log again.
 	gen    int
-	scroll ui.ScrollState
+	scroll *ui.ScrollState
 }
 
 // statsGenreSum is the line over a genre's name: its plays, how long they
@@ -211,138 +221,190 @@ func statsGenreNameFit(room, button float32, wide func(textSize) float32) (size 
 	return text2XL, false
 }
 
-func (s *Shell) statsGenrePage(c *ui.Context, r route, w float32) {
+// statsGenreHead is how a genre's header stands: the name's size, and
+// whether it stands beside the play button.
+type statsGenreHead struct {
+	size   textSize
+	beside bool
+}
+
+func (s *Shell) statsGenrePage(r route) {
 	k := &s.k
 	st := pageState(s, r, func() *statsGenreState { return &statsGenreState{} })
+	if st.scroll == nil {
+		st.scroll = ui.NewScrollState()
+	}
 	v := &s.statsView
 	// A new visit reads the log again: plays have been recorded since.
-	if st.gen != s.nav.gen {
-		st.gen = s.nav.gen
+	s.statsWatchMoves(r, func(m statsMoves) bool {
+		if st.gen == m.gen {
+			return false
+		}
+		st.gen = m.gen
 		s.forgetUnder("stats:genre:")
-	}
-	name := r.id
-	px := libraryPadX(w)
-	today := c.Now()
-	cur, _, _, period := v.ranges(today)
-	key := "stats:genre:" + name + ":" + period + ":" + itoa(int(v.by)) + ":" + today.Format(time.DateOnly)
-	q := history.GenreQuery{
-		Genre: name, Range: cur, By: v.by, Artists: statsCards, Tracks: statsTopTracks,
-		Now: today, Loc: today.Location(),
-	}
-	g, done, err := load(s, key, func(b Backend) (*history.GenrePage, error) { return b.StatsGenre(q) })
-	if done && err == nil && g != nil {
-		st.shown = g
-	}
-	g = st.shown
-
-	var tracks []history.TopItem
-	var sum []string
-	if g != nil {
-		tracks, sum = g.Tracks, statsGenreSum(g)
-	}
-	room := s.pageWidth(w) - 2*px - scrollGutter
-	size, beside := statsGenreNameFit(room, statsPlayWidth(c, "Play top 00")+24, func(size textSize) float32 {
-		wide, _ := c.MeasureText(0, ui.Span{Text: name, Font: fontSans, Size: size.px, Weight: 300, LetterSpacing: bodyTracking})
-		return wide + 2
+		return true
 	})
-	// Under the narrowest breakpoint the line over the name is two: its
-	// room is there before the genre is read, so the name does not move.
-	lines := 1
-	if w < bpSM {
-		lines = 2
+	name := r.id
+	// answer is the genre as last read, and the failure while none has
+	// arrived. It reads the Shell, so it is called in a binding.
+	answer := func() (*history.GenrePage, error) {
+		today := s.now
+		cur, _, _, period := v.ranges(today)
+		key := "stats:genre:" + name + ":" + period + ":" + itoa(int(v.by)) + ":" + today.Format(time.DateOnly)
+		q := history.GenreQuery{
+			Genre: name, Range: cur, By: v.by, Artists: statsCards, Tracks: statsTopTracks,
+			Now: today, Loc: today.Location(),
+		}
+		g, done, err := load(s, key, func(b Backend) (*history.GenrePage, error) { return b.StatsGenre(q) })
+		if done && err == nil && g != nil {
+			st.shown = g
+		}
+		if st.shown == nil && done {
+			return nil, err
+		}
+		return st.shown, nil
 	}
-	title := func() {
-		col := ui.Column(c.Key("stats-genre-name")).MinWidth(0).Gap(10)
-		if beside {
-			col.Grow(1).Basis(0)
+	sum := func() []string {
+		if g, _ := answer(); g != nil {
+			return statsGenreSum(g)
+		}
+		return nil
+	}
+	head := ui.NewMemo(bind(s, func() statsGenreHead {
+		size, beside := statsGenreNameFit(s.statsInner(), statsPlayWidth("Play top 00")+24, func(size textSize) float32 {
+			return statsMeasure(name, size.px, 300) + 2
+		})
+		return statsGenreHead{size, beside}
+	}))
+	title := func(h statsGenreHead, sm bool) {
+		col := ui.Column().Key("stats-genre-name").Style(style.MinWidth(0), style.Gap(10))
+		if h.beside {
+			col.Style(style.Grow(1), style.Basis(0))
+		}
+		// Under the narrowest breakpoint the line over the name is two:
+		// its room is there before the genre is read, so the name does
+		// not move.
+		lines := 1
+		if !sm {
+			lines = 2
 		}
 		col.Children(func() {
-			ui.Column(c.Key("stats-genre-sum")).Gap(4).Children(func() {
+			ui.Column().Key("stats-genre-sum").Style(style.Gap(4)).Children(func() {
 				for i := range lines {
-					words := ""
-					switch {
-					case lines == 1:
-						words = strings.Join(sum, " · ")
-					case i < len(sum):
-						words = sum[i]
-					}
-					text10.on(ui.Text(c.Key(i), words)).Height(12).Font(fontMono).FontFeatures("tnum").
-						LetterSpacing(0.1 * text10.px).TextColor(k.MutedForeground).NoWrap()
+					words := s.text(func() string {
+						sum := sum()
+						switch {
+						case lines == 1:
+							return strings.Join(sum, " · ")
+						case i < len(sum):
+							return sum[i]
+						}
+						return ""
+					})
+					text10.on(ui.Text(words).Key(i)).Style(style.Height(12), style.Font(fontMono), style.FontFeatures("tnum"), style.LetterSpacing(0.1*text10.px), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.NoWrap(true))
 				}
 			})
-			size.on(ui.Text(c.Key("stats-genre-title"), name)).FontWeight(300).SingleLine().MinWidth(0)
+			h.size.on(ui.Text(name).Key("stats-genre-title")).Style(style.FontWeight(300), style.SingleLine(true), style.MinWidth(0))
 		})
 	}
-	play := func() { s.statsPlayButton(c, tracks) }
+	play := func() {
+		s.statsPlayButton(bind(s, func() []history.TopItem {
+			if g, _ := answer(); g != nil {
+				return g.Tracks
+			}
+			return nil
+		}))
+	}
+	type layout struct {
+		head statsGenreHead
+		sm   bool
+	}
+	at := bind(s, func() layout { return layout{head.Get(), s.winW >= bpSM} })
+	type phase struct {
+		g     *history.GenrePage
+		err   string
+		by    history.Order
+		quiet string
+	}
+	shown := bind(s, func() phase {
+		g, err := answer()
+		switch {
+		case g != nil:
+			return phase{g: g, by: v.by, quiet: v.quiet(s.now)}
+		case err != nil:
+			return phase{err: formatError(err, "Could not read the history")}
+		}
+		return phase{}
+	})
 
-	ui.Column(c.Key("stats-genre-page")).Grow(1).MinHeight(0).Children(func() {
+	ui.Column().Key("stats-genre-page").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		// The header is not part of what scrolls, as the Stats page's is
 		// not (aria.fm-wl67.21).
-		ui.Column(c.Key("stats-genre-header")).Shrink(0).Padding(24, px+scrollGutter, 16, px).Gap(20).Background(k.Background).Children(func() {
-			if beside {
-				ui.Row(c.Key("stats-genre-head")).Gap(24).AlignItems(ui.End).Children(func() {
-					title()
-					play()
-				})
-			} else {
-				title()
-			}
-			ui.Row(c.Key("stats-genre-controls")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				s.statsChoices(c, v, w, today)
-				if !beside {
-					ui.Spacer(c)
-					play()
+		ui.Column().Key("stats-genre-header").Style(style.NoShrink(true), style.Padding(s.statsPad(24, 16)), style.Gap(20), style.Background(s.color(func() style.Color { return k.Background }))).Children(func() {
+			ui.DynamicOn(at, func(l layout) {
+				if l.head.beside {
+					ui.Row().Key("stats-genre-head").Style(style.Gap(24), style.Align(style.End)).Children(func() {
+						title(l.head, l.sm)
+						play()
+					})
+				} else {
+					title(l.head, l.sm)
 				}
+				ui.Row().Key("stats-genre-controls").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					s.statsChoices(v)
+					if !l.head.beside {
+						ui.Spacer()
+						play()
+					}
+				})
 			})
 		})
-		ui.Scroll(c.Key("stats-genre-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
-			Padding(statsBodyTop, px+scrollGutter, 48, px).Children(func() {
-			ui.Column(c.Key("stats-genre")).Gap(40).Children(func() {
-				switch {
-				case g == nil && done && err != nil:
-					s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
-						"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
-				case g == nil:
-					s.skeletonRows(c, 8)
-				default:
-					s.statsGenreBody(c, g, name, v, today, w)
-				}
+		ui.ScrollView().Key("stats-genre-scroll").TrackScroll(st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
+			ui.Column().Key("stats-genre").Style(style.Gap(40)).Children(func() {
+				ui.DynamicOn(shown, func(p phase) {
+					switch {
+					case p.g == nil && p.err != "":
+						s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+							"Couldn't read your listening history", p.err, nil)
+					case p.g == nil:
+						s.skeletonRows(8)
+					default:
+						s.statsGenreBody(p.g, p.by, p.quiet)
+					}
+				})
 			})
 		})
 	})
 }
 
 // statsGenreBody is a genre's page under its header: its artists, its
-// tracks, and its last twelve months.
-func (s *Shell) statsGenreBody(c *ui.Context, g *history.GenrePage, name string, v *statsView, today time.Time, w float32) {
+// tracks, and its last twelve months. quiet names the period, for a genre
+// with nothing played in it.
+func (s *Shell) statsGenreBody(g *history.GenrePage, by history.Order, quiet string) {
+	today := ui.Untrack(func() time.Time { return s.now })
 	if g.Totals.Count == 0 {
-		s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
-			"Nothing played "+v.quiet(today)+".", "A longer period has more.", nil)
+		s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+			"Nothing played "+quiet+".", "A longer period has more.", nil)
 	}
-	cols := s.statsColumns(w)
-	if n := min(len(g.Artists), cols); n > 0 {
-		s.statsSection(c, history.KindArtists, "Top artists", "", 16, n, n, func() {
-			s.statsCardRow(c, "stats-artists", cols, n, func(i int) { s.statsArtistCard(c, &g.Artists[i], i+1, v.by) })
+	cols := ui.NewMemo(bind(s, s.statsColumns))
+	// The ranking is no longer than the row: no "Show all".
+	if n := len(g.Artists); n > 0 {
+		s.statsSection(history.KindArtists, "Top artists", "", 16, 0, func() int { return min(n, cols.Get()) }, func() {
+			s.statsCardRow("stats-artists", cols.Get, n, func(i int) { s.statsArtistCard(&g.Artists[i], i+1, by) })
 		})
 	}
 	if n := min(len(g.Tracks), statsTrackRows); n > 0 {
-		s.statsSection(c, history.KindTracks, "Top tracks", "", 10, n, n, func() {
-			uris := statsTrackURIs(g.Tracks)
-			per := statsTracksPer(w)
-			ui.Column(c.Key("stats-tracks")).Gap(2).Children(func() {
-				for i := 0; i < n; i += per {
-					s.statsTrackLine(c, g.Tracks[:n], uris, i, per, v.by, w)
-				}
-			})
+		s.statsSection(history.KindTracks, "Top tracks", "", 10, 0, func() int { return n }, func() {
+			s.statsTracks(g.Tracks, n, by)
 		})
 	}
-	s.statsGenreMonths(c, g, today)
+	s.statsGenreMonths(g, today)
 }
 
 // statsGenreMonths is the card of a genre's last twelve months, whatever
 // the period is: a genre drifted to or from shows as a slope. Months with
 // nothing in any of them draw no card.
-func (s *Shell) statsGenreMonths(c *ui.Context, g *history.GenrePage, today time.Time) {
+func (s *Shell) statsGenreMonths(g *history.GenrePage, today time.Time) {
 	counts := make([]int, history.GenreMonths)
 	any := false
 	for i := range counts {
@@ -358,15 +420,14 @@ func (s *Shell) statsGenreMonths(c *ui.Context, g *history.GenrePage, today time
 		return time.Date(today.Year(), today.Month()-time.Month(history.GenreMonths-1-i), 1, 12, 0, 0, 0, today.Location())
 	}
 	most := month(statsPeak(counts)).Month().String()
-	s.statsChartCard(c, "months", "Each month", "most in "+most, func() {
-		s.statsBarsOf(c, "Plays of this genre in each of the last twelve months, most in "+most, counts, 6, func(i int) string {
+	s.statsChartCard("months", "Each month", "most in "+most, func() {
+		s.statsBarsOf("Plays of this genre in each of the last twelve months, most in "+most, counts, 6, func(i int) string {
 			return month(i).Format("January 2006") + " · " + plural(counts[i], "play")
 		})
-		ui.Row(c.Key("stats-months-axis")).Gap(6).Children(func() {
+		ui.Row().Key("stats-months-axis").Style(style.Gap(6)).Children(func() {
 			for i := range counts {
-				text10.on(ui.Text(c.Key(i), month(i).Format("Jan")[:1])).Grow(1).Basis(0).TextAlign(ui.Center).Font(fontMono).
-					TextColor(s.k.MutedForeground)
+				text10.on(ui.Text(month(i).Format("Jan")[:1]).Key(i)).Style(style.Grow(1), style.Basis(0), style.TextAlign(style.Center), style.Font(fontMono), style.TextColor(s.color(func() style.Color { return s.k.MutedForeground })))
 			}
 		})
-	}).MaxWidth(statsMonthsWide)
+	}).Style(style.MaxWidth(statsMonthsWide))
 }

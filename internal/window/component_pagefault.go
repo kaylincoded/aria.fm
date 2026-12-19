@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -71,43 +72,41 @@ func faultCopy(err error) (title, hint string) {
 // pageFault draws the page for a load that failed with err: EmptyState's
 // geometry, and under it the way back and the top of the Library for a
 // missing page, the way back for a withheld one, and Try again for a
-// failed load, which runs retry.
-func (s *Shell) pageFault(c *ui.Context, err error, retry func()) {
+// failed load, which runs retry. err is fixed for the element's life: a
+// page whose load fails anew makes it anew.
+func (s *Shell) pageFault(err error, retry func()) {
 	title, hint := faultCopy(err)
 	fault := faultOf(err)
-	s.emptyState(c, "error", nil, 0, title, hint, func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+	s.emptyState("error", nil, 0, title, hint, func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 			if fault == faultLoad {
-				if s.faultButton(c, "retry", "Try again") {
-					retry()
-				}
+				s.faultButton("retry", "Try again", retry)
 				return
 			}
-			if s.faultButton(c, "fault-back", "Back") {
-				s.nav.back()
-			}
-			if fault == faultMissing && s.faultButton(c, "fault-library", "Library") {
-				s.lyricsOpen, s.navOpen = false, false
-				// A missing page is not one to come back to: it leaves for
-				// good, and Back from the Library returns to the page
-				// before it (aria.fm-hjy1).
-				s.nav.drop()
-				s.nav.reset("library")
+			s.faultButton("fault-back", "Back", s.nav.back)
+			if fault == faultMissing {
+				s.faultButton("fault-library", "Library", func() {
+					s.lyricsOpen, s.navOpen = false, false
+					// A missing page is not one to come back to: it leaves
+					// for good, and Back from the Library returns to the
+					// page before it (aria.fm-hjy1).
+					s.nav.drop()
+					s.nav.reset("library")
+				})
 			}
 		})
 	})
 }
 
-// faultButton is the pill the radio page's Try again was.
-func (s *Shell) faultButton(c *ui.Context, key, label string) bool {
+// faultButton is the pill the radio page's Try again was; a press runs
+// onClick.
+func (s *Shell) faultButton(key, label string, onClick func()) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).PaddingX(16).PaddingY(8).Radius(roundFull).Label(label)
-	bg := k.Secondary
-	if b.Hovered() {
-		bg = theme.WithAlpha(k.Secondary, 0.8)
-	}
-	b.Background(bg).Children(func() {
-		textSM.on(ui.Text(c, label)).TextColor(k.Foreground)
-	})
-	return b.Clicked()
+	ui.ButtonBase().Key(key).Label(label).
+		Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull),
+			s.hoverFill(func() style.Color { return k.Secondary }, func() style.Color { return theme.WithAlpha(k.Secondary, 0.8) })).
+		OnClick(s.act(onClick)).
+		Children(func() {
+			textSM.on(ui.Text(label)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+		})
 }

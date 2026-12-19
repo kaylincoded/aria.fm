@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -18,13 +19,13 @@ import (
 func devicesShell(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
-	s.showPanel(panelDevices)
+	edit(s, tt, func() { s.showPanel(panelDevices) })
 	arrive(tt)
 	return s, tt, calls
 }
 
 // inkIn is whether anything in r is drawn in the color.
-func inkIn(tt *ui.Tester, r ui.Rect, c ui.Color) bool {
+func inkIn(tt *ui.Tester, r ui.Rect, c style.Color) bool {
 	img, want := tt.Image(), toRGBA(c)
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
@@ -226,8 +227,8 @@ func TestDeviceRowsSayWhatTheyAre(t *testing.T) {
 		}
 	}
 	drain(calls)
-	tt.ClickAt(held.X+held.W/2, held.Y+held.H/2)
-	tt.ClickAt(on.X+on.W/2, on.Y+on.H/2)
+	tt.ClickAt(ui.Point{X: held.X + held.W/2, Y: held.Y + held.H/2})
+	tt.ClickAt(ui.Point{X: on.X + on.W/2, Y: on.Y + on.H/2})
 	arrive(tt)
 	if got := called(calls); len(got) != 0 {
 		t.Errorf("rows that are no buttons called %q", got)
@@ -240,7 +241,7 @@ func TestNoOtherDevices(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	f := s.b.(*fixture)
 	f.devices.use(fixtureDeviceList[:1])
-	s.showPanel(panelDevices)
+	edit(s, tt, func() { s.showPanel(panelDevices) })
 	arrive(tt)
 	got := textsFrom(t, tt, "LISTENING ON")
 	want := append([]string{"LISTENING ON", "This computer", "aria.fm", "No other devices found."}, devicesHelp...)
@@ -344,7 +345,7 @@ func TestDevicesThatCannotBeRead(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	f := s.b.(*fixture)
 	f.devices.err = errors.New("down")
-	s.showPanel(panelDevices)
+	edit(s, tt, func() { s.showPanel(panelDevices) })
 	arrive(tt)
 	if !shows(tt, "Couldn't load your devices") || shows(tt, "LISTENING ON") {
 		t.Fatalf("with the list unreadable the panel reads %q", tt.Texts())
@@ -388,7 +389,7 @@ func TestDevicesAreReadAgainWhileThePanelIsOpen(t *testing.T) {
 	if !shows(tt, "Play on Car") {
 		t.Errorf("a device that appeared is not in the panel: %q", tt.Texts())
 	}
-	s.showPanel("")
+	edit(s, tt, func() { s.showPanel("") })
 	arrive(tt)
 	tt.Advance(3 * devicesEvery)
 	arrive(tt)
@@ -396,7 +397,7 @@ func TestDevicesAreReadAgainWhileThePanelIsOpen(t *testing.T) {
 		t.Errorf("the shut panel called %q", got)
 	}
 	f.devices.use(fixtureDeviceList)
-	s.showPanel(panelDevices)
+	edit(s, tt, func() { s.showPanel(panelDevices) })
 	arrive(tt)
 	if got := called(calls); !slices.Equal(got, []string{"devices"}) {
 		t.Errorf("opened again, the panel called %q", got)
@@ -405,9 +406,9 @@ func TestDevicesAreReadAgainWhileThePanelIsOpen(t *testing.T) {
 		t.Error("opened again, the panel shows a device that has gone")
 	}
 	// Opening it is itself a reason to look, however lately it looked.
-	s.showPanel("")
+	edit(s, tt, func() { s.showPanel("") })
 	settle(tt)
-	s.showPanel(panelDevices)
+	edit(s, tt, func() { s.showPanel(panelDevices) })
 	settle(tt)
 	if got := called(calls); !slices.Equal(got, []string{"devices"}) {
 		t.Errorf("shut and opened at once, the panel called %q", got)
@@ -438,7 +439,7 @@ func TestTheBarSaysWhereTheSoundIs(t *testing.T) {
 	shot(t, tt, "devices-elsewhere-bar")
 	// The open panel hears it too.
 	s.b.(*fixture).devices.use([]types.Device{fixtureDeviceList[0], *kitchen})
-	s.showPanel(panelDevices)
+	edit(s, tt, func() { s.showPanel(panelDevices) })
 	arrive(tt)
 	drain(calls)
 	pbEmitter(s).Emit(app.PlayingElsewhere{})
@@ -446,7 +447,7 @@ func TestTheBarSaysWhereTheSoundIs(t *testing.T) {
 	if got := called(calls); !slices.Equal(got, []string{"devices"}) {
 		t.Errorf("the sound moving under the open panel called %q", got)
 	}
-	s.showPanel("")
+	edit(s, tt, func() { s.showPanel("") })
 	arrive(tt)
 	btn = place(t, tt, "Toggle devices")
 	if inkIn(tt, btn, s.k.Primary) || !shows(tt, "Nothing playing") || s.playingElsewhere() != nil {
@@ -454,7 +455,7 @@ func TestTheBarSaysWhereTheSoundIs(t *testing.T) {
 	}
 	pbEmitter(s).Emit(app.PlayingElsewhere{Device: kitchen})
 	arrive(tt)
-	s.resetSession()
+	edit(s, tt, func() { s.resetSession() })
 	if s.playingElsewhere() != nil {
 		t.Error("the next session starts out playing on the last one's device")
 	}
@@ -532,7 +533,7 @@ func TestDevicesChord(t *testing.T) {
 	if s.devicesOpen {
 		t.Error("Alt+Shift+D did not shut the open panel")
 	}
-	s.showPanel(panelQueue)
+	edit(s, tt, func() { s.showPanel(panelQueue) })
 	tt.Key(ui.Alt|ui.Shift, ui.KeyD)
 	arrive(tt)
 	if !s.devicesOpen || s.queueOpen {

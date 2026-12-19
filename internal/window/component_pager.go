@@ -169,8 +169,8 @@ func (s *Shell) retrySavedTracksOnConnect() {
 // Back → Back refetched four times here where the 0.8.x app did once, on
 // the return (aria.fm-i24e.19.28). This page is built under a detail page
 // but not under Search, nor under lyrics, which hid nothing from the 0.8.x
-// app's page; so the leaving is read at the top of every frame
-// (beginFrame) and only the coming back here.
+// app's page; so the leaving is read after every write (housekeep,
+// reactive.go) and only the coming back here.
 func (s *Shell) libraryShown() {
 	p := &s.songs
 	visible := s.nav.current().kind == "library"

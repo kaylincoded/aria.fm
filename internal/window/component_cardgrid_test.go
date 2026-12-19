@@ -77,12 +77,12 @@ func wholeRow(t *testing.T, tt *ui.Tester, where string, names []string, next st
 func TestLibraryCardsStandAtTheLeastWidth(t *testing.T) {
 	const n = 40
 	s, tt, _ := newFlakyShell(t, 2560, 1400, true, func(b *flaky) { b.albums = coverAlbums(n) })
-	if s.sidebarCollapsed(2560) {
+	if s.sidebarCollapsed() {
 		t.Fatal("the sidebar is folded at 2560")
 	}
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	settle(tt)
-	cols := s.pageColumns(2560)
+	cols := s.pageColumns()
 	if cols < 8 {
 		t.Fatalf("%d cards to a row at 2560", cols)
 	}
@@ -93,9 +93,9 @@ func TestLibraryCardsStandAtTheLeastWidth(t *testing.T) {
 	wholeRow(t, tt, "at 2560", names, fmt.Sprintf("Grid grid-%03d", cols))
 
 	s, tt, _ = newFlakyShell(t, 520, 900, true, func(b *flaky) { b.albums = coverAlbums(n) })
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	settle(tt)
-	if got := s.pageColumns(520); got != 2 {
+	if got := s.pageColumns(); got != 2 {
 		t.Errorf("%d cards to a row at 520, want 2", got)
 	}
 	a, b, c := cardBox(t, tt, "Grid grid-000"), cardBox(t, tt, "Grid grid-001"), cardBox(t, tt, "Grid grid-002")
@@ -109,9 +109,9 @@ func TestLibraryCardsStandAtTheLeastWidth(t *testing.T) {
 func TestStatsCardsFillTheRowAtTheLeastWidth(t *testing.T) {
 	s, tt, _ := newTestShell(t, 2560, 2300, false)
 	s.b.(*fixture).stats.plays = statsMany
-	s.nav.reset("stats")
+	onShell(s, tt, func() { s.nav.reset("stats") })
 	arrive(tt)
-	cols := s.statsColumns(2560)
+	cols := s.statsColumns()
 	if cols <= 6 {
 		t.Fatalf("%d cards to a row at 2560", cols)
 	}
@@ -131,7 +131,7 @@ func TestStatsCardsFillTheRowAtTheLeastWidth(t *testing.T) {
 func TestArtistCardsStandAtTheLeastWidth(t *testing.T) {
 	s, h := openArtist(t, 2560, 2600)
 	tt := h.tt
-	cols := s.pageColumns(2560)
+	cols := s.pageColumns()
 	shown := wholeRows(len(fixtureRelatedOrder), cols, 2)
 	if shown != cols {
 		t.Fatalf("Fans also like shows %d of %d at %d to a row", shown, len(fixtureRelatedOrder), cols)
@@ -151,12 +151,12 @@ func TestArtistCardsStandAtTheLeastWidth(t *testing.T) {
 	// Albums are three, newest first: they keep the column's width, from
 	// the left.
 	first, second := place(t, tt, "Play Dark Sun"), place(t, tt, "Play Creature In The Black Night")
-	room := s.pageWidth(2560) - 2*libraryPadX(2560) - scrollGutter
+	room := s.pageWidth() - 2*libraryPadX(2560) - scrollGutter
 	want := cardWide(room, cardGap, cols) + cardGap
 	if d := second.X - first.X; d < want-1 || d > want+1 {
 		t.Errorf("the albums stand %v apart, want a column and a gap, %v", d, want)
 	}
-	if left := 2560 - s.pageWidth(2560) + libraryPadX(2560); first.X > left+want {
+	if left := 2560 - s.pageWidth() + libraryPadX(2560); first.X > left+want {
 		t.Errorf("the first album's Play is at %v, not in the first column from %v", first.X, left)
 	}
 }
@@ -166,13 +166,13 @@ func TestArtistCardsStandAtTheLeastWidth(t *testing.T) {
 func TestCardGridScreenshots(t *testing.T) {
 	for _, w := range []int{2560, 1600, 1100, 800, 520} {
 		s, tt, _ := newTestShell(t, w, 1300, false)
-		s.selectTab("albums")
+		onShell(s, tt, func() { s.selectTab("albums") })
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("cards-library-%d", w))
 
 		s, tt, _ = newTestShell(t, w, 1300, false)
 		s.b.(*fixture).stats.plays = statsMany
-		s.nav.reset("stats")
+		onShell(s, tt, func() { s.nav.reset("stats") })
 		arrive(tt)
 		shot(t, tt, fmt.Sprintf("cards-stats-%d", w))
 

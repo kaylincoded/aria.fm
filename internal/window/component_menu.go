@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -35,6 +36,9 @@ type menuState struct {
 	x, y  float32
 	build func() []menuItem
 	items []menuItem
+	// ver counts the item lists built, which the drawn panel is made anew
+	// for (drawMenu).
+	ver int
 	// stamp is what the items were last built from.
 	stamp menuStamp
 	// asked are the saved checks this menu has started (menuEnsure).
@@ -47,28 +51,24 @@ type menuState struct {
 	// active is the row the keyboard or the pointer last chose, -1 for
 	// none (activeIdx).
 	active int
-	// hover is the row the pointer is on and overSub whether it is on the
-	// submenu, as of the last frame: a row is chosen as the pointer ENTERS
-	// it (onMouseEnter), so a pointer at rest doesn't take the row back
-	// from the arrow keys.
-	hover   int
-	overSub bool
-	// seen is the row the pointer is on in the frame being built.
-	seen int
+	// hover is the row the pointer is on: a row is chosen as the pointer
+	// ENTERS it (onMouseEnter), so a pointer at rest doesn't take the row
+	// back from the arrow keys.
+	hover int
 	// timer is ContextMenu's one timerRef: a submenu waiting to open
 	// (timerRow, after menuOpenDelay) or to close (timerRow -1, after
-	// menuCloseDelay).
+	// menuCloseDelay); cancel stops it, and after is the window's clock
+	// that runs it (ui.Context.After), which drawMenu hands over.
 	timer    bool
-	timerAt  time.Time
 	timerRow int
+	cancel   func()
+	after    func(time.Duration, func()) func()
 	// ptrX, ptrAt and ptrDX are ptrRef: the pointer's horizontal travel
 	// over the last sampling window, which tells a detour toward the open
 	// submenu from a move to another row.
-	ptrX  float32
-	ptrAt time.Time
-	ptrDX float32
-	// frames counts the frames the menu has been drawn in.
-	frames int
+	ptrX   float32
+	ptrAt  time.Time
+	ptrDX  float32
 	opened time.Time
 }
 
@@ -101,19 +101,19 @@ func (s *Shell) menuStamp() menuStamp {
 	return st
 }
 
-// openMenu opens the menu build makes at the pointer over el, as
-// ctxMenu.open does at the mouse event; an empty menu doesn't open. build
-// is kept and run again as what it reads changes (refreshMenu), so it must
-// hold what it needs by value: the list its row came from may be replaced
-// while the menu is open.
-func (s *Shell) openMenu(el ui.Element, build func() []menuItem) {
-	b := el.Bounds()
-	px, py, _ := el.PointerPosition()
+// openMenu opens the menu build makes at at, the pointer's place in the
+// window, as ctxMenu.open does at the mouse event; an empty menu doesn't
+// open. build is kept and run again as what it reads changes
+// (refreshMenu), so it must hold what it needs by value: the list its row
+// came from may be replaced while the menu is open. Call it from a handler
+// wrapped in s.act, as onRightClick's is.
+func (s *Shell) openMenu(at ui.Point, build func() []menuItem) {
 	prev := s.menu
+	prev.stop()
 	// The new menu is in place before its first build, so the checks that
 	// build starts are counted as this menu's.
-	s.menu = menuState{open: true, x: b.X + px, y: b.Y + py, build: build, sub: -1, active: -1, hover: -1,
-		opened: time.Now(), asked: map[string]bool{}}
+	s.menu = menuState{open: true, x: at.X, y: at.Y, build: build, sub: -1, active: -1, hover: -1,
+		opened: time.Now(), asked: map[string]bool{}, ver: prev.ver + 1, after: prev.after}
 	s.menu.items = build()
 	s.menu.stamp = s.menuStamp()
 	if len(s.menu.items) == 0 {
@@ -121,7 +121,33 @@ func (s *Shell) openMenu(el ui.Element, build func() []menuItem) {
 	}
 }
 
-func (s *Shell) closeMenu() { s.menu.open = false }
+// onRightClick runs fn with the pointer's place in the window on a click
+// of el with the secondary button, wrapped as s.act does, and returns el.
+// It is v0.11's RightClicked: a secondary press of el released inside it,
+// not canceled, while el is not disabled (aria.fm-gt8g).
+func (s *Shell) onRightClick(el ui.Element, fn func(at ui.Point)) ui.Element {
+	down := false
+	return el.OnPointer(func(ev ui.PointerEvent) {
+		switch {
+		case ev.Kind == ui.PointerPress && ev.Button == 1:
+			down = true
+		case ev.Kind == ui.PointerCancel:
+			down = false
+		case ev.Kind == ui.PointerRelease && ev.Button == 1:
+			was := down
+			down = false
+			b := el.Bounds()
+			if was && ev.X >= 0 && ev.Y >= 0 && ev.X < b.W && ev.Y < b.H {
+				s.act(func() { fn(ev.Window) })()
+			}
+		}
+	})
+}
+
+func (s *Shell) closeMenu() {
+	s.menu.open = false
+	s.menu.stop()
+}
 
 // refreshMenu is ContextMenu's refresh: the open menu's factory runs again
 // when the library set or the user context has changed since its items
@@ -138,6 +164,7 @@ func (s *Shell) refreshMenu() {
 	}
 	m.stamp = st
 	m.items = m.build()
+	m.ver++
 	if m.active >= len(m.items) {
 		m.active = -1
 	}
@@ -163,132 +190,204 @@ func (s *Shell) menuEnsure(k libKind, id string) {
 }
 
 // drawMenu is ContextMenu.tsx: a card at the pointer, kept inside the
-// window, with one level of submenus opening beside their row.
-func (s *Shell) drawMenu(c *ui.Context) {
-	s.refreshMenu()
-	if !s.menu.open {
-		return
-	}
+// window, with one level of submenus opening beside their row. The shell
+// calls it once; the overlay shows while a menu is open, and its panel is
+// made anew for each list of items (menuState.ver).
+func (s *Shell) drawMenu() {
+	c := ui.Current()
 	m := &s.menu
-	now := c.Now()
-	s.menuTimer(c, now)
-	ww, wh := c.Size()
-	ui.Overlay(c, func() {
-		// A press anywhere else or a right-click closes it.
-		catcher := ui.ButtonBase(c.Key("menu-catcher")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label("Close menu")
-		if catcher.Clicked() || catcher.RightClicked() {
-			s.closeMenu()
-			return
-		}
-		// Nudged into the window by its own size, 4 clear of the edge
-		// (ContextMenu.tsx:113-124 measures the card it has painted hidden).
-		// From its 220 minimum, a menu a long label had widened was cut
-		// short at the window's edge and ran past it (aria.fm-i24e.33).
-		const minW, maxW = 220, 280
-		x, y := m.x, m.y
-		w, h := s.menuWidth(c, m.items, minW, maxW, false), menuHeight(m.items)
-		if x+w > ww-4 {
-			x = max(4, ww-w-4)
-		}
-		if y+h > wh-4 {
-			y = max(4, wh-h-4)
-		}
-		panel := s.menuPanel(c, "menu", m.items, minW, maxW, false).Absolute().Left(x).Top(y).FocusRing(false)
-		// The menu takes the keyboard, as ContextMenu's document-level
-		// keydown listener does wherever the focus is (aria.fm-i24e.19.16).
-		// Its keys are the panel's shortcuts, so the panel holds the focus
-		// while the menu is open: a row or a link that had it would
-		// otherwise answer Enter itself and the page would scroll under the
-		// arrows. It takes the focus a frame after it appears, once MyGo
-		// has noted who had it, and MyGo hands it back as the menu closes.
-		switch m.frames {
-		case 0:
-			c.Invalidate()
-		case 1:
-			panel.Focus()
-		}
-		m.frames++
-		// With the focus moved off the panel (Tab), the keys still reach
-		// the menu as the overlay on top.
-		key := func(k ui.Key) bool { return panel.Shortcut(0, k) || catcher.OverlayShortcut(0, k) }
-		s.menuKeys(key)
+	m.after = c.After
+	// ContextMenu re-runs its factory as the library set or the user
+	// context changes under it.
+	ui.Watch(bind(s, func() menuStamp {
 		if !m.open {
-			return
+			return m.stamp
 		}
-		overSub := false
-		if m.sub >= 0 && m.sub < len(m.items) && len(m.items[m.sub].submenu) > 0 && !m.items[m.sub].disabled {
-			// The menu as it was measured, which a long label widens past
-			// its minimum (rootW; the minimum stands in on the frame before
-			// there is a measure, as FALLBACK_W does). The submenu hangs 4
-			// clear of it at its parent row's top, the row being under the
-			// card's border and p-1.5; with no room for a menu's width
-			// right of that row it flips, its right edge 4 clear of the
-			// menu's left, whatever its own width (ContextMenu.tsx:149 and
+		return s.menuStamp()
+	}), func(st, _ menuStamp) {
+		if m.open && st != m.stamp {
+			s.refreshMenu()
+			s.touch()
+		}
+	})
+	size := c.Size()
+	ui.Show(s.when(func() bool { return m.open }), func() {
+		ui.Overlay(func() {
+			s.menuOverlay(size)
+		})
+	})
+}
+
+// menuOverlay is the open menu: the press catcher, its keys, the card and
+// the submenu.
+func (s *Shell) menuOverlay(size ui.Reader[ui.Size]) {
+	c := ui.Current()
+	m := &s.menu
+	// A press anywhere else or a right-click closes it.
+	catcher := ui.ButtonBase().Key("menu-catcher").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label("Close menu").
+		OnClick(s.act(s.closeMenu))
+	s.onRightClick(catcher, func(ui.Point) { s.closeMenu() })
+	// The menu takes the keyboard, as ContextMenu's document-level keydown
+	// listener does wherever the focus is (aria.fm-i24e.19.16): its keys
+	// are the overlay's, which get what the focused element leaves, and
+	// the card takes the focus as it appears, so a row or a link that had
+	// it doesn't answer Enter itself and the page doesn't scroll under the
+	// arrows. MyGo hands the focus back as the menu closes.
+	for _, key := range []ui.Key{ui.KeyEscape, ui.KeyDown, ui.KeyUp, ui.KeyEnter} {
+		catcher.OverlayShortcut(0, key, s.act(func() { s.menuKey(key) }))
+	}
+	// ArrowRight and ArrowLeft are taken only while the menu has a use for
+	// them (menuKeys).
+	ui.Show(s.when(func() bool { cur := m.current(); return cur != nil && cur.submenu != nil }), func() {
+		ui.Box().Key("menu-right").OverlayShortcut(0, ui.KeyRight, s.act(func() { s.menuKey(ui.KeyRight) }))
+	})
+	ui.Show(s.when(func() bool { return m.sub >= 0 }), func() {
+		ui.Box().Key("menu-left").OverlayShortcut(0, ui.KeyLeft, s.act(func() { s.menuKey(ui.KeyLeft) }))
+	})
+	ui.DynamicOn(bind(s, func() int { return m.ver }), func(int) {
+		items := m.items
+		// Nudged into the window by its own size, 4 clear of the edge
+		// (ContextMenu.tsx:113-124 measures the card it has painted
+		// hidden). From its 220 minimum, a menu a long label had widened
+		// was cut short at the window's edge and ran past it
+		// (aria.fm-i24e.33).
+		const minW, maxW = 220, 280
+		w, h := s.menuWidth(items, minW, maxW, false), menuHeight(items)
+		x0, y0 := m.x, m.y
+		left := func() float32 {
+			if ww := size.Get().Width; x0+w > ww-4 {
+				return max(4, ww-w-4)
+			}
+			return x0
+		}
+		top := func() float32 {
+			if wh := size.Get().Height; y0+h > wh-4 {
+				return max(4, wh-h-4)
+			}
+			return y0
+		}
+		panel := s.menuPanel("menu", items, minW, maxW, false).
+			Style(style.Position(style.Absolute), style.Left(left), style.Top(top)).
+			Focusable().FocusRing(false).AutoFocus()
+		// trackPointer: the pointer's travel, sampled.
+		// On the window's clock, as v0.11 sampled it (c.Now): the wall clock
+		// is not the one the tester runs, so no sample ever came 60ms after
+		// the first and the travel stayed what it was (aria.fm-gt8g).
+		panel.OnPointerMove(func(px, _ float32) {
+			now := c.Now()
+			if now.Sub(m.ptrAt) < menuPtrSample {
+				return
+			}
+			px += panel.Bounds().X // clientX
+			m.ptrDX, m.ptrX, m.ptrAt = px-m.ptrX, px, now
+		})
+		ui.DynamicOn(bind(s, func() int {
+			if m.sub >= 0 && m.sub < len(items) && len(items[m.sub].submenu) > 0 && !items[m.sub].disabled {
+				return m.sub
+			}
+			return -1
+		}), func(sub int) {
+			if sub < 0 {
+				return
+			}
+			// The menu as it was laid out, which a long label widens past
+			// its minimum (rootW; the minimum stands in before there is a
+			// layout, as FALLBACK_W does). The submenu hangs 4 clear of it
+			// at its parent row's top, the row being under the card's
+			// border and p-1.5; with no room for a menu's width right of
+			// that row it flips, its right edge 4 clear of the menu's
+			// left, whatever its own width (ContextMenu.tsx:149 and
 			// 284-288, aria.fm-i24e.23).
 			const subMin, rowInset = 200, 1 + 6
-			rootW := float32(minW)
-			if b := panel.Bounds(); b.W > 0 {
-				rootW = b.W
+			rootW := func() float32 {
+				if pw := panel.Size().Get().Width; pw > 0 {
+					return pw
+				}
+				return minW
 			}
-			m.subFlip = x+rootW-rowInset+minW+8 > ww-4
-			sy := y + rowInset + menuRowTop(m.items, m.sub)
-			sh := menuHeight(m.items[m.sub].submenu)
-			if sy+sh > wh-8 {
-				sy = max(8, wh-8-sh)
+			sh := menuHeight(items[sub].submenu)
+			subTop := func() float32 {
+				wh := size.Get().Height
+				sy := top() + rowInset + menuRowTop(items, sub)
+				if sy+sh > wh-8 {
+					sy = max(8, wh-8-sh)
+				}
+				return sy
 			}
 			// Taller than the window (a listener with many playlists), the
 			// submenu keeps to it and scrolls; the 0.8.x app's ran off the
 			// bottom, out of reach (aria.fm-i24e.19.48, PARITY.md).
-			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Top(sy).
-				MaxHeight(wh - 16)
-			if m.subFlip {
-				sub.Right(ww - (x - 4))
-			} else {
-				sub.Left(x + rootW + 4)
-			}
-			overSub = sub.Hovered()
-		}
-		s.menuPointer(c, panel, m.seen, overSub, now)
+			s.menuPanel("submenu", items[sub].submenu, subMin, 260, true).
+				Style(style.Position(style.Absolute), style.Top(subTop),
+					style.MaxHeight(func() float32 { return size.Get().Height - 16 }),
+					style.Dynamic(func() style.Attr {
+						ww, x, rw := size.Get().Width, left(), rootW()
+						m.subFlip = x+rw-rowInset+minW+8 > ww-4
+						if m.subFlip {
+							return style.Right(ww - (x - 4))
+						}
+						return style.Left(x + rw + 4)
+					})).
+				// The submenu's onMouseEnter and onMouseLeave
+				// (ContextMenu.tsx:366-367).
+				OnHover(func(in bool) {
+					s.act(func() {
+						if in {
+							m.stop()
+						} else {
+							s.menuSchedule(-1, menuCloseDelay)
+						}
+					})()
+				})
+		})
 	})
 }
 
-// menuKeys is ContextMenu's keydown handler (ContextMenu.tsx:224-272).
-// Escape closes the submenu first, then the menu; the arrows step through
-// the rows that act; ArrowRight opens the active row's submenu and
-// ArrowLeft closes it; Enter opens a submenu's row or runs any other.
+// current is the active row when it acts: not a separator, not disabled.
+func (m *menuState) current() *menuItem {
+	if m.active >= 0 && m.active < len(m.items) && !m.items[m.active].sep && !m.items[m.active].disabled {
+		return &m.items[m.active]
+	}
+	return nil
+}
+
+// menuKey is ContextMenu's keydown handler (ContextMenu.tsx:224-272), for
+// the key pressed. Escape closes the submenu first, then the menu; the
+// arrows step through the rows that act; ArrowRight opens the active row's
+// submenu and ArrowLeft closes it; Enter opens a submenu's row or runs any
+// other.
 //
-// ArrowRight and ArrowLeft are asked for only while the menu has a use for
-// them. The web handler leaves both to the global keymap after acting, so a
-// press that opens or closes a submenu also seeks five seconds; here a key
-// goes to one handler, and the menu's wins (PARITY.md).
-func (s *Shell) menuKeys(pressed func(ui.Key) bool) {
+// ArrowRight and ArrowLeft are taken only while the menu has a use for
+// them (menuOverlay). The web handler leaves both to the global keymap
+// after acting, so a press that opens or closes a submenu also seeks five
+// seconds; here a key goes to one handler, and the menu's wins (PARITY.md).
+func (s *Shell) menuKey(key ui.Key) {
 	m := &s.menu
-	if pressed(ui.KeyEscape) {
+	cur := m.current()
+	switch key {
+	case ui.KeyEscape:
 		if m.sub >= 0 {
 			m.sub = -1
 		} else {
 			s.closeMenu()
 		}
-		return
-	}
-	if pressed(ui.KeyDown) {
+	case ui.KeyDown:
 		m.active = menuStep(m.items, m.active, 1)
-	}
-	if pressed(ui.KeyUp) {
+	case ui.KeyUp:
 		m.active = menuStep(m.items, m.active, -1)
-	}
-	var cur *menuItem
-	if m.active >= 0 && m.active < len(m.items) && !m.items[m.active].sep && !m.items[m.active].disabled {
-		cur = &m.items[m.active]
-	}
-	if cur != nil && cur.submenu != nil && pressed(ui.KeyRight) {
-		m.timer = false
-		s.openSubmenu(m.active)
-	}
-	if m.sub >= 0 && pressed(ui.KeyLeft) {
-		m.sub = -1
-	}
-	if pressed(ui.KeyEnter) && cur != nil {
+	case ui.KeyRight:
+		if cur != nil && cur.submenu != nil {
+			m.stop()
+			s.openSubmenu(m.active)
+		}
+	case ui.KeyLeft:
+		if m.sub >= 0 {
+			m.sub = -1
+		}
+	case ui.KeyEnter:
+		if cur == nil {
+			return
+		}
 		if cur.submenu != nil {
 			s.openSubmenu(m.active)
 		} else {
@@ -307,70 +406,64 @@ func (s *Shell) openSubmenu(i int) {
 	m.sub = i
 }
 
-// menuTimer runs the pending submenu open or close once it is due.
-func (s *Shell) menuTimer(c *ui.Context, now time.Time) {
+// menuSchedule sets the one timer: row's submenu opens, or for -1 the open
+// one closes, after d, unless something sets or stops it first.
+func (s *Shell) menuSchedule(row int, d time.Duration) {
 	m := &s.menu
-	if !m.timer {
+	m.stop()
+	if m.after == nil {
 		return
 	}
-	if left := m.timerAt.Sub(now); left > 0 {
-		c.After(left)
-		return
+	m.timer, m.timerRow = true, row
+	m.cancel = m.after(d, s.act(func() {
+		if !m.timer || m.timerRow != row {
+			return
+		}
+		m.timer, m.cancel = false, nil
+		if row < 0 {
+			m.sub = -1
+		} else {
+			s.openSubmenu(row)
+		}
+	}))
+}
+
+// stop clears the pending submenu open or close.
+func (m *menuState) stop() {
+	if m.cancel != nil {
+		m.cancel()
 	}
-	m.timer = false
-	if m.timerRow < 0 {
+	m.timer, m.cancel = false, nil
+}
+
+// menuEnter is a root row's onMouseEnter (ContextMenu.tsx:336-352): the
+// row is the active one; its submenu opens after a beat. Over a row
+// without one, an open submenu closes at once, unless the pointer is on
+// its way to it.
+func (s *Shell) menuEnter(i int) {
+	m := &s.menu
+	m.active, m.hover = i, i
+	switch {
+	case i < len(m.items) && m.items[i].submenu != nil:
+		s.menuSchedule(i, menuOpenDelay)
+	case m.sub < 0:
+	case m.heading():
+		s.menuSchedule(-1, menuCloseDelay)
+	default:
+		m.stop()
 		m.sub = -1
-	} else {
-		s.openSubmenu(m.timerRow)
 	}
 }
 
-func (m *menuState) schedule(row int, at time.Time) { m.timer, m.timerRow, m.timerAt = true, row, at }
-
-// menuPointer is the rows' onMouseEnter and onMouseLeave and the submenu's
-// (ContextMenu.tsx:336-352, 366-367), from where the pointer was last frame
-// and where it is now: the leaves first, then the enters, as a browser
-// sends them.
-func (s *Shell) menuPointer(c *ui.Context, panel ui.Element, hover int, overSub bool, now time.Time) {
+// menuLeave is a root row's onMouseLeave: a submenu's row closes it after
+// a beat, which the submenu's own enter or another row's cancels.
+func (s *Shell) menuLeave(i int) {
 	m := &s.menu
-	was := *m
-	hasSub := func(i int) bool { return i >= 0 && i < len(m.items) && m.items[i].submenu != nil }
-	if hover != m.hover && hasSub(m.hover) {
-		m.schedule(-1, now.Add(menuCloseDelay)) // onLeave of a submenu's row
+	if m.hover == i {
+		m.hover = -1
 	}
-	if m.overSub && !overSub {
-		m.schedule(-1, now.Add(menuCloseDelay)) // the submenu's onMouseLeave
-	}
-	if overSub && !m.overSub {
-		m.timer = false // the submenu's onMouseEnter
-	}
-	if hover != m.hover && hover >= 0 {
-		// onHover: the row is the active one; its submenu opens after a
-		// beat. Over a row without one, an open submenu closes at once,
-		// unless the pointer is on its way to it.
-		m.active = hover
-		switch {
-		case hasSub(hover):
-			m.schedule(hover, now.Add(menuOpenDelay))
-		case m.sub < 0:
-		case m.heading():
-			m.schedule(-1, now.Add(menuCloseDelay))
-		default:
-			m.timer, m.sub = false, -1
-		}
-	}
-	m.hover, m.overSub = hover, overSub
-	// trackPointer, after the handlers: they read the travel up to this
-	// move, as an enter is sent ahead of the move it comes with.
-	if px, _, over := panel.PointerPosition(); over && now.Sub(m.ptrAt) >= menuPtrSample {
-		px += panel.Bounds().X // clientX
-		m.ptrDX, m.ptrX, m.ptrAt = px-m.ptrX, px, now
-	}
-	if m.timer {
-		c.After(max(m.timerAt.Sub(now), time.Millisecond))
-	}
-	if m.active != was.active || m.sub != was.sub {
-		c.Invalidate() // drawn before the handlers ran
+	if i < len(m.items) && m.items[i].submenu != nil {
+		s.menuSchedule(-1, menuCloseDelay)
 	}
 }
 
@@ -383,68 +476,77 @@ func (m *menuState) heading() bool {
 	return m.ptrDX >= menuPtrToward
 }
 
-// menuPanel is the menu's card and its rows. Building the root panel notes
-// the row the pointer is on in seen, -1 for none.
-func (s *Shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, maxW float32, nested bool) ui.Element {
+// menuPanel is the menu's card and its rows, made once for items.
+func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nested bool) ui.Element {
 	k := &s.k
 	m := &s.menu
-	if !nested {
-		m.seen = -1
-	}
 	// The submenu is a scroller, for when it is taller than the window.
-	card := ui.Column(c)
+	card := ui.Column()
 	if nested {
-		card = ui.Scroll(c)
+		card = ui.ScrollView()
 	}
-	return textXS.on(s.body(card).Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
-		Background(k.Card).BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))).Children(func() {
+	return textXS.on(s.body(card).Key(key).Style(style.MinWidth(minW), style.MaxWidth(maxW), style.Padding(6), style.Radius(roundMD),
+		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}))).Children(func() {
 		for i, it := range items {
 			if it.sep {
-				ui.Box(c).Key(i).Height(1).Margin(4, -6, 4, -6).Background(theme.WithAlpha(k.Border, 0.6))
+				ui.Box().Key(i).Style(style.Height(1), style.Margin(4, -6, 4, -6), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.6) })))
 				continue
 			}
-			row := ui.ButtonBase(c.Key(i)).Height(menuRowH).PaddingX(8).Radius(6).Label(it.label).Disabled(it.disabled)
-			hovered := !it.disabled && row.Hovered()
+			row := ui.ButtonBase().Key(i).Style(style.Height(menuRowH), style.Padding(0, 8, 0, 8), style.Radius(6)).Label(it.label).Disabled(it.disabled).DimDisabled(false)
 			switch {
 			case it.disabled:
-				row.Opacity(0.4)
-			case nested && hovered:
-				row.Background(theme.WithAlpha(k.Foreground, 0.1))
-			case !nested && (m.active == i || m.sub == i):
-				row.Background(theme.WithAlpha(k.Foreground, 0.1))
-			case hovered:
-				// The pointer rests here and the arrows have moved on
-				// (hover:bg-foreground/5).
-				row.Background(theme.WithAlpha(k.Foreground, 0.05))
+				row.Style(ui.LiveOpacity(0.4))
+			case nested:
+				row.Style(s.themed(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Foreground, 0.1))) }))
+			default:
+				row.Style(s.themed(func() style.Attr {
+					if m.active == i || m.sub == i {
+						return style.Background(theme.WithAlpha(k.Foreground, 0.1))
+					}
+					// The pointer rests here and the arrows have moved on
+					// (hover:bg-foreground/5).
+					return style.Hover(style.Background(theme.WithAlpha(k.Foreground, 0.05)))
+				}))
 			}
-			if !nested && hovered {
-				m.seen = i
+			if !it.disabled {
+				row.OnClick(s.act(func() { s.activate(it, i) }))
+				if !nested {
+					row.OnHover(func(in bool) {
+						s.act(func() {
+							if in {
+								s.menuEnter(i)
+							} else {
+								s.menuLeave(i)
+							}
+						})()
+					})
+				}
 			}
-			if row.Clicked() && !it.disabled {
-				s.activate(it, i)
-			}
-			ink := k.Foreground
-			if it.danger {
-				ink = k.Destructive
-			}
+			ink := s.color(func() style.Color {
+				if it.danger {
+					return k.Destructive
+				}
+				return k.Foreground
+			})
 			row.Children(func() {
-				ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Row(c).Width(14).Justify(ui.Center).Children(func() {
+				ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Row().Style(style.Width(14), style.Justify(style.Center)).Children(func() {
 						if it.check {
-							ui.Icon(c, icon("check")).FontSize(12).TextColor(k.Success)
+							ui.Icon(icon("check")).Style(style.FontSize(12), style.TextColor(s.color(func() style.Color { return k.Success })))
 						}
 					})
 					if it.icon != "" {
-						ui.Row(c).Width(14).Justify(ui.Center).Opacity(0.8).Children(func() {
-							ui.Icon(c, icon(it.icon)).FontSize(14).TextColor(ink)
+						ui.Row().Style(style.Width(14), style.Justify(style.Center), style.Opacity(0.8)).Children(func() {
+							ui.Icon(icon(it.icon)).Style(style.FontSize(14), style.TextColor(ink))
 						})
 					}
-					ui.Text(c, it.label).TextColor(ink).Grow(1).MinWidth(0).SingleLine()
+					ui.Text(it.label).Style(style.TextColor(ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					switch {
 					case it.trailing == "submenu" && !nested:
-						ui.Icon(c, icon("chevron-right")).FontSize(12).TextColor(ink).Opacity(0.6)
+						ui.Icon(icon("chevron-right")).Style(style.FontSize(12), style.TextColor(ink), style.Opacity(0.6))
 					case it.trailing == "external":
-						ui.Icon(c, icon("external-link")).FontSize(10).TextColor(ink).Opacity(0.6)
+						ui.Icon(icon("external-link")).Style(style.FontSize(10), style.TextColor(ink), style.Opacity(0.6))
 					}
 				})
 			})
@@ -459,13 +561,13 @@ const menuRowH = 28 // py-1.5 around text-xs
 // max-w. The menu is placed by it before it is laid out, where the 0.8.x
 // app measured the card it had painted hidden; a card already against the
 // window's edge is laid out narrower, so its own box can't be asked.
-func (s *Shell) menuWidth(c *ui.Context, items []menuItem, minW, maxW float32, nested bool) float32 {
+func (s *Shell) menuWidth(items []menuItem, minW, maxW float32, nested bool) float32 {
 	var widest float32
 	for _, it := range items {
 		if it.sep {
 			continue
 		}
-		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
+		w := ui.ShapeText(it.label, style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)), 0).Width
 		w += 8 + 14 + 8 + 8 // px-2 around the check's column, gap-2, the label
 		if it.icon != "" {
 			w += 14 + 8

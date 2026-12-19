@@ -25,8 +25,10 @@ func TestDarwinTitleBand(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, tt, _ := newTestShell(t, 1280, 800, false)
 			tt.SetTitleBar(lights)
-			s.sidebarMode = mode
-			s.navAlbum("al-1")
+			s.update(func() {
+				s.sidebarMode = mode
+				s.navAlbum("al-1")
+			})
 			settle(tt)
 			back, ok := tt.Find("Back")
 			if !ok {
@@ -40,12 +42,18 @@ func TestDarwinTitleBand(t *testing.T) {
 			}
 			shot(t, tt, "darwin-title-band-"+mode)
 			if mode == "expanded" {
-				mark, _ := tt.Find("aria")
+				mark, ok := tt.Find("aria")
+				if !ok {
+					t.Fatalf("no %q: %q", "aria", tt.Texts())
+				}
 				if mark.X < lights.Left || mark.Y+mark.H > titleBandH {
 					t.Errorf("the wordmark at %v isn't beside the lights in the band", mark)
 				}
 			} else {
-				expand, _ := tt.Find("Expand sidebar")
+				expand, ok := tt.Find("Expand sidebar")
+				if !ok {
+					t.Fatalf("no %q: %q", "Expand sidebar", tt.Texts())
+				}
 				if expand.Y < titleBandH {
 					t.Errorf("the rail's toggle at y=%v is in the title band", expand.Y)
 				}
@@ -57,10 +65,16 @@ func TestDarwinTitleBand(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		tt.SetTitleBar(lights)
 		settle(tt)
-		inShell, _ := tt.Find("aria")
-		s.acct.signedIn = false
+		inShell, ok := tt.Find("aria")
+		if !ok {
+			t.Fatalf("no %q: %q", "aria", tt.Texts())
+		}
+		s.update(func() { s.acct.signedIn = false })
 		settle(tt)
-		onStage, _ := tt.Find("aria")
+		onStage, ok := tt.Find("aria")
+		if !ok {
+			t.Fatalf("no %q: %q", "aria", tt.Texts())
+		}
 		// Within the half pixel the sidebar's bottom rule takes from its
 		// band, which the stage's band doesn't draw.
 		if inShell.X != onStage.X || abs32(inShell.Y-onStage.Y) > 1 {
@@ -72,7 +86,7 @@ func TestDarwinTitleBand(t *testing.T) {
 		_, tt, _ := newTestShell(t, 1280, 800, false)
 		tt.SetTitleBar(ui.TitleBar{})
 		settle(tt)
-		if mark, _ := tt.Find("aria"); mark.Y > bandH {
+		if mark, ok := tt.Find("aria"); !ok || mark.Y > bandH {
 			t.Errorf("with no lights the wordmark at y=%v left the h-10 band", mark.Y)
 		}
 	})
@@ -89,7 +103,7 @@ func TestDarwinTitleStripGlyphsCenterOnTheLights(t *testing.T) {
 	darwinShell = true
 	s, tt, _ := newTestShell(t, 480, 800, false)
 	tt.SetTitleBar(ui.TitleBar{Height: 66, Left: 88})
-	s.navAlbum("al-1")
+	s.update(func() { s.navAlbum("al-1") })
 	settle(tt)
 	shot(t, tt, "darwin-title-strip-narrow")
 	img := tt.Image()

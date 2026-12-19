@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"fmt"
 	"testing"
 
@@ -84,13 +86,13 @@ func TestQueueStateEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
+	edit(s, tt, func() { s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]}) })
 	settle(tt)
 	if !tt.HasText("NOW PLAYING") || !tt.HasText("Nothing queued.") {
 		t.Errorf("with an empty queue, texts %q", tt.Texts())
 	}
 	shot(t, tt, "queue-empty")
-	s.setQueue(nil)
+	edit(s, tt, func() { s.setQueue(nil) })
 	settle(tt)
 	if !tt.HasText("Nothing playing") || !tt.HasText("Start a track from your library or search and the queue will fill in here.") {
 		t.Errorf("without a queue, texts %q", tt.Texts())
@@ -102,7 +104,7 @@ func TestQueueStateEvent(t *testing.T) {
 func TestQueueScreenshots(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
 		s, tt, _ := newTestShell(t, sz.w, sz.h, false)
-		s.queueOpen = true
+		edit(s, tt, func() { s.queueOpen = true })
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("queue-%dx%d", sz.w, sz.h))
 	}
@@ -117,10 +119,10 @@ func TestQueuePanelLeavesTheBarLive(t *testing.T) {
 	if !ok {
 		t.Fatal("no queue toggle in the bar")
 	}
-	s.queueOpen = true
+	edit(s, tt, func() { s.queueOpen = true })
 	settle(tt)
 	shot(t, tt, "queue-over-bar")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	if s.queueOpen {
 		t.Error("the bar's toggle took no click with the panel open: the panel covers the bar")

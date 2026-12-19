@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -16,17 +17,27 @@ import (
 // stack over them, and counts the presses that reached onPlay.
 func rowStage(t *testing.T, o trackRowOpts, tracks ...*types.Track) (*Shell, *ui.Tester, *[]string) {
 	t.Helper()
-	s, _, _ := newTestShell(t, 900, 500, false)
+	s, shellTT, _ := newTestShell(t, 900, 500, false)
+	// The rows draw in a window of their own: the shell's own window goes,
+	// so its toast stack's countdown is not a second one over the same
+	// list (aria.fm-gt8g).
+	shellTT.Close()
 	played := &[]string{}
 	o.onPlay = func(uri string) { *played = append(*played, uri) }
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Padding(24).Children(func() {
+	tt := ui.NewTester(func() {
+		// This window lands what the shell's goroutines hand to update,
+		// and its handlers' posts, as the shell's own root would
+		// (aria.fm-gt8g).
+		c := ui.Current()
+		s.post, testPost = c.Post, c.Post
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.tokenOf(&s.k.Background)), style.TextColor(s.tokenOf(&s.k.Foreground)), style.Font(fontSans), style.Padding(24)).Children(func() {
 			for i, tr := range tracks {
-				s.trackRow(c, "row-"+itoa(i), tr, o, 900)
+				s.trackRow("row-"+itoa(i), tr, o)
 			}
 		})
-		s.drawToasts(c)
+		s.toastStack()()
 	}, 900, 500)
+	checksReactivity(t, tt)
 	settle(tt)
 	return s, tt, played
 }
@@ -63,7 +74,7 @@ func pressRow(t *testing.T, tt *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("no row %q: %q", name, tt.Texts())
 	}
-	tt.ClickAt(24+8+20, title.Y+title.H/2)
+	tt.ClickAt(ui.Point{X: 24 + 8 + 20, Y: title.Y + title.H/2})
 	arrive(tt)
 }
 
@@ -99,7 +110,7 @@ func TestAnExplicitSongWearsAnEAfterItsTitle(t *testing.T) {
 	}
 	// A row is one button to a screen reader, which reads its name and
 	// nothing inside it: the name says explicit.
-	row, ok := tt.Access("Burial Plot, explicit")
+	row, ok := tt.AccessNamed("Burial Plot, explicit")
 	if !ok {
 		t.Fatal("the explicit row's accessible name does not say explicit")
 	}
@@ -151,7 +162,7 @@ func ink(tt *ui.Tester, r ui.Rect) int {
 
 func TestAnExplicitSongWithExplicitOffIsDimmedAndSaysWhy(t *testing.T) {
 	s, tt, played := rowStage(t, trackRowOpts{}, song("Quiet Room", nil), song("Burial Plot", explicitSong))
-	s.setExplicitOff(true)
+	onShell(s, tt, func() { s.setExplicitOff(true) })
 	settle(tt)
 	shot(t, tt, "explicit-row-off")
 	plain, _ := tt.Find("Quiet Room")
@@ -185,8 +196,8 @@ func TestAnExplicitSongWithExplicitOffIsDimmedAndSaysWhy(t *testing.T) {
 // The song playing is App's to move off: its row is neither dimmed nor
 // deaf, so it can still be paused.
 func TestThePlayingRowIsNotBlocked(t *testing.T) {
-	s, tt, _ := rowStage(t, trackRowOpts{current: true, playing: true}, song("Burial Plot", explicitSong))
-	s.setExplicitOff(true)
+	s, tt, _ := rowStage(t, trackRowOpts{current: fixed(true), playing: fixed(true)}, song("Burial Plot", explicitSong))
+	onShell(s, tt, func() { s.setExplicitOff(true) })
 	settle(tt)
 	pressRow(t, tt, "Burial Plot")
 	if len(s.toasts.items) != 0 {
@@ -235,7 +246,7 @@ func TestASongThatCannotPlaySaysTheReasonItWasGiven(t *testing.T) {
 // App skipped an explicit song: one toast, with the way to the switch.
 func TestASkippedExplicitSongIsSaidOnce(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e := &emitter{update: s.update, s: s}
 	skipped := app.ExplicitSkipped{Track: *song("Burial Plot", explicitSong)}
 	e.Emit(skipped)
 	e.Emit(skipped)
@@ -244,7 +255,7 @@ func TestASkippedExplicitSongIsSaidOnce(t *testing.T) {
 	if !tt.HasText(line) || len(s.toasts.items) != 1 || s.toasts.items[0].action != "Preferences" {
 		t.Fatalf("after two skips of one song: %+v, on screen %q", s.toasts.items, tt.Texts())
 	}
-	s.toasts.items[0].act()
+	onShell(s, tt, s.toasts.items[0].act)
 	settle(tt)
 	if !s.preferencesOpen || !tt.HasText("Allow explicit content") {
 		t.Errorf("the toast's action did not show the switch: open %v, %q", s.preferencesOpen, tt.Texts())
@@ -269,9 +280,9 @@ func TestThePlayersRefusalIsSaidWithWhatIsKnown(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		// Explicit content off must not turn the library's refusal into
 		// the switch's: App says that one itself.
-		s.setExplicitOff(true)
-		s.setQueue(&types.Queue{Queue: []types.Track{queued, plain}})
-		e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+		onShell(s, tt, func() { s.setExplicitOff(true) })
+		onShell(s, tt, func() { s.setQueue(&types.Queue{Queue: []types.Track{queued, plain}}) })
+		e := &emitter{update: s.update, s: s}
 		e.Emit(app.WireEvent("player:unavailable", payload))
 		settle(tt)
 		if !tt.HasText(want) {
@@ -291,7 +302,7 @@ func TestARefusedPlayFromAListNamesTheSongAskedFor(t *testing.T) {
 	if len(*played) != 1 {
 		t.Fatalf("pressing the row made %d plays", len(*played))
 	}
-	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e := &emitter{update: s.update, s: s}
 	e.Emit(app.WireEvent("player:unavailable", `{"track":"provider:track:snow1"}`))
 	settle(tt)
 	const want = "Couldn't play “Snowblood”, so it was skipped."
@@ -310,7 +321,7 @@ func TestHeldPlaybackSaysWhy(t *testing.T) {
 	openLink = func(u string) { opened = append(opened, u) }
 	t.Cleanup(func() { openLink = old })
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e := &emitter{update: s.update, s: s}
 	e.Emit(app.PlaybackHeld{})
 	settle(tt)
 	const want = "Spotify isn't loading songs right now, so playback paused."
@@ -326,7 +337,7 @@ func TestHeldPlaybackSaysWhy(t *testing.T) {
 
 func TestAllowExplicitContentIsOnUntilSwitchedOff(t *testing.T) {
 	s, tt, calls := openPrefs(t, 1280, 800)
-	s.prefs().tab = "playback"
+	onShell(s, tt, func() { s.prefs().tab = "playback" })
 	settle(tt)
 	shot(t, tt, "prefs-playback-explicit")
 	if !tt.HasText("Allow explicit content") || !tt.HasText("Off skips songs marked explicit, and says so when it does.") {
@@ -367,7 +378,7 @@ func TestStoredExplicitOffReachesTheRows(t *testing.T) {
 	f := s.b.(*fixture)
 	f.GetSettings()
 	f.settings.Playback.ExplicitOff = true
-	s.forget("settings")
+	onShell(s, tt, func() { s.forget("settings") })
 	*featureState(s, "explicit-prefs", func() *explicitPrefs { return &explicitPrefs{} }) = explicitPrefs{}
 	s.explicitOff()
 	settle(tt)

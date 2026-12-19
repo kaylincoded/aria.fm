@@ -66,7 +66,12 @@ func (e *emitter) Emit(ev app.Event) {
 		return
 	}
 	at := time.Now()
-	e.update(func() { fn(e, ev, at) })
+	// The event changes Shell state: the revision after it shows it, whatever
+	// update the emitter was given (aria.fm-gt8g).
+	e.update(func() {
+		fn(e, ev, at)
+		e.s.touch()
+	})
 }
 
 // listenAll is every event the window acts on, and what it does.

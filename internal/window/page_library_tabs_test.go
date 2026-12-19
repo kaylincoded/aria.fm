@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -146,12 +147,14 @@ func TestFilterMatchesTheWholeCollectionAndFolds(t *testing.T) {
 		t.Errorf("no match row among %q", tt.Texts())
 	}
 	s.clearFilter()
+	retouch(s)
 	settle(tt)
 	typeFilter(t, tt, "beyonce")
 	if n := s.matchCount("artists"); n != 1 {
 		t.Errorf("a typed \"beyonce\" matched %d artists, want Beyoncé", n)
 	}
 	s.clearFilter()
+	retouch(s)
 	settle(tt)
 	typeFilter(t, tt, "lo spirit")
 	if n := s.matchCount("artists"); n != 1 {
@@ -196,7 +199,8 @@ func TestSavedTracksPageAsTheListScrolls(t *testing.T) {
 		t.Fatalf("the Library opened with %d tracks, want %d", got, savedTracksPageSize)
 	}
 	for range 3 {
-		s.songs.list.ScrollTo(len(s.songs.tracks)-1, ui.End)
+		s.libraryLists().songsList.ScrollTo(len(s.songs.tracks)-1, style.End)
+		retouch(s)
 		settle(tt)
 	}
 	if got := len(s.songs.tracks); got <= savedTracksPageSize {
@@ -261,21 +265,35 @@ func TestShuffleMatchesPlaysTheMatches(t *testing.T) {
 // scroller, as they did in the 0.8.x app.
 func TestTabSwitchScrollsToTop(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.songs.list.ScrollTo(40, ui.Start)
+	s.libraryLists().songsList.ScrollTo(40, style.Start)
+	retouch(s)
 	settle(tt)
-	if first, _ := s.songs.list.Visible(); first == 0 {
+	if first, _ := s.libraryLists().songsList.Visible(); first == 0 {
 		t.Fatal("the Songs list didn't scroll")
 	}
-	s.selectTab("albums")
+	if err := tt.Click("Albums"); err != nil {
+		t.Fatal(err)
+	}
 	settle(tt)
-	s.tabList("albums").ScrollTo(3, ui.Start)
+	// The grid's rows are not ListState rows in 1.0: its ScrollState is
+	// where the tab stands, scrolled down a few rows of cards here
+	// (aria.fm-gt8g).
+	s.tabList("albums").ScrollTo(0, 600)
+	retouch(s)
 	settle(tt)
-	s.selectTab("songs")
+	if s.tabList("albums").Y() == 0 {
+		t.Fatal("the Albums grid didn't scroll")
+	}
+	if err := tt.Click("Songs"); err != nil {
+		t.Fatal(err)
+	}
 	settle(tt)
-	s.selectTab("albums")
+	if err := tt.Click("Albums"); err != nil {
+		t.Fatal(err)
+	}
 	settle(tt)
-	if first, _ := s.tabList("albums").Visible(); first != 0 {
-		t.Errorf("the Albums tab came back at row %d, want its top", first)
+	if y := s.tabList("albums").Y(); y != 0 {
+		t.Errorf("the Albums tab came back at Y %v, want its top", y)
 	}
 }
 
@@ -286,6 +304,7 @@ func TestLibraryTabScreenshots(t *testing.T) {
 		for _, tab := range []string{"songs", "albums", "artists", "playlists"} {
 			s, tt, _ := newTestShell(t, sz.w, sz.h, false)
 			s.tab = tab
+			retouch(s)
 			settle(tt)
 			tt.Advance(time.Second)
 			shot(t, tt, fmt.Sprintf("library-%s-%d", tab, sz.w))
@@ -295,10 +314,12 @@ func TestLibraryTabScreenshots(t *testing.T) {
 	for _, q := range []struct{ name, text string }{{"matches", "ember"}, {"nomatches", "zzzz"}} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		s.songs.filter = q.text
+		retouch(s)
 		tt.Advance(filterDebounce * 2)
 		settle(tt)
 		shot(t, tt, "library-filter-"+q.name)
 		s.tab = "albums"
+		retouch(s)
 		settle(tt)
 		shot(t, tt, "library-filter-albums-"+q.name)
 	}
@@ -314,7 +335,9 @@ func TestLibraryEmptyStates(t *testing.T) {
 	} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		emptyLibrary(s)
+		retouch(s)
 		s.tab = tab.name
+		retouch(s)
 		settle(tt)
 		if !tt.HasText(tab.title) {
 			t.Errorf("%s empty: no %q among %q", tab.name, tab.title, tt.Texts())
@@ -328,6 +351,79 @@ func TestLibraryEmptyStates(t *testing.T) {
 func emptyLibrary(s *Shell) {
 	s.songs.tracks, s.songs.total = nil, 0
 	s.cache["user:albums"] = &loaded{v: []types.Album{}, done: true}
+	retouch(s)
 	s.cache["user:artists"] = &loaded{v: []types.Artist{}, done: true}
+	retouch(s)
 	s.cache["user:playlists"] = &loaded{v: []types.Playlist{}, done: true}
+	retouch(s)
+}
+
+// A tab keeps its place under a page opened over the Library and comes
+// back to it on Back: the Songs list at its row, a grid tab at its offset
+// (aria.fm-gt8g: v0.11's ListState held it, 1.0's ScrollState does).
+func TestLibraryKeepsItsPlaceUnderAnotherPage(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.libraryLists().songsList.ScrollTo(40, style.Start)
+	settle(tt)
+	y := s.songs.list.Y()
+	if y == 0 {
+		t.Fatal("the Songs list didn't scroll")
+	}
+	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
+	restPage(tt)
+	s.nav.back()
+	retouch(s)
+	restPage(tt)
+	if got := s.songs.list.Y(); got != y {
+		t.Errorf("back on Songs the list is at Y %v, was %v", got, y)
+	}
+	if first, _ := s.libraryLists().songsList.Visible(); first == 0 {
+		t.Error("back on Songs the list is at its top")
+	}
+	if err := tt.Click("Albums"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	s.tabList("albums").ScrollTo(0, 600)
+	settle(tt)
+	gy := s.tabList("albums").Y()
+	if gy == 0 {
+		t.Fatal("the Albums grid didn't scroll")
+	}
+	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
+	restPage(tt)
+	s.nav.back()
+	retouch(s)
+	restPage(tt)
+	if got := s.tabList("albums").Y(); got != gy {
+		t.Errorf("back on Albums the grid is at Y %v, was %v", got, gy)
+	}
+}
+
+// A session's end replaces Liked Songs, places and all (resetSession), while
+// the Library is the page in front: the Songs list goes on with places of
+// its own, and the next revision reads no ScrollState that was never made
+// (aria.fm-gt8g).
+func TestLibraryOutlivesASessionReset(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.post(func() {
+		s.resetSession()
+		s.touch()
+	})
+	settle(tt)
+	s.post(func() {
+		s.songs.total++ // any write: a revision after the reset
+		s.touch()
+	})
+	settle(tt)
+	if s.songs.list == nil || s.libraryLists().songsList == nil {
+		t.Fatal("after the reset the Songs tab has no list")
+	}
+	s.libraryLists().songsList.ScrollTo(3, style.Start)
+	settle(tt)
+	if s.songs.list.Y() == 0 && len(s.songs.tracks) > 10 {
+		t.Error("after the reset the Songs list scrolls a ScrollState it doesn't keep")
+	}
 }

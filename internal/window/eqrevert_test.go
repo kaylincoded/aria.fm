@@ -54,7 +54,7 @@ func TestFailedEQSaveDoesNotRevertANewerChange(t *testing.T) {
 	p.gains[0] = 6
 	p.settings.Audio.EQ.Preset = "custom"
 	p.settings.Audio.EQ.Gains = append([]float64(nil), p.gains...)
-	p.eqDue = tt.Now().Add(250 * time.Millisecond)
+	p.eqDue = clockNow(s, tt).Add(250 * time.Millisecond)
 	openGate(f.holdEQ)
 	if !settleUntil(tt, func() bool { return tt.HasText("Couldn't save EQ: nope") }) {
 		t.Fatalf("no toast for the failed save: %q", tt.Texts())

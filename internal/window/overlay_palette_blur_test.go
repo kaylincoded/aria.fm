@@ -19,7 +19,7 @@ func TestPaletteBackdropBlurIsEight(t *testing.T) {
 	if !ok {
 		t.Fatal("no Shuffle button to blur")
 	}
-	s.openPalette()
+	asHandler(s, s.openPalette)
 	settle(tt)
 	tt.Advance(400 * time.Millisecond)
 	settle(tt)

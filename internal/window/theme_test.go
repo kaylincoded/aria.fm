@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"aria.fm/internal/theme"
 )
@@ -180,12 +180,12 @@ func TestResolveFallsBackLoudly(t *testing.T) {
 // four plus the Spotify green survive it (docs/theming.md).
 func TestApplyingTokensKeepsTheBrand(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.applyTheme("builtin:catppuccin-mocha")
+	s.update(func() { s.applyTheme("builtin:catppuccin-mocha") })
 	settle(tt)
-	if got := s.k.Background; got != ui.Hex("#1e1e2e") {
+	if got := s.k.Background; got != style.Hex("#1e1e2e") {
 		t.Errorf("the ground is %v, want Catppuccin's base", got)
 	}
-	for name, pair := range map[string][2]ui.Color{
+	for name, pair := range map[string][2]style.Color{
 		"primary":       {s.k.Primary, theme.AriaTokens.Primary},
 		"primary-hover": {s.k.PrimaryHover, theme.AriaTokens.PrimaryHover},
 		"primary-fg":    {s.k.PrimaryFg, theme.AriaTokens.PrimaryFg},
@@ -196,7 +196,7 @@ func TestApplyingTokensKeepsTheBrand(t *testing.T) {
 			t.Errorf("%s moved with the theme", name)
 		}
 	}
-	s.applyTheme(nativeTheme)
+	s.update(func() { s.applyTheme(nativeTheme) })
 	settle(tt)
 	if s.k != theme.AriaTokens {
 		t.Error("selecting aria.fm did not restore globals.css's own palette")

@@ -21,13 +21,18 @@ func noticeFor(t *testing.T, dir string, signedIn bool) (*Shell, *ui.Tester, *se
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
-	tt := ui.NewTester(s.view, 1280, 800)
-	if signedIn {
-		loadFixture(s, tt.Now(), false)
-	}
+	settlesFor(t)
+	tt, start := newTesterNow(s.view, 1280, 800)
 	rec := a.SettingsRecovery()
-	s.noticeSettings(rec)
+	s.post(func() {
+		if signedIn {
+			loadFixture(s, start, false)
+		}
+		s.noticeSettings(rec)
+		s.touch()
+	})
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, rec
 }
 
@@ -77,7 +82,7 @@ func TestUnloadableSettingsAreAnnouncedOnce(t *testing.T) {
 			t.Errorf("signedIn=%v: the notice left before anyone was there to read it", signedIn)
 		}
 		if len(s.toasts.items) == 1 {
-			s.armToast(s.toasts.items[0].id, tt.Now())
+			handled(s, tt, func() { s.armToast(s.toasts.items[0].id, s.now) })
 		}
 		tt.Advance(toastStickyTTL + 100)
 		settle(tt)

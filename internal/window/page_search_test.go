@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/theme"
+
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +24,7 @@ func typeSearch(tt *ui.Tester, q string, debounce time.Duration) {
 func openSearch(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	return s, tt, calls
 }
@@ -121,7 +124,7 @@ func TestSearchCardNavigatesAndMenus(t *testing.T) {
 			t.Errorf("artist menu lacks %q: %q", want, tt.Texts())
 		}
 	}
-	s.closeMenu()
+	asHandler(s, func() { s.closeMenu() })
 	settle(tt)
 	if err := tt.Click("Night Verses"); err != nil {
 		t.Fatal(err)
@@ -246,9 +249,9 @@ func TestSearchRefocusesOnReturn(t *testing.T) {
 		t.Fatal("the field isn't focused on arrival")
 	}
 	typeSearch(tt, "night", searchDebounce)
-	s.navigate(route{kind: "album", id: "al-1"})
+	asHandler(s, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
-	s.nav.back()
+	asHandler(s, func() { s.nav.back() })
 	settle(tt)
 	tt.Frame()
 	if !p.focused {
@@ -269,7 +272,7 @@ func TestSearchRefocusesOnReturn(t *testing.T) {
 // (:83-111; aria.fm-i24e.19.49).
 func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 	s, tt, b := newHeldSearchShell(t, 1280, 800)
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	release := b.hold("ni")
 	defer release()
@@ -315,7 +318,7 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 	}
 	// Under two characters nothing is loading.
 	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
-	p.query = "n"
+	asHandler(s, func() { p.query = "n" })
 	settle(tt)
 	if p.loading || bars() > empty {
 		t.Errorf("one character: loading %v, skeleton pixels %d", p.loading, bars())
@@ -325,18 +328,18 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 // searchFieldBorder is the color of the Search field's top border at the
 // window's middle: the first pixel down from the title that isn't the
 // page's background.
-func searchFieldBorder(t *testing.T, s *Shell, tt *ui.Tester) ui.Color {
+func searchFieldBorder(t *testing.T, s *Shell, tt *ui.Tester) style.Color {
 	t.Helper()
 	img := tt.Image()
 	sc := float32(img.Bounds().Dx()) / 1280
 	bg := s.k.Background
 	for y := int(100 * sc); y < int(125*sc); y++ {
 		if px := img.RGBAAt(int(700*sc), y); px.R != bg.R || px.G != bg.G || px.B != bg.B {
-			return ui.RGB(px.R, px.G, px.B)
+			return style.RGB(px.R, px.G, px.B)
 		}
 	}
 	t.Fatal("no field border between y 100 and 125")
-	return ui.Color{}
+	return style.Color{}
 }
 
 // Focused, the Search field's border lightens to muted-foreground at 40%:
@@ -396,7 +399,7 @@ func TestSearchFloorCountsUTF16Units(t *testing.T) {
 		}
 		// The Search page.
 		s, tt, b := newHeldSearchShell(t, 1280, 800)
-		s.nav.reset("search")
+		asHandler(s, func() { s.nav.reset("search") })
 		settle(tt)
 		typeSearch(tt, c.q, searchDebounce)
 		if got := len(b.asked()); got != want {
@@ -405,7 +408,7 @@ func TestSearchFloorCountsUTF16Units(t *testing.T) {
 		// The palette: its catalog search, and the exit row that needs the
 		// same two.
 		s, tt, b = newHeldSearchShell(t, 1280, 800)
-		s.openPalette()
+		asHandler(s, s.openPalette)
 		settle(tt)
 		typeSearch(tt, c.q, paletteDebounce)
 		if got := len(b.asked()); got != want {
@@ -414,5 +417,152 @@ func TestSearchFloorCountsUTF16Units(t *testing.T) {
 		if got := tt.HasText("See all results for"); got != (want == 1) {
 			t.Errorf("palette, %q (%d UTF-16 units): exit row shown %v", c.q, c.units, got)
 		}
+	}
+}
+
+// The palette and the Search page build their rows again in a Watch on
+// the revision, and the Watch's apply bumps the revision when the rows
+// changed (aria.fm-gt8g). Rows built from what they built must come out
+// the same, or each revision asks for the next and the window never
+// rests: across a query the revisions stay few, and once the answer is in
+// nothing more is written or drawn.
+func TestSearchRowsSettle(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		open     func(s *Shell)
+		debounce time.Duration
+		rows     string
+	}{
+		{"search", func(s *Shell) { s.nav.reset("search") }, searchDebounce, "Top result"},
+		{"palette", (*Shell).openPalette, paletteDebounce, "Night Terror"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Idle: nothing plays, so nothing but the rows asks for a frame.
+			s, tt, _ := newTestShell(t, 1280, 800, true)
+			asHandler(s, func() { c.open(s) })
+			settle(tt)
+			at := s.rev.Peek()
+			typeSearch(tt, "night", c.debounce)
+			if !tt.HasText(c.rows) {
+				t.Fatalf("no %q: %q", c.rows, tt.Texts())
+			}
+			// Five letters, a debounce and an answer: a revision or a few
+			// for each. A loop is thousands.
+			if n := s.rev.Peek() - at; n > 60 {
+				t.Errorf("%d revisions across one query", n)
+			}
+			// Two seconds of frames: the field's caret blinks through them,
+			// which paints, and runs no binding.
+			rev, before := s.rev.Peek(), tt.Stats()
+			for range 120 {
+				tt.Frame()
+			}
+			after := tt.Stats()
+			t.Logf("over 120 idle frames: %d drawn, %d bindings run, %d made", after.Frames-before.Frames, after.Bindings-before.Bindings, after.Made-before.Made)
+			if n := s.rev.Peek() - rev; n != 0 {
+				t.Errorf("%d revisions with nothing happening", n)
+			}
+			if n := after.Bindings - before.Bindings; n != 0 {
+				t.Errorf("%d bindings run with nothing happening", n)
+			}
+			if n := after.Made - before.Made; n != 0 {
+				t.Errorf("%d nodes made with nothing happening", n)
+			}
+		})
+	}
+}
+
+// sign is -1, 0 or 1 as n is negative, zero or positive.
+func sign(n int) int {
+	switch {
+	case n < 0:
+		return -1
+	case n > 0:
+		return 1
+	}
+	return 0
+}
+
+// searchInput is the Search field's input, clipped to what shows.
+func searchInput(t *testing.T, tt *ui.Tester) ui.Rect {
+	t.Helper()
+	a, ok := tt.AccessByRole(ui.RoleTextField, "Search")
+	if !ok {
+		t.Fatal("no Search input")
+	}
+	return a.Bounds
+}
+
+// The Search field's placeholder is `placeholder:text-muted-foreground/60`
+// over its bg-card, as the Library filter's (TestPlaceholderInkIsTheAppsMuted):
+// no pixel of it inks past that color where its glyphs overlap
+// (aria.fm-gt8g.23).
+func TestSearchPlaceholderInkIsTheAppsMuted(t *testing.T) {
+	for _, d := range desktops[:2] {
+		t.Run(d.name, func(t *testing.T) {
+			s, tt := onDesktop(t, d, 1280, 800)
+			asHandler(s, func() { s.nav.reset("search") })
+			settle(tt)
+			// Blurred, so the caret is not in the field.
+			if err := tt.Click("ALBUMS"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			r := searchInput(t, tt)
+			img := tt.Image()
+			ground := luma(toRGBA(s.k.Card))
+			want := luma(toRGBA(over(theme.WithAlpha(s.k.MutedForeground, 0.6), s.k.Card)))
+			// The pixel farthest from the card, toward the ink.
+			peak := ground
+			for y := int(r.Y); y < int(r.Y+r.H); y++ {
+				for x := int(r.X); x < int(r.X+r.W); x++ {
+					l := luma(img.RGBAAt(x, y))
+					if (want > ground && l > peak) || (want < ground && l < peak) {
+						peak = l
+					}
+				}
+			}
+			// Past the full-coverage ink by more than rounding is over-ink:
+			// v0.11 peaked at 98 over a 98, 1.0's translucent ink at 104.
+			// Short of it by a little is a glyph stem's antialiasing.
+			if d := (peak - want) * sign(want-ground); d < -6 || d > 2 {
+				t.Errorf("the placeholder's strongest pixel is %d, want muted-foreground at 60%% over the card, %d (card %d)", peak, want, ground)
+			}
+		})
+	}
+}
+
+// Focused and empty, the Search field's caret stands the height of its
+// text-sm line, as v0.11's did (14px, y124–137 in search-field-focused),
+// not 1.0's 28px input floor (aria.fm-gt8g.23).
+func TestSearchCaretIsTheLinesHeight(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if !p.focused {
+		t.Fatal("the field isn't focused on arrival")
+	}
+	settle(tt)
+	r := searchInput(t, tt)
+	img := tt.Image()
+	// The caret is the tallest run of foreground-bright pixels in the
+	// input's first few columns, left of the placeholder's first glyph.
+	fg := luma(toRGBA(s.k.Foreground))
+	tallest := 0
+	for x := int(r.X); x < int(r.X)+4; x++ {
+		run := 0
+		for y := int(r.Y) - 8; y < int(r.Y+r.H)+8; y++ {
+			if l := luma(img.RGBAAt(x, y)); l >= fg-40 {
+				run++
+				tallest = max(tallest, run)
+			} else {
+				run = 0
+			}
+		}
+	}
+	if tallest == 0 {
+		t.Fatalf("no caret in the input's first columns (input %v)", r)
+	}
+	if tallest > 16 {
+		t.Errorf("the caret is %dpx tall; the text-sm line's is about 14 (input %v)", tallest, r)
 	}
 }

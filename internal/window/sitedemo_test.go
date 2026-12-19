@@ -290,7 +290,7 @@ func (r *demoReel) cursor(k float64) demoSprite {
 // parked it before they started.
 func (r *demoReel) rest(x, y float32) {
 	r.x, r.y = x, y
-	r.tt.Move(x, y)
+	r.tt.MoveTo(ui.Point{X: x, Y: y})
 	settle(r.tt)
 }
 
@@ -352,7 +352,7 @@ func (r *demoReel) glide(x, y float32, d time.Duration) {
 	for i := 1; i <= n; i++ {
 		e := float32(demoEaseInOut(float64(i) / float64(n)))
 		r.x, r.y = fx+(x-fx)*e, fy+(y-fy)*e
-		r.tt.Move(r.x, r.y)
+		r.tt.MoveTo(ui.Point{X: r.x, Y: r.y})
 		r.step()
 	}
 }
@@ -367,10 +367,10 @@ func demoEaseInOut(t float64) float64 {
 
 // click presses where the pointer is, holds for hold, and lets go.
 func (r *demoReel) click(hold time.Duration) {
-	r.tt.Press(r.x, r.y)
+	r.tt.Press(ui.Point{X: r.x, Y: r.y}, 0)
 	r.pressed = r.n
 	r.wait(hold)
-	r.tt.Release(r.x, r.y)
+	r.tt.Release(ui.Point{X: r.x, Y: r.y})
 }
 
 // handOff is the hand off the mouse: whatever comes under the pointer while
@@ -379,7 +379,7 @@ func (r *demoReel) click(hold time.Duration) {
 // page's left gutter (demoScrollX), where nothing lights, and the frame
 // still draws it where it was. (The app itself lights what comes under a
 // resting pointer; this is the demo's choice, not the app's.)
-func (r *demoReel) handOff() { r.tt.Move(demoScrollX, r.y) }
+func (r *demoReel) handOff() { r.tt.MoveTo(ui.Point{X: demoScrollX, Y: r.y}) }
 
 // scroll moves the page dy DIPs where the pointer is, in one motion over d:
 // a precise scroll, as a touchpad's, that eases in, builds, and coasts to a
@@ -394,7 +394,7 @@ func (r *demoReel) scroll(dy float32, d time.Duration) {
 	ease := func(t float64) float64 { return demoBezier(0.45, 0, 0.2, 1, t) }
 	for i := 1; i <= n; i++ {
 		step := float64(dy) * (ease(float64(i)/float64(n)) - ease(float64(i-1)/float64(n)))
-		r.tt.Scroll(demoScrollX, r.y, 0, float32(step))
+		r.tt.Scroll(ui.Point{X: demoScrollX, Y: r.y}, 0, float32(step))
 		r.step()
 	}
 }
@@ -658,7 +658,7 @@ func TestSiteDemos(t *testing.T) {
 		if !ok {
 			t.Fatal("demo: the palette isn't showing")
 		}
-		tt.Move(dialog.X+dialog.W-5, dialog.Y+dialog.H*0.6)
+		tt.MoveTo(ui.Point{X: dialog.X + dialog.W - 5, Y: dialog.Y + dialog.H*0.6})
 		r.wait(780 * time.Millisecond)
 		r.typeText(demoQuery, 140*time.Millisecond)
 		r.wait(2400 * time.Millisecond)
@@ -732,10 +732,10 @@ func TestSiteDemos(t *testing.T) {
 		pitch := second.Y - first.Y
 		// The middle of the list's own box, which the app centers in.
 		st := pageState(s, route{kind: "album", id: albumID}, func() *albumState { return nil })
-		if st == nil || st.aim.view.H == 0 {
+		if st == nil || st.frostView.H == 0 {
 			t.Fatal("demo: the album page's list has no box yet")
 		}
-		mid := st.aim.view.Y + st.aim.view.H/2
+		mid := st.frostView.Y + st.frostView.H/2
 		down := first.Y + 12*pitch + first.H/2 - mid
 		r.scroll(down, 1500*time.Millisecond)
 		r.wait(300 * time.Millisecond)

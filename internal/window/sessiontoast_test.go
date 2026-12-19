@@ -45,17 +45,19 @@ func TestAFailureAfterTheSessionEndedToastsOverNobody(t *testing.T) {
 			// Three calls of this session, out on the wire: a shuffle
 			// (s.do), Autoplay (prefsSave), and the EQ
 			// change the session's end will save.
-			s.do("shuffle", "Could not shuffle", s.b.ShuffleLibrary)
-			s.prefsSave("SetAutoplay", "Couldn't save setting", func() {},
-				func() error { return s.b.SetAutoplay("off") })
-			way.do(s)
+			s.update(func() {
+				s.do("shuffle", "Could not shuffle", s.b.ShuffleLibrary)
+				s.prefsSave("SetAutoplay", "Couldn't save setting", func() {},
+					func() error { return s.b.SetAutoplay("off") })
+				way.do(s)
+			})
 			if !settleUntil(tt, func() bool { return !s.acct.signedIn && !s.wasSignedIn }) {
 				t.Fatalf("%s didn't end the session", way.name)
 			}
 			// The next account, with Preferences open.
-			s.acct.signedIn = true
+			s.update(func() { s.acct.signedIn = true })
 			settle(tt)
-			s.preferencesOpen = true
+			s.update(func() { s.preferencesOpen = true })
 			if !settleUntil(tt, func() bool { return s.prefs().loaded }) {
 				t.Fatal("the next account's Preferences didn't load")
 			}

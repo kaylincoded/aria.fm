@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/text/unicode/norm"
 
@@ -12,36 +13,37 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// themeForeground is text-foreground for the frame being built: the active
-// theme's foreground, which the shell sets as each frame starts (view),
-// after a theme's cross-fade has stepped. Emph steps a muted line's match
-// up to it, and the spans are built by callers that hold no shell
-// (aria.fm-i24e.19.36).
-var themeForeground = theme.AriaTokens.Foreground
+// themeInk is the tokens of the shell on screen: the active theme's, as a
+// cross-fade steps them. Emph steps a muted line's match up to its
+// foreground, read as the spans are built, and the spans are built by
+// callers that hold no shell (aria.fm-i24e.19.36). The callers rebuild
+// them when their own ink changes, which a theme or its fade always moves
+// (aria.fm-gt8g).
+var themeInk = &theme.AriaTokens
 
 // emph is lib/libraryFilter's Emph: text with the first match of q set
 // apart — semibold, or for muted text medium in the foreground color. q is
 // already normalized, as normQuery leaves it.
-func emph(c *ui.Context, text, q string, ink ui.Color, muted bool) ui.Element {
+func emph(text, q string, ink style.Color, muted bool) ui.Element {
 	spans := emphSpans(text, q, ink, muted)
 	if len(spans) == 1 {
-		return ui.Text(c, text).TextColor(ink)
+		return ui.Text(text).Style(style.TextColor(ink))
 	}
-	return ui.RichText(c, spans...)
+	return ui.Spans(spans)
 }
 
 // emphSpans is emph's spans, for the lines that carry something after the
 // emphasized text — a card's release year after its artists.
-func emphSpans(text, q string, ink ui.Color, muted bool) []ui.Span {
+func emphSpans(text, q string, ink style.Color, muted bool) []ui.Span {
 	i, j := foldIndex(text, q)
 	if i < 0 {
-		return []ui.Span{{Text: text, Color: ink}}
+		return []ui.Span{{Text: text, Style: style.TextColor(ink)}}
 	}
-	hi := ui.Span{Text: text[i:j], Color: ink, Weight: 600}
+	hi := ui.Span{Text: text[i:j], Style: style.Of(style.TextColor(ink), style.FontWeight(600))}
 	if muted {
-		hi.Color, hi.Weight = themeForeground, 500
+		hi.Style = style.Of(style.TextColor(themeInk.Foreground), style.FontWeight(500))
 	}
-	return []ui.Span{{Text: text[:i], Color: ink}, hi, {Text: text[j:], Color: ink}}
+	return []ui.Span{{Text: text[:i], Style: style.TextColor(ink)}, hi, {Text: text[j:], Style: style.TextColor(ink)}}
 }
 
 // normQuery is lib/libraryFilter's: lowercased, NFD with the combining
@@ -179,8 +181,7 @@ func (s *Shell) playTrackList(uris []string, offsetURI string) {
 // spaceWidth is the advance of a space in the app's sans at size, in the
 // body's tracking as every character is: what a text's trailing space
 // would have taken, had it taken any.
-func spaceWidth(c *ui.Context, size float32) float32 {
-	with, _ := c.MeasureText(0, ui.Span{Text: "a a", Font: fontSans, Size: size, LetterSpacing: bodyTracking})
-	without, _ := c.MeasureText(0, ui.Span{Text: "aa", Font: fontSans, Size: size, LetterSpacing: bodyTracking})
-	return with - without
+func spaceWidth(size float32) float32 {
+	st := style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking))
+	return ui.ShapeText("a a", st, 0).Width - ui.ShapeText("aa", st, 0).Width
 }

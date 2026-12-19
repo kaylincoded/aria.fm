@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 
@@ -32,8 +33,8 @@ var fixturePalette = palette{
 func TestShaderFieldDraws(t *testing.T) {
 	RegisterFonts()
 	stops := fixturePalette
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Draw(func(p *ui.Painter, r ui.Rect) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Draw(func(p *ui.Painter, r ui.Rect) {
 			ambientField.Draw(p, r, shader.Options{Uniforms: map[string]any{
 				"Time":    12.0,
 				"ColorA":  stops.a[:],
@@ -66,15 +67,15 @@ func TestShaderFieldDraws(t *testing.T) {
 // WebGL.
 func TestShaderBackdropIsFreeOnTheCPU(t *testing.T) {
 	_, tt, _ := newTestShell(t, 800, 600, true)
-	registerOverlay("shader-probe", func(s *Shell, c *ui.Context, _ float32) {
-		s.shaderBackdrop(c, "probe", &fixturePalette, true, 0.5)
+	registerOverlay("shader-probe", func(s *Shell) {
+		s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 	})
 	defer func() {
 		delete(overlays, "shader-probe")
 		overlayOrder = overlayOrder[:len(overlayOrder)-1]
 	}()
 	settle(tt)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the backdrop asked for a frame where it draws nothing")
 	}
 }
@@ -105,15 +106,19 @@ func TestFrostPanel(t *testing.T) {
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	loadFixture(s, time.Now(), false)
 	s.art.put("frost:fixture:hero", frostHero(t))
+	// The window's width, which v0.11 passed the rows (900) and 1.0's rows
+	// read from s.winW: left at 0 they took the narrow layout and lost the
+	// album column (aria.fm-gt8g.26, as skeletonProbe).
+	s.winW = 900
 	var scroller ui.Element
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Children(func() {
-			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
+			sc := ui.ScrollView().Key("page").Style(style.Grow(1), style.Padding(24))
 			scroller = sc
 			sc.Children(func() {
-				s.frostPanel(c, "demo", "fixture:hero", scroller.Bounds(), 8, func() {
+				s.frostPanel("demo", "fixture:hero", func() ui.Rect { return scroller.Bounds() }, 8, func() {
 					for i := range 4 {
-						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{})
 					}
 				})
 			})
@@ -123,6 +128,10 @@ func TestFrostPanel(t *testing.T) {
 	tt.Frame() // the frost is placed from the frame before's layout
 	if !tt.HasText("Sleeptalk") {
 		t.Errorf("the panel didn't draw its rows: %q", tt.Texts())
+	}
+	// The rows are the 900-wide ones v0.11 drew, album column and all.
+	if !tt.HasText("Sleeptalk (Deluxe)") {
+		t.Errorf("the rows have no album column, so not drawn at 900 wide: %q", tt.Texts())
 	}
 	shot(t, tt, "frost-panel")
 }
@@ -175,20 +184,24 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 		white.Pix[i] = 255
 	}
 	s.art.put("frost:fixture:hero", ui.NewBitmap(white))
+	s.winW = 900 // the rows' width, as v0.11 passed it (aria.fm-gt8g.26)
 	var scroller ui.Element
-	known := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Children(func() {
-			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
+	// A signal, so the panel's stage follows it (aria.fm-gt8g).
+	known := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background), style.TextColor(s.k.Foreground), style.Font(fontSans)).Children(func() {
+			sc := ui.ScrollView().Key("page").Style(style.Grow(1), style.Padding(24))
 			scroller = sc
-			stage := ui.Rect{}
-			if known {
-				stage = scroller.Bounds()
+			stage := func() ui.Rect {
+				if known.Get() {
+					return scroller.Bounds()
+				}
+				return ui.Rect{}
 			}
 			sc.Children(func() {
-				s.frostPanel(c, "demo", "fixture:hero", stage, 8, func() {
+				s.frostPanel("demo", "fixture:hero", stage, 8, func() {
 					for i := range 4 {
-						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+						s.trackRow("row-"+itoa(i), &fixtureSongs[i], trackRowOpts{})
 					}
 				})
 			})
@@ -206,7 +219,7 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 	}
 	tt.Frame()
 	before := panel()
-	known = true
+	known.Set(true)
 	tt.Frame()
 	tt.Advance(time.Second) // any fade run out
 	tt.Frame()
@@ -215,3 +228,6 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 		t.Errorf("the panel was %v with no scroller box and %v with one: the frost was missing until the box was known", before, after)
 	}
 }
+
+// fixedPalette is fixturePalette as the backdrop takes its colors.
+func fixedPalette() *palette { return &fixturePalette }

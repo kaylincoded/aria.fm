@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -51,74 +52,86 @@ func (s *Shell) deletePlaylist(p *types.Playlist) {
 }
 
 // playlistOpsOverlay draws whichever of the three dialogs is open, in the
-// order the provider renders them.
-func (s *Shell) playlistOpsOverlay(c *ui.Context, w float32) {
+// order the provider renders them. Each is made when it opens and goes
+// when it closes; the edit and delete dialogs are keyed by the playlist
+// they hold, so asking for another while one shows makes it anew
+// (aria.fm-gt8g).
+func (s *Shell) playlistOpsOverlay() {
 	op := featureState(s, "playlistops", newPlaylistOps)
-	if op.editing != nil {
-		s.editDetailsDialog(c, op, w)
-	}
-	if op.deleting != nil {
-		s.deleteConfirmDialog(c, op, w)
-	}
-	switch {
-	case s.newPlaylistOpen && !op.armed:
+	ui.DynamicOn(bind(s, func() *types.Playlist { return op.editing }), func(p *types.Playlist) {
+		if p != nil {
+			s.editDetailsDialog(op)
+		}
+	})
+	ui.DynamicOn(bind(s, func() *types.Playlist { return op.deleting }), func(p *types.Playlist) {
+		if p != nil {
+			s.deleteConfirmDialog(op)
+		}
+	})
+	ui.Show(s.when(func() bool { return s.newPlaylistOpen }), func() {
+		// The prompt takes its default name as it opens, and gives the
+		// arming back as it closes.
 		op.armed, op.newName, op.busy = true, "New Playlist", false
 		op.selectName = true
-	case !s.newPlaylistOpen:
-		op.armed = false
-	}
-	if s.newPlaylistOpen {
-		s.newPlaylistDialog(c, op, w)
-	}
+		ui.OnCleanup(func() { op.armed = false })
+		s.newPlaylistDialog(op)
+	})
+}
+
+// closeWith is the dialog's open signal: true while the dialog is made,
+// and set false by a press on the scrim or Escape, which runs close as a
+// handler would.
+func (s *Shell) closeWith(close func()) *ui.Signal[bool] {
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(on, _ bool) {
+		if !on {
+			s.act(close)()
+		}
+	})
+	return open
 }
 
 // newPlaylistDialog is NewPlaylistModal: a name for the playlist the
 // track menu's "+ New playlist" is seeding with its URIs.
-func (s *Shell) newPlaylistDialog(c *ui.Context, op *playlistOps, w float32) {
-	open := true
-	s.dialog(c, &open, "New playlist", 420, w, func() {
-		s.dialogTitle(c, "New playlist")
+func (s *Shell) newPlaylistDialog(op *playlistOps) {
+	open := s.closeWith(func() { s.newPlaylistOpen = false })
+	s.dialog(open, "New playlist", 420, func() {
+		s.dialogTitle("New playlist")
 		// autoFocus and onFocus={select()}: the default name is selected
 		// as the prompt arrives, so typing replaces it
-		// (aria.fm-i24e.19.22).
-		create := s.dialogField(c, "name", "Name", &op.newName, true, &op.selectName)
-		s.dialogButtons(c, op, "Create", "Creating…", op.newName == "", false,
+		// (aria.fm-i24e.19.22). Enter is Create.
+		s.dialogField("name", "Name", &op.newName, true, &op.selectName, func() { s.createPlaylist(op) })
+		s.dialogButtons(op, "Create", "Creating…", func() bool { return op.newName == "" }, false,
 			func() { s.newPlaylistOpen = false },
 			func() { s.createPlaylist(op) })
-		if create {
-			s.createPlaylist(op)
-		}
 	})
-	if !open {
-		s.newPlaylistOpen = false
-	}
 }
 
 // editDetailsDialog is EditDetailsModal: the name, description and
 // visibility of a playlist the listener owns.
-func (s *Shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
+func (s *Shell) editDetailsDialog(op *playlistOps) {
 	k := &s.k
-	open := true
-	s.dialog(c, &open, "Edit playlist details", 460, w, func() {
-		s.dialogTitle(c, "Edit details")
-		s.dialogField(c, "name", "Name", &op.name, true, nil)
-		ui.Column(c).Gap(4).Children(func() {
-			s.dialogLabel(c, "Description")
-			s.dialogInput(textSM.on(ui.TextAreaBase(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description")))
+	open := s.closeWith(func() { op.editing = nil })
+	s.dialog(open, "Edit playlist details", 460, func() {
+		s.dialogTitle("Edit details")
+		s.dialogField("name", "Name", &op.name, true, nil, nil)
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			s.dialogLabel("Description")
+			// The field edits a signal; what is typed is mirrored into
+			// op.desc, which the save reads (aria.fm-gt8g).
+			desc := ui.NewSignal(op.desc)
+			area := ui.TextAreaBase(desc).Lines(3, 3)
+			area.OnChange(s.act(func() { op.desc = desc.Peek() }))
+			s.dialogInput(textSM.on(area.Key("desc").Label("Description")))
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textSM.on(ui.Text(c, "Public playlist")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-			if s.toggleSwitch(c, "public", op.public, "Public playlist") {
-				op.public = !op.public
-			}
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			textSM.on(ui.Text("Public playlist")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+			s.toggleSwitch("public", func() bool { return op.public }, "Public playlist", func() { op.public = !op.public })
 		})
-		s.dialogButtons(c, op, "Save", "Saving…", op.name == "", true,
+		s.dialogButtons(op, "Save", "Saving…", func() bool { return op.name == "" }, true,
 			func() { op.editing = nil },
 			func() { s.savePlaylistDetails(op) })
 	})
-	if !open {
-		op.editing = nil
-	}
 }
 
 // deleteConfirmDialog is the one removal that asks first: a playlist of
@@ -126,23 +139,22 @@ func (s *Shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 // question names it, and under it is what deleting does: how many songs it
 // has, where the list said, and that the people who follow it keep it,
 // since deleting is the owner leaving the playlist (app.UnfollowPlaylist).
-func (s *Shell) deleteConfirmDialog(c *ui.Context, op *playlistOps, w float32) {
+// It is made for one playlist (playlistOpsOverlay's key), so what it says
+// is fixed as it is made.
+func (s *Shell) deleteConfirmDialog(op *playlistOps) {
 	k := &s.k
-	open := true
+	open := s.closeWith(func() { op.deleting = nil })
 	// The panel is named by its question, and "Delete playlist" is the
 	// button's alone.
 	title := "Delete " + quoted(op.deleting.Name) + "?"
-	s.dialog(c, &open, title, 400, w, func() {
-		s.dialogTitle(c, title)
-		textXS.on(ui.Text(c, deleteWords(op.deleting))).LineHeight(1.5).
-			TextColor(theme.WithAlpha(k.MutedForeground, 0.9))
-		s.dialogButtons(c, op, "Delete playlist", "Deleting…", false, false,
+	words := deleteWords(op.deleting)
+	s.dialog(open, title, 400, func() {
+		s.dialogTitle(title)
+		textXS.on(ui.Text(words)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+		s.dialogButtons(op, "Delete playlist", "Deleting…", func() bool { return false }, false,
 			func() { op.deleting = nil },
 			func() { s.confirmDeletePlaylist(op) })
 	})
-	if !open {
-		op.deleting = nil
-	}
 }
 
 // deleteWords is what the delete question says under the name.
@@ -155,26 +167,30 @@ func deleteWords(p *types.Playlist) string {
 }
 
 // dialog is playlistOps' modal shell: the scrim over the window, and the
-// card centered on it. A press on the scrim or Escape closes it.
-func (s *Shell) dialog(c *ui.Context, open *bool, label string, width, w float32, body func()) {
+// card centered on it, at most 90% of the window wide. A press on the
+// scrim or Escape sets open false.
+func (s *Shell) dialog(open *ui.Signal[bool], label string, width float32, body func()) {
 	k := &s.k
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		s.opened(underToasts)
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
 		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
-		s.body(panel).Width(min(width, w*0.9)).Padding(20).Gap(16).Radius(rounded).
-			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label(label)
+		s.body(panel).Style(style.Width(bind(s, func() float32 { return min(width, s.winW*0.9) })), style.Padding(20), style.Gap(16), style.Radius(rounded),
+			style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1),
+			style.BorderColor(s.color(func() style.Color { return k.Border })),
+			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Label(label)
 		body()
 	})
 }
 
-func (s *Shell) dialogTitle(c *ui.Context, title string) {
-	textSM.on(ui.Text(c, title)).FontWeight(500).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
+func (s *Shell) dialogTitle(title string) {
+	k := &s.k
+	textSM.on(ui.Text(title)).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 }
 
-func (s *Shell) dialogLabel(c *ui.Context, label string) {
-	text10.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(1).
-		TextColor(theme.WithAlpha(s.k.MutedForeground, 0.7))
+func (s *Shell) dialogLabel(label string) {
+	k := &s.k
+	text10.on(ui.Text(strings.ToUpper(label))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 }
 
 // dialogInput is the look playlistOps.tsx gives its input and its textarea:
@@ -182,74 +198,92 @@ func (s *Shell) dialogLabel(c *ui.Context, label string) {
 // focus:border-muted-foreground/40`. in is one of MyGo's Base inputs: the
 // styled ones paint the theme's border over this one, the accent with the
 // focus and a brighter one under the pointer, and hold a text area to 80
-// tall (aria.fm-i24e.23).
+// tall (aria.fm-i24e.23). The focused border is a style state.
 func (s *Shell) dialogInput(in ui.Element) ui.Element {
 	k := &s.k
-	in.PaddingX(12).PaddingY(8).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4)).BorderWidth(1)
-	if in.Focused() {
-		return in.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))
-	}
-	return in.BorderColor(k.Border)
+	return in.Style(style.Padding(8, 12, 8, 12), style.Radius(rounded),
+		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.4) })), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border })),
+		style.Focused(style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))))
 }
 
-// dialogField is a labeled single-line input; it reports Enter, which the
-// new-playlist prompt takes as Create. With selectAll set, the field
-// selects what it holds once, and clears the flag.
-func (s *Shell) dialogField(c *ui.Context, key, label string, value *string, focus bool, selectAll *bool) bool {
-	submitted := false
-	ui.Column(c).Key(key + "-field").Gap(4).Children(func() {
-		s.dialogLabel(c, label)
-		in := s.dialogInput(textSM.on(ui.TextInputBase(c.Key(key), value).Label(label)))
-		if focus {
-			in.AutoFocus()
+// dialogField is a labeled single-line input editing *value; Enter runs
+// submit, which the new-playlist prompt takes as Create. With selectAll
+// set, the field selects what it holds as it first takes the focus, and
+// clears the flag. The input edits a signal of its own; what is typed is
+// mirrored into *value, which the rest of the code reads (aria.fm-gt8g).
+func (s *Shell) dialogField(key, label string, value *string, focus bool, selectAll *bool, submit func()) {
+	ui.Column().Key(key + "-field").Style(style.Gap(4)).Children(func() {
+		s.dialogLabel(label)
+		text := ui.NewSignal(*value)
+		in := ui.TextInputBase(text)
+		in.OnChange(s.act(func() { *value = text.Peek() }))
+		if submit != nil {
+			in.OnSubmit(s.act(submit))
 		}
 		if selectAll != nil && *selectAll {
-			*selectAll = false
-			in.SetTextSelection(0, utf8.RuneCountInString(*value))
+			in.OnFocus(func(on bool) {
+				if on && *selectAll {
+					*selectAll = false
+					in.SetTextSelection(0, utf8.RuneCountInString(text.Peek()))
+				}
+			})
 		}
-		submitted = in.Submitted()
+		el := s.dialogInput(textSM.on(in.Key(key).Label(label)))
+		if focus {
+			el.AutoFocus()
+		}
 	})
-	return submitted
 }
 
 // dialogButtons are the Cancel / confirm pair every one of the three
 // dialogs ends with; danger draws the confirm in the destructive color.
-func (s *Shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel string, blocked, topMargin bool, cancel, confirm func()) {
+// blocked says when the confirm can't be pressed, besides while busy.
+func (s *Shell) dialogButtons(op *playlistOps, label, busyLabel string, blocked func() bool, topMargin bool, cancel, confirm func()) {
 	k := &s.k
-	row := ui.Row(c).Key("buttons").Gap(8).Justify(ui.End)
+	row := ui.Row().Key("buttons").Style(style.Gap(8), style.Justify(style.End))
 	if topMargin {
-		row.Margin(4, 0, 0, 0)
+		row.Style(style.Margin(4, 0, 0, 0))
 	}
 	row.Children(func() {
-		b := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Label("Cancel")
-		ink := theme.WithAlpha(k.MutedForeground, 0.8)
-		if b.Hovered() {
-			ink = k.Foreground
-		}
-		if b.Clicked() {
-			cancel()
-		}
-		b.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
+		ui.ButtonBase().Key("cancel").Style(style.Padding(6, 12, 6, 12)).Label("Cancel").
+			OnClick(s.act(cancel)).
+			Children(func() {
+				textXS.on(ui.Text("Cancel")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })),
+					style.GroupHover(style.TextColor(k.Foreground)))
+			}).Group()
 
-		text, disabled := label, op.busy || blocked
-		if op.busy {
-			text = busyLabel
+		disabled := s.when(func() bool { return op.busy || blocked() })
+		danger := strings.HasPrefix(label, "Delete")
+		bg := func() style.Color {
+			if danger {
+				return k.Destructive
+			}
+			return k.Primary
 		}
-		ink2, bg := k.PrimaryFg, k.Primary
-		if strings.HasPrefix(label, "Delete") {
-			ink2, bg = k.DestructiveFg, k.Destructive
+		ink := func() style.Color {
+			if danger {
+				return k.DestructiveFg
+			}
+			return k.PrimaryFg
 		}
-		d := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).
-			Label(label).Disabled(disabled)
-		if d.Hovered() && !disabled {
-			bg = theme.WithAlpha(bg, 0.9)
-		}
-		if d.Clicked() {
-			confirm()
-		}
-		d.Background(bg).Opacity(dim(disabled, 0.4)).Children(func() {
-			textXS.on(ui.Text(c, text)).TextColor(ink2)
-		})
+		// The hover dims the fill a little, and not while the button
+		// can't be pressed: Disabled merges over Hover, giving the fill
+		// back, at 40% as the whole button is.
+		ui.ButtonBase().Key("confirm").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull),
+			style.Background(s.color(bg)),
+			style.Hover(style.Background(theme.WithAlpha(bg(), 0.9))),
+			style.Disabled(style.Background(bg()), style.Opacity(0.4))).
+			Label(label).Disabled(disabled).DimDisabled(false).
+			OnClick(s.act(confirm)).
+			Children(func() {
+				textXS.on(ui.Text(s.text(func() string {
+					if op.busy {
+						return busyLabel
+					}
+					return label
+				}))).Style(style.TextColor(s.color(ink)))
+			})
 	})
 }
 

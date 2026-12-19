@@ -3,7 +3,7 @@ package theme
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // The change colors read on the card of a dark palette and of a light
@@ -18,7 +18,7 @@ func TestChangeColorsReadOnEitherGround(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rgb := func(c ui.Color) RGB { return RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255} }
+	rgb := func(c s.Color) RGB { return RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255} }
 	for name, p := range map[string]Tokens{"dark": AriaTokens, "light": k} {
 		ground := rgb(p.Card)
 		for what, ink := range map[string]RGB{"positive": rgb(p.Positive), "negative": rgb(p.Negative)} {

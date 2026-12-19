@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -35,8 +36,8 @@ type desktop struct {
 var desktops = []desktop{
 	{name: "dark", dark: true, prefs: ui.Preferences{TextScale: 1}},
 	{name: "light", dark: false, prefs: ui.Preferences{TextScale: 1}},
-	{name: "dark-accent-contrast", dark: true, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: ui.RGB(230, 120, 0)}},
-	{name: "light-accent-contrast", dark: false, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: ui.RGB(0, 160, 60)}},
+	{name: "dark-accent-contrast", dark: true, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: style.RGB(230, 120, 0)}},
+	{name: "light-accent-contrast", dark: false, prefs: ui.Preferences{TextScale: 1, HighContrast: true, Accent: style.RGB(0, 160, 60)}},
 }
 
 // onDesktop opens the fixture shell on d.
@@ -48,7 +49,7 @@ func onDesktop(t *testing.T, d desktop, w, h int) (*Shell, *ui.Tester) {
 	// Paused, so that nothing in the frame rides the wall clock the tester
 	// started at (the playing row's bars, the seek line): two windows then
 	// differ only in what their desktops made them draw.
-	s.st.playerEvent(false, tt.Now())
+	s.update(func() { s.st.playerEvent(false, ui.Current().Now()) })
 	settleMotion(tt)
 	return s, tt
 }
@@ -60,7 +61,7 @@ func hoverTip(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 	if !ok {
 		t.Fatalf("no %q", label)
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	tt.Advance(1200 * time.Millisecond)
 	settle(tt)
@@ -82,7 +83,7 @@ var appearanceScenes = []struct {
 	// the filter's placeholder.
 	{"library-scrollbar", func(t *testing.T, d desktop) *image.RGBA {
 		_, tt := onDesktop(t, d, 1100, 500)
-		tt.Move(700, 300)
+		tt.MoveTo(ui.Point{X: 700, Y: 300})
 		settle(tt)
 		return tt.Image()
 	}},
@@ -113,7 +114,7 @@ var appearanceScenes = []struct {
 	// The palette: its input's placeholder, in the overlay layer.
 	{"palette", func(t *testing.T, d desktop) *image.RGBA {
 		s, tt := onDesktop(t, d, 1280, 800)
-		s.openPalette()
+		s.update(func() { s.openPalette() })
 		settle(tt)
 		return tt.Image()
 	}},
@@ -121,12 +122,14 @@ var appearanceScenes = []struct {
 	// overflows: a scroll bar in the overlay layer.
 	{"preferences-scrollbar", func(t *testing.T, d desktop) *image.RGBA {
 		s, tt := onDesktop(t, d, 1280, 560)
-		s.preferencesOpen = true
+		s.update(func() { s.preferencesOpen = true })
 		settle(tt)
-		s.prefs().tab = "playback"
-		s.prefs().settings.Audio.EQ.Enabled = true
+		s.update(func() {
+			s.prefs().tab = "playback"
+			s.prefs().settings.Audio.EQ.Enabled = true
+		})
 		settle(tt)
-		tt.Move(760, 300)
+		tt.MoveTo(ui.Point{X: 760, Y: 300})
 		settle(tt)
 		return tt.Image()
 	}},
@@ -134,7 +137,7 @@ var appearanceScenes = []struct {
 	// place the theme's input border shows.
 	{"new-playlist", func(t *testing.T, d desktop) *image.RGBA {
 		s, tt := onDesktop(t, d, 1280, 800)
-		s.newPlaylistOpen = true
+		s.update(func() { s.newPlaylistOpen = true })
 		settle(tt)
 		return tt.Image()
 	}},
@@ -245,7 +248,7 @@ func TestTooltipWearsTheAppsInverse(t *testing.T) {
 func TestScrollbarThumbIsTheBorderToken(t *testing.T) {
 	for _, d := range desktops[:2] {
 		s, tt := onDesktop(t, d, 1100, 500)
-		tt.Move(700, 300)
+		tt.MoveTo(ui.Point{X: 700, Y: 300})
 		settle(tt)
 		img := tt.Image()
 		want := toRGBA(s.k.Border)
@@ -292,11 +295,11 @@ func TestPlaceholderInkIsTheAppsMuted(t *testing.T) {
 }
 
 // toRGBA is a token as the frame holds it.
-func toRGBA(c ui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
+func toRGBA(c style.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
 
 // over is top painted over an opaque ground.
-func over(top, ground ui.Color) ui.Color {
+func over(top, ground style.Color) style.Color {
 	a := float64(top.A) / 255
 	mix := func(t, g uint8) uint8 { return uint8(float64(t)*a + float64(g)*(1-a) + 0.5) }
-	return ui.Color{R: mix(top.R, ground.R), G: mix(top.G, ground.G), B: mix(top.B, ground.B), A: 255}
+	return style.Color{R: mix(top.R, ground.R), G: mix(top.G, ground.G), B: mix(top.B, ground.B), A: 255}
 }

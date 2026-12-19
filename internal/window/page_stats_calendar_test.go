@@ -74,7 +74,7 @@ func TestTheFourWeeksStandAsACalendar(t *testing.T) {
 	if got := weekdays(t, tt); !reflect.DeepEqual(got[:7], []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}) {
 		t.Errorf("the calendar is headed %q", got[:7])
 	}
-	today := tt.Now()
+	today := time.Now()
 	// Every day of the four weeks can be chosen, and is named with what
 	// was listened to on it.
 	for back := range 28 {
@@ -114,13 +114,13 @@ func TestANarrowCalendarKeepsItsDates(t *testing.T) {
 	// genres, one to a line (aria.fm-wl67.12).
 	s, tt, _ := newTestShell(t, 420, 3000, false)
 	s.b.(*fixture).stats.plays = statsWeek
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	got := weekdays(t, tt)
 	if !reflect.DeepEqual(got[:7], []string{"M", "T", "W", "T", "F", "S", "S"}) {
 		t.Errorf("the narrow calendar is headed %q", got[:7])
 	}
-	today := tt.Now()
+	today := time.Now()
 	day, ok := tt.Find(dayLabel(today.AddDate(0, 0, -2), "5 min"))
 	if !ok || day.H < statsCalRow {
 		t.Errorf("a day of the narrow calendar is at %+v (%v), want one to put a finger on", day, ok)
@@ -133,7 +133,7 @@ func TestANarrowCalendarKeepsItsDates(t *testing.T) {
 func TestALongerPeriodStandsAMonthAtATime(t *testing.T) {
 	_, tt, _ := statsShell(t, 1600, fixturePlays)
 	tap(t, tt, "6 months")
-	today := tt.Now()
+	today := time.Now()
 	month := func(back int) string {
 		return time.Date(today.Year(), today.Month()-time.Month(back), 1, 12, 0, 0, 0, today.Location()).Format("January 2006")
 	}
@@ -244,9 +244,9 @@ func dayShell(t *testing.T, w, h, back int) (*Shell, *ui.Tester, *fixture, time.
 	s, tt, _ := newTestShell(t, w, h, false)
 	f := s.b.(*fixture)
 	f.stats.plays = statsWeek
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
-	day := tt.Now().AddDate(0, 0, -back)
+	day := time.Now().AddDate(0, 0, -back)
 	minutes := map[int]string{1: "1 min", 2: "5 min", 3: "1 min", 4: "4 min"}[back]
 	if minutes == "" {
 		minutes = "0 min"
@@ -276,15 +276,15 @@ func TestADayOpensAsAPageOfItsOwn(t *testing.T) {
 func TestBackFromADayReturnsToTheOverviewAsItWas(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 700, false)
 	s.b.(*fixture).stats.plays = statsWeek
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	tap(t, tt, "This year")
 	for range 6 {
-		tt.Wheel(640, 500, 0, 400)
+		tt.Wheel(ui.Point{X: 640, Y: 500}, 0, 400, true, 0)
 		arrive(tt)
 	}
-	day := tt.Now().AddDate(0, 0, -2)
-	if day.Month() != tt.Now().Month() {
+	day := time.Now().AddDate(0, 0, -2)
+	if day.Month() != time.Now().Month() {
 		tap(t, tt, "Earlier month")
 	}
 	left := place(t, tt, "Choose a day to see what you played.")
@@ -306,7 +306,7 @@ func TestBackFromADayReturnsToTheOverviewAsItWas(t *testing.T) {
 
 func TestADaysPageStepsFromDayToDay(t *testing.T) {
 	_, tt, _, day := dayShell(t, 1600, 2300, 2)
-	name := func(back int) string { return tt.Now().AddDate(0, 0, -back).Format("Monday, January 2") }
+	name := func(back int) string { return time.Now().AddDate(0, 0, -back).Format("Monday, January 2") }
 	title := place(t, tt, name(2))
 	before, after := place(t, tt, "The day before"), place(t, tt, "The day after")
 	_ = day
@@ -383,10 +383,10 @@ func TestADaysPageThatCannotBeRead(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1600, 2300, false)
 	f := s.b.(*fixture)
 	f.stats.plays = statsWeek
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	f.statsErr = errors.New("disk I/O error")
-	tap(t, tt, dayLabel(tt.Now().AddDate(0, 0, -2), "5 min"))
+	tap(t, tt, dayLabel(time.Now().AddDate(0, 0, -2), "5 min"))
 	if !tt.HasText("Couldn't read your listening history") || tt.HasText("Play the day") {
 		t.Errorf("a day that cannot be read: %q", tt.Texts())
 	}
@@ -430,9 +430,9 @@ func TestADaysNameIsNeverCut(t *testing.T) {
 	for _, w := range []int{1600, 800, 420} {
 		s, tt, _ := newTestShell(t, w, 900, false)
 		s.b.(*fixture).stats.plays = statsWeek
-		day := tt.Now().AddDate(0, 0, -2)
-		s.nav.reset("stats")
-		s.navigate(route{kind: "stats-day", id: day.Format(time.DateOnly)})
+		day := time.Now().AddDate(0, 0, -2)
+		poke(s, func() { s.nav.reset("stats") })
+		poke(s, func() { s.navigate(route{kind: "stats-day", id: day.Format(time.DateOnly)}) })
 		arrive(tt)
 		name := place(t, tt, day.Format("Monday, January 2"))
 		play := place(t, tt, "Play the day")
@@ -503,9 +503,9 @@ func TestTheDayBeforeIsADayWithAPlayThatCounts(t *testing.T) {
 		}
 		return []history.Play{play(at(2), 100_000), play(at(5), 12_000)}
 	}
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
-	day := tt.Now().AddDate(0, 0, -2)
+	day := time.Now().AddDate(0, 0, -2)
 	tap(t, tt, dayLabel(day, "1 min"))
 	name := day.Format("Monday, January 2")
 	if !tt.HasText(name) || !tt.HasText("1 PLAY · 1 MIN") {
@@ -536,7 +536,7 @@ func TestADaysHeaderStaysWhileItsPlaysScroll(t *testing.T) {
 		return plays
 	}
 	day := time.Now().AddDate(0, 0, -2)
-	s.navigate(route{kind: "stats-day", id: day.Format(time.DateOnly)})
+	poke(s, func() { s.navigate(route{kind: "stats-day", id: day.Format(time.DateOnly)}) })
 	arrive(tt)
 	name := day.Format("Monday, January 2")
 	marks := []string{name, "20 PLAYS · 33 MIN", "The day before", "The day after", "Play the day"}
@@ -547,7 +547,7 @@ func TestADaysHeaderStaysWhileItsPlaysScroll(t *testing.T) {
 	if !tt.HasText("1:45 PM") {
 		t.Fatalf("the latest play is not at the top of the list: %q", tt.Texts())
 	}
-	tt.Wheel(700, 400, 0, 600)
+	tt.Wheel(ui.Point{X: 700, Y: 400}, 0, 600, true, 0)
 	arrive(tt)
 	if _, there := tt.Find("1:45 PM"); there {
 		t.Fatalf("the wheel did not move the list")

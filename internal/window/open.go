@@ -102,7 +102,10 @@ func StartBackend(ctx context.Context, a *app.App, s *Shell, front *Front, rigEv
 	// MPRIS Raise and Quit, from a media applet: the window to the front
 	// as a second launch brings it, and the app's own quit.
 	app.ConnectWindow(a, func() { update(front.raise) }, mygo.App.Quit)
-	a.SetEmitter(withEventCapture(rigEvents(&emitter{update: update, s: s, a: a})))
+	// The events change the Shell's state, so they land through the shell's
+	// update, which bumps the revision after them: through the window's
+	// alone the window showed none of them (aria.fm-gt8g).
+	a.SetEmitter(withEventCapture(rigEvents(&emitter{update: s.update, s: s, a: a})))
 	// macOS: Now Playing and the media keys (nowplaying.go).
 	startNowPlaying(a, systemNowPlaying(), s.art.coverFetch)
 	// Startup starts the playback and reach loops; a panic in it ends the

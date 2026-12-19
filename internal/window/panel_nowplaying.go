@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -35,7 +36,7 @@ const (
 // nowLyricSize is a line of the lyrics card: 15px in a line 1.7 of that.
 var nowLyricSize = textSize{15, 25.5}
 
-// nowPanel is what the panel keeps between frames.
+// nowPanel is what the panel keeps while it stands.
 type nowPanel struct {
 	// lyricRoom is the width the lyrics card's lines were laid out at,
 	// 0 before the first layout (aria.fm-f9em).
@@ -44,6 +45,9 @@ type nowPanel struct {
 	// queue panel reads it once when it opens: the last card is its first
 	// row.
 	fetched bool
+	// pressedIn is whether the last press was in the panel: a move of the
+	// page that follows one closes it (nowPlayingOpened).
+	pressedIn bool
 	// uri is the song the rest was read for. lyDone and crDone are
 	// whether its lyrics and its credits are known; until then their cards
 	// are skeletons, and a failed read is known as none. What was read
@@ -64,18 +68,24 @@ func nowPanelState(s *Shell) *nowPanel {
 	return featureState(s, "now-playing", func() *nowPanel { return &nowPanel{} })
 }
 
-func (s *Shell) nowPlayingPanel(c *ui.Context, w float32) {
-	k := &s.k
+func (s *Shell) nowPlayingPanel() {
 	st := nowPanelState(s)
+	open := s.when(func() bool { return s.nowPlayingOpen })
 	// The panel is found at the next launch as it was left: open or shut,
 	// whoever opened or shut it.
-	if p := s.uiPrefs; p != nil && p.file.NowPlayingOpen != s.nowPlayingOpen {
-		s.saveUIPrefs()
-	}
-	if !s.nowPlayingOpen {
-		st.fetched = false
-		return
-	}
+	ui.Watch(open, func(on, _ bool) {
+		if p := s.uiPrefs; p != nil && p.file.NowPlayingOpen != on {
+			s.saveUIPrefs()
+		}
+	})
+	// The panel mounts as it opens and unmounts as it closes.
+	ui.Show(open, func() { s.nowPlayingOpened(st) })
+}
+
+// nowPlayingOpened is the panel while it is open.
+func (s *Shell) nowPlayingOpened(st *nowPanel) {
+	k := &s.k
+	ui.OnCleanup(func() { st.fetched, st.pressedIn = false, false })
 	if !st.fetched {
 		st.fetched = true
 		// Read as the launch reads it, without a word if it can't be: a
@@ -83,113 +93,144 @@ func (s *Shell) nowPlayingPanel(c *ui.Context, w float32) {
 		s.seedQueue()
 	}
 	// A link in the panel that opens a page closes the panel, which lies
-	// over the page it opened.
-	moves := s.nav.gen
-	s.sidePanel(c, "now-playing-panel", func() {
-		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon("panel-right")).FontSize(14).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-				textSM.on(ui.Text(c, "Now playing")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-			})
-			b := ui.ButtonBase(c.Key("close-now-playing")).Padding(4).Radius(rounded).Label("Close now playing")
-			ink := theme.WithAlpha(k.MutedForeground, 0.8)
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			if b.Clicked() {
-				s.showPanel("")
-			}
-			b.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
-		})
-		body := ui.Scroll(c.Key("now-playing-body")).Grow(1).MinHeight(0).Padding(16, 16, 16, 16)
-		body.PaddingEnd(16 + s.gutterWhileOverflowing(c, "now-playing-body", body))
-		t := s.st.track
-		if t == nil {
-			body.Children(func() {
-				s.emptyState(c, "now-playing-empty", nil, 0, "Nothing playing.", "", func() {
-					b := ui.ButtonBase(c.Key("find")).PaddingX(16).PaddingY(8).Radius(roundFull).
-						Background(k.Card).BorderWidth(1).Label("Find something to play")
-					border := k.Border
-					if b.Hovered() {
-						border = theme.WithAlpha(k.MutedForeground, 0.4)
-					}
-					if b.Clicked() {
-						s.lyricsOpen = false
-						s.nav.reset("search")
-					}
-					b.BorderColor(border).Children(func() {
-						textSM.on(ui.Text(c, "Find something to play")).TextColor(k.Foreground)
-					})
-				})
-			})
+	// over the page it opened: a move of the page after a press in the
+	// panel, or while the keyboard is in it (v0.11 compared the moves
+	// before and after drawing the panel, its handlers run as it drew).
+	var panel ui.Element
+	started := false
+	ui.Watch(bind(s, func() int { return s.nav.gen }), func(gen, prev int) {
+		if !started {
+			started = true
 			return
 		}
-		body.Children(func() { s.nowPlayingSong(c, st, t, w) })
+		if gen != prev && (st.pressedIn || panel.FocusWithin()) {
+			s.showPanel("")
+			s.touch()
+		}
 	})
-	if s.nav.gen != moves {
-		s.showPanel("")
+	s.sidePanel("now-playing-panel", func() {
+		panel = ui.Column().Key("now-playing-in").Style(style.Grow(1), style.MinHeight(0)).
+			OnPressInside(func() { st.pressedIn = true }).OnPressOutside(func() { st.pressedIn = false })
+		panel.Children(func() {
+			ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center),
+				style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					head := s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })
+					ui.Icon(icon("panel-right")).Style(style.FontSize(14), style.TextColor(head))
+					textSM.on(ui.Text("Now playing")).Style(style.FontWeight(500), style.TextColor(head))
+				})
+				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
+			})
+			body := ui.ScrollView().Key("now-playing-body")
+			gutter := s.gutterWhileOverflowing("now-playing-body", body, bind(s, func() any {
+				if t := s.st.track; t != nil {
+					return t.URI
+				}
+				return ""
+			}))
+			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
+				style.PaddingRight(func() float32 { return 16 + gutter() }))
+			body.Children(func() {
+				ui.DynamicOn(s.text(func() string {
+					if t := s.st.track; t != nil {
+						return t.URI
+					}
+					return ""
+				}), func(uri string) {
+					t := s.st.track
+					if uri == "" || t == nil {
+						s.emptyState("now-playing-empty", nil, 0, "Nothing playing.", "", func() {
+							s.findSomething("find", func() {
+								s.lyricsOpen = false
+								s.nav.reset("search")
+							})
+						})
+						return
+					}
+					s.nowPlayingSong(st, t)
+				})
+			})
+		})
+	})
+}
+
+// nowRead takes what has been read about t into st: its lyrics and its
+// credits, each known once its read is done. The panel's bindings call it
+// before they read st, as the v0.11 panel did once a frame.
+func (s *Shell) nowRead(st *nowPanel, t *types.Track) {
+	ly, lyDone, lyErr := load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
+	credits, crDone, crErr := load(s, "credits:"+t.URI, func(b Backend) (*types.TrackCredits, error) {
+		return b.GetTrackCredits(t.URI)
+	})
+	if st.uri != t.URI {
+		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom}
+	}
+	if lyDone {
+		if lyErr != nil {
+			ly = nil
+		}
+		if !st.lyDone || st.ly != ly {
+			st.ly, st.lyDone = ly, true
+			st.startMs, st.synced = lyricTimes(ly)
+		}
+	}
+	if crDone {
+		if crErr != nil {
+			credits = nil
+		}
+		st.credits, st.crDone = credits, true
 	}
 }
 
-// nowPlayingSong is the panel with a song in it.
-func (s *Shell) nowPlayingSong(c *ui.Context, st *nowPanel, t *types.Track, w float32) {
+// nowPlayingSong is the panel with a song in it, made again when the song
+// changes.
+func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 	k := &s.k
-	ui.Column(c.Key("now-song")).Children(func() {
-		art := ui.Box(c.Key("now-art")).FillWidth().AspectRatio(1).Radius(roundSM).Clip().Background(k.Secondary)
-		bmp := s.art.get(artURL(t.Album.Images, "large"))
-		o := imgFade(c, art, bmp != nil)
+	ui.Column().Key("now-song").Children(func() {
+		art := ui.Box().Key("now-art").Style(style.Width(style.Fill), style.AspectRatio(1), style.Radius(roundSM), style.Overflow(style.Clip),
+			style.Background(s.color(func() style.Color { return k.Secondary })))
+		s.art.onScreen(artURL(t.Album.Images, "large"))
+		bmp := bind(s, func() *ui.Bitmap { return s.art.get(artURL(t.Album.Images, "large")) })
 		art.Children(func() {
-			if bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Opacity(o)
-			}
-		})
-		ui.Row(c.Key("now-title")).Margin(14, 0, 0, 0).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-				textLG.on(ui.Text(c, t.Name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
-				s.artistLinks(c, "now-artists", t.Artists, k.MutedForeground, "", s.openArtistMenu)
-				s.nowAutoplay(c)
+			o := imgFade(func() bool { return bmp() != nil })
+			ui.DynamicOn(bmp, func(b *ui.Bitmap) {
+				if b != nil {
+					ui.Image(b).Fit(ui.Cover).Style(barFill, ui.LiveOpacity(o))
+				}
 			})
-			s.likeButton(c, "now-like", t.ID, 16, 4)
 		})
-		// Each card stands from the first frame, in its place and at its
-		// height, and fills in as what it says is read: none of them comes
-		// and goes with the track, which pushed the rest about.
-		ly, lyDone, lyErr := load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
-		credits, crDone, crErr := load(s, "credits:"+t.URI, func(b Backend) (*types.TrackCredits, error) {
-			return b.GetTrackCredits(t.URI)
+		ui.Row().Key("now-title").Style(style.Margin(14, 0, 0, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
+				textLG.on(ui.Text(t.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+				s.artistLinks("now-artists", t.Artists, s.tokenOf(&k.MutedForeground), "", s.openArtistMenu)
+				s.nowAutoplay()
+			})
+			s.likeButton("now-like", t.ID, 16, 4)
 		})
-		if st.uri != t.URI {
-			*st = nowPanel{fetched: st.fetched, uri: t.URI, lyricRoom: st.lyricRoom}
-		}
-		if lyDone {
-			if lyErr != nil {
-				ly = nil
-			}
-			if !st.lyDone || st.ly != ly {
-				st.ly, st.lyDone = ly, true
-				st.startMs, st.synced = lyricTimes(ly)
-			}
-		}
-		if crDone {
-			if crErr != nil {
-				credits = nil
-			}
-			st.credits, st.crDone = credits, true
-		}
-		s.nowLyrics(c, st)
+		// Each card stands from the start, in its place and at its height,
+		// and fills in as what it says is read: none of them comes and goes
+		// with the track, which pushed the rest about.
+		s.nowLyrics(st, t)
 		if len(t.Artists) > 0 {
-			s.nowArtist(c, &t.Artists[0])
+			s.nowArtist(&t.Artists[0])
 		}
-		s.nowCredits(c, st, t)
-		q := queueState(s).q
-		s.nowCard(c, "now-next", "Next in queue", "Open queue", "Open queue", false, func() { s.showPanel(panelQueue) }, func() {
-			if q == nil || len(q.Queue) == 0 {
-				textSM.on(ui.Text(c, "Nothing is queued after this song.")).TextColor(k.MutedForeground)
-				return
-			}
-			textSM.on(ui.Column(c)).Children(func() {
-				s.trackRow(c, "next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
+		s.nowCredits(st, t)
+		never := func() bool { return false }
+		s.nowCard("now-next", "Next in queue", "Open queue", "Open queue", never, func() { s.showPanel(panelQueue) }, func() {
+			ui.DynamicOn(s.text(func() string {
+				if q := queueState(s).q; q != nil && len(q.Queue) > 0 {
+					return q.Queue[0].URI
+				}
+				return ""
+			}), func(uri string) {
+				q := queueState(s).q
+				if uri == "" || q == nil || len(q.Queue) == 0 {
+					textSM.on(ui.Text("Nothing is queued after this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					return
+				}
+				textSM.on(ui.Column()).Children(func() {
+					s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt})
+				})
 			})
 		})
 	})
@@ -199,21 +240,22 @@ func (s *Shell) nowPlayingSong(c *ui.Context, st *nowPanel, t *types.Track, w fl
 // to follow a list that ran out: that they are, and what the picks are
 // based on where that has a name (aria.fm-0hrx.20). Nothing is drawn
 // otherwise.
-func (s *Shell) nowAutoplay(c *ui.Context) {
+func (s *Shell) nowAutoplay() {
 	k := &s.k
-	if !s.autoplayOn {
-		return
-	}
-	ui.Row(c.Key("now-autoplay")).Margin(4, 0, 0, 0).MinWidth(0).Children(func() {
-		if s.autoplayName == "" {
-			textXS.on(ui.Text(c, "Autoplay")).TextColor(k.MutedForeground)
-			return
-		}
-		// The space before the name is a margin of a space's width: a
-		// text's own trailing space takes none (artistLinks).
-		textXS.on(ui.Text(c, "Autoplay · based on")).TextColor(k.MutedForeground).Shrink(0).
-			Margin(0, spaceWidth(c, textXS.px), 0, 0)
-		textXS.on(ui.Text(c.Key("based-on"), s.autoplayName)).TextColor(k.Foreground).SingleLine().MinWidth(0)
+	ui.Show(s.when(func() bool { return s.autoplayOn }), func() {
+		ui.Row().Key("now-autoplay").Style(style.Margin(4, 0, 0, 0), style.MinWidth(0)).Children(func() {
+			muted := s.color(func() style.Color { return k.MutedForeground })
+			ui.DynamicOn(s.text(func() string { return s.autoplayName }), func(name string) {
+				if name == "" {
+					textXS.on(ui.Text("Autoplay")).Style(style.TextColor(muted))
+					return
+				}
+				// The space before the name is a margin of a space's width:
+				// a text's own trailing space takes none (artistLinks).
+				textXS.on(ui.Text("Autoplay · based on")).Style(style.TextColor(muted), style.NoShrink(true), style.Margin(0, spaceWidth(textXS.px), 0, 0))
+				textXS.on(ui.Text(name).Key("based-on")).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+			})
+		})
 	})
 }
 
@@ -221,27 +263,33 @@ func (s *Shell) nowAutoplay(c *ui.Context) {
 // the panels head their sections with, the link to the whole of it, and the
 // card's own lines.
 //
-// linkOff grays the link out, for a card with nothing to open.
-func (s *Shell) nowCard(c *ui.Context, key, title, link, linkLabel string, linkOff bool, onLink func(), body func()) {
+// linkOff grays the link out, for a card with nothing to open; it follows
+// the state.
+func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff func() bool, onLink func(), body func()) {
 	k := &s.k
-	ui.Column(c.Key(key)).Margin(12, 0, 0, 0).Padding(14).Radius(roundMD).BorderWidth(1).BorderColor(k.Border).Children(func() {
-		ui.Row(c.Key("head")).Margin(0, 0, 10, 0).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			text10.on(ui.Text(c, strings.ToUpper(title))).LetterSpacing(1).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-			b := ui.ButtonBase(c.Key("link")).Shrink(0).Label(linkLabel).Disabled(linkOff)
-			ink := k.MutedForeground
-			if linkOff {
-				b.Cursor(ui.CursorNotAllowed).Opacity(0.4)
-			} else if b.Hovered() {
-				ink = k.Foreground
-			}
-			if b.Clicked() && !linkOff {
-				onLink()
-			}
-			b.Children(func() {
-				l := textXS.on(ui.Text(c, link)).TextColor(ink)
-				if b.Hovered() && !linkOff {
-					l.Underline()
+	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
+		ui.Row().Key("head").Style(style.Margin(0, 0, 10, 0), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+			text10.on(ui.Text(strings.ToUpper(title))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
+			b := ui.ButtonBase().Key("link").Group().Label(linkLabel).Disabled(bind(s, linkOff)).DimDisabled(false)
+			b.Style(style.NoShrink(true), s.themed(func() style.Attr {
+				if linkOff() {
+					return style.Of(style.Cursor(style.CursorNotAllowed), style.Opacity(0.4))
 				}
+				return style.Of()
+			}))
+			b.OnClick(s.act(func() {
+				if !linkOff() {
+					onLink()
+				}
+			}))
+			b.Children(func() {
+				textXS.on(ui.Text(link)).Style(s.themed(func() style.Attr {
+					if linkOff() {
+						return style.TextColor(k.MutedForeground)
+					}
+					return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+				}))
 			})
 		})
 		body()
@@ -253,60 +301,123 @@ func (s *Shell) nowCard(c *ui.Context, key, title, link, linkLabel string, linkO
 // the height of its four lines whatever it holds, so what is under it
 // never moves. A long line wraps, and the card holds the whole lines that
 // fit in it, never one cut short (aria.fm-0hrx.29).
-func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
+//
+// The lines are made again when what they say changes: as the next line
+// starts, which a timer wakes the card for, as the song is sought or
+// paused, and as the card's width changes.
+func (s *Shell) nowLyrics(st *nowPanel, t *types.Track) {
+	c := ui.Current()
 	k := &s.k
-	ly := st.ly
-	if ly == nil || len(ly.Lines) == 0 {
-		// Still being read, or there are none: the card keeps its four
-		// lines' height either way, so nothing under it moves when the
-		// answer comes.
-		s.nowCard(c, "now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", true, func() {}, func() {
-			ui.Column(c.Key("lines")).Height(nowLyricLines * nowLyricSize.line).Children(func() {
-				if !st.lyDone {
-					s.nowSkeletonLines(c, "line", nowLyricLines, nowLyricSize.line, 14, []float32{70, 85, 60, 75})
-					return
-				}
-				nowLyricSize.on(ui.Text(c, "Lyrics aren't available for this song.")).TextColor(k.MutedForeground)
-			})
-		})
-		return
-	}
-	now := c.Now()
-	active := -1
-	if st.synced {
-		pos := s.st.positionMs(now)
-		active = findActiveLine(st.startMs, pos)
+	none := bind(s, func() bool {
+		s.nowRead(st, t)
+		return st.ly == nil || len(st.ly.Lines) == 0
+	})
+	s.nowCard("now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", none, s.openLyrics, func() {
+		col := ui.Column().Key("lines").Style(style.Height(nowLyricLines * nowLyricSize.line))
+		size := col.Size()
+		wake := ui.NewSignal(0)
+		// active is the line being sung, -1 before the first or for lyrics
+		// that are not timed, and the next line's index.
+		active := func() (int, int) {
+			if !st.synced {
+				return -1, -1
+			}
+			a := findActiveLine(st.startMs, s.st.positionMs(c.Now()))
+			return a, a + 1
+		}
 		// The card changes when the next line starts, and not before.
-		if next := active + 1; s.st.playing && next < len(st.startMs) {
-			c.After(max(time.Duration(st.startMs[next]-pos)*time.Millisecond, lyricsTick))
-		}
-	}
-	lines, sung := nowLyricWindow(ly.Lines, active)
-	// The width the lines were given last frame: more than nowLyricRoom
-	// when the panel has no scroll bar (aria.fm-f9em).
-	room := st.lyricRoom
-	if room <= 0 {
-		room = nowLyricRoom
-	}
-	lines = nowLyricFit(lines, func(line string) int { return nowLyricRows(c, line, room) })
-	s.nowCard(c, "now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", false, func() {
-		s.openLyrics()
-	}, func() {
-		col := ui.Column(c.Key("lines")).Height(nowLyricLines * nowLyricSize.line)
-		if b := col.Bounds(); b.W > 0 && b.W != st.lyricRoom {
-			st.lyricRoom = b.W
-			c.Invalidate()
-		}
-		col.Children(func() {
-			for i, line := range lines {
-				ink := k.MutedForeground
-				if sung && i == 0 {
-					ink = k.Foreground
-				}
-				nowLyricSize.on(ui.Text(c.Key(i), line)).TextColor(ink).MinWidth(0).MaxLines(nowLyricLines)
+		var cancel func()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
 			}
 		})
+		ui.Watch(bind(s, func() nowLyricWake {
+			wake.Get()
+			s.nowRead(st, t)
+			_, next := active()
+			if !s.st.playing || next < 0 || next >= len(st.startMs) {
+				return nowLyricWake{}
+			}
+			return nowLyricWake{next: next, taken: s.st.clk.takenAt, on: true}
+		}), func(v, _ nowLyricWake) {
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			if !v.on {
+				return
+			}
+			pos := s.st.positionMs(c.Now())
+			cancel = c.After(max(time.Duration(st.startMs[v.next]-pos)*time.Millisecond, lyricsTick), func() { wake.Set(wake.Peek() + 1) })
+		})
+		shown := bind(s, func() string {
+			wake.Get()
+			s.nowRead(st, t)
+			// The width the lines were given last: more than nowLyricRoom
+			// when the panel has no scroll bar (aria.fm-f9em).
+			if w := size.Get().Width; w > 0 {
+				st.lyricRoom = w
+			}
+			ly := st.ly
+			if ly == nil || len(ly.Lines) == 0 {
+				if !st.lyDone {
+					return nowLyricsReading
+				}
+				return nowLyricsNone
+			}
+			a, _ := active()
+			lines, sung := nowLyricWindow(ly.Lines, a)
+			room := st.lyricRoom
+			if room <= 0 {
+				room = nowLyricRoom
+			}
+			lines = nowLyricFit(lines, func(line string) int { return nowLyricRows(line, room) })
+			flag := "0"
+			if sung {
+				flag = "1"
+			}
+			return flag + strings.Join(lines, "\x00")
+		})
+		col.Children(func() {
+			ui.DynamicOn(shown, func(key string) {
+				switch key {
+				case nowLyricsReading:
+					// Still being read, or there are none: the card keeps
+					// its four lines' height either way, so nothing under it
+					// moves when the answer comes.
+					s.nowSkeletonLines("line", nowLyricLines, nowLyricSize.line, 14, []float32{70, 85, 60, 75})
+					return
+				case nowLyricsNone:
+					nowLyricSize.on(ui.Text("Lyrics aren't available for this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					return
+				}
+				sung := key[0] == '1'
+				for i, line := range strings.Split(key[1:], "\x00") {
+					tok := func() style.Color { return k.MutedForeground }
+					if sung && i == 0 {
+						tok = func() style.Color { return k.Foreground }
+					}
+					nowLyricSize.on(ui.Text(line).Key(i)).Style(style.TextColor(s.color(tok)), style.MinWidth(0), style.MaxLines(nowLyricLines))
+				}
+			})
+		})
 	})
+}
+
+// The lyrics card's keys for what it holds when it holds no lines: they
+// start with neither "0" nor "1", as the keys of lines do.
+const (
+	nowLyricsReading = "\x01"
+	nowLyricsNone    = "\x02"
+)
+
+// nowLyricWake is the next line the lyrics card waits for, from the clock
+// taken when: on is false when it waits for none.
+type nowLyricWake struct {
+	next  int
+	taken time.Time
+	on    bool
 }
 
 // nowLyricRows is how many rows line wraps to in the lyrics card, room
@@ -314,10 +425,10 @@ func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 // the line is drawn, in the body's tracking. A row is the line's own, not
 // a Latin "Ag"'s: a fallback font's (Hangul, say) is taller, and over the
 // Latin one it counted a line in two rows as three (aria.fm-f9em).
-func nowLyricRows(c *ui.Context, line string, room float32) int {
-	span := ui.Span{Text: line, Font: fontSans, Size: nowLyricSize.px, LetterSpacing: bodyTracking}
-	_, row := c.MeasureText(0, span)
-	_, h := c.MeasureText(room, span)
+func nowLyricRows(line string, room float32) int {
+	attrs := style.Of(style.Font(fontSans), style.FontSize(nowLyricSize.px), style.LetterSpacing(bodyTracking))
+	row := ui.ShapeText(line, attrs, 0).Height
+	h := ui.ShapeText(line, attrs, room).Height
 	return max(1, int(math.Round(float64(h/max(row, 1)))))
 }
 
@@ -377,38 +488,53 @@ func nowLyricWindow(all []types.LyricsLine, active int) (lines []string, sung bo
 // nowArtist is the card about the song's first artist: the picture, the
 // name, and how many listen in a month once that is known. The line for
 // the number keeps its room while it is not.
-func (s *Shell) nowArtist(c *ui.Context, a *types.Artist) {
+func (s *Shell) nowArtist(a *types.Artist) {
 	k := &s.k
 	if a.ID == "" {
 		return
 	}
 	id := a.ID
-	full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
-	listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
-	s.nowCard(c, "now-artist", "About the artist", "Open artist", "Open artist "+a.Name, false, func() {
+	never := func() bool { return false }
+	s.nowCard("now-artist", "About the artist", "Open artist", "Open artist "+a.Name, never, func() {
 		s.hintArtist(a)
 		s.navArtist(id)
 	}, func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			pic := ui.Box(c.Key("pic")).Size(48, 48).Shrink(0).Radius(roundFull).Clip().Background(k.Secondary)
-			var bmp *ui.Bitmap
-			if full != nil {
-				bmp = s.art.get(artURL(full.Images, "small"))
-			}
-			o := imgFade(c, pic, bmp != nil)
-			pic.Children(func() {
-				if bmp != nil {
-					ui.Image(c, bmp).Size(48, 48).Fit(ui.Cover).Opacity(o)
+		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+			pic := ui.Box().Key("pic").Style(style.Width(48), style.Height(48), style.NoShrink(true), style.Radius(roundFull), style.Overflow(style.Clip),
+				style.Background(s.color(func() style.Color { return k.Secondary })))
+			picURL := s.text(func() string {
+				full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+				if full == nil {
+					return ""
 				}
+				return artURL(full.Images, "small")
 			})
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-				textSM.on(ui.Text(c, a.Name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
-				said := ""
-				if listeners > 0 {
-					said = comma(int(listeners)) + " monthly listeners"
+			s.art.onScreenAt(picURL)
+			bmp := bind(s, func() *ui.Bitmap {
+				if u := picURL(); u != "" {
+					return s.art.get(u)
 				}
-				text11.on(ui.Text(c.Key("listeners"), said)).Font(fontMono).FontFeatures("tnum").LineHeight(16 / text11.px).
-					TextColor(k.MutedForeground).SingleLine().MinWidth(0).Height(16)
+				return nil
+			})
+			pic.Children(func() {
+				o := imgFade(func() bool { return bmp() != nil })
+				ui.DynamicOn(bmp, func(b *ui.Bitmap) {
+					if b != nil {
+						ui.Image(b).Fit(ui.Cover).Style(style.Width(48), style.Height(48), ui.LiveOpacity(o))
+					}
+				})
+			})
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
+				textSM.on(ui.Text(a.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+				said := s.text(func() string {
+					listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
+					if listeners > 0 {
+						return comma(int(listeners)) + " monthly listeners"
+					}
+					return ""
+				})
+				text11.on(ui.Text(said).Key("listeners")).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.LineHeight(16/text11.px),
+					style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0), style.Height(16))
 			})
 		})
 	})
@@ -449,64 +575,79 @@ func nowCreditsOf(credits *types.TrackCredits) []nowCredit {
 // nowCredits is the credits card. "Show all" opens the credits dialog.
 // While the credits are read it holds three people's places as skeletons;
 // a song with none says so, and "Show all" is grayed.
-func (s *Shell) nowCredits(c *ui.Context, st *nowPanel, t *types.Track) {
+func (s *Shell) nowCredits(st *nowPanel, t *types.Track) {
 	k := &s.k
-	var people []nowCredit
-	if st.credits != nil {
-		people = nowCreditsOf(st.credits)
+	read := bind(s, func() nowCreditsShown {
+		s.nowRead(st, t)
+		return nowCreditsShown{done: st.crDone, credits: st.credits}
+	})
+	people := func(v nowCreditsShown) []nowCredit {
+		if v.credits == nil {
+			return nil
+		}
+		return nowCreditsOf(v.credits)
 	}
-	s.nowCard(c, "now-credits", "Credits", "Show all", "Show all credits", len(people) == 0, func() { s.requestCredits(t) }, func() {
-		ui.Column(c).Gap(8).Children(func() {
-			switch {
-			case !st.crDone:
-				for i := range nowCredits {
-					ui.Column(c.Key(i)).Gap(2).Children(func() {
-						s.nowSkeletonLines(c, "name", 1, text13.line, 11, []float32{[]float32{45, 55, 38}[i]})
-						s.nowSkeletonLines(c, "did", 1, textXS.line, 9, []float32{25})
-					})
+	none := func() bool { return len(people(read())) == 0 }
+	s.nowCard("now-credits", "Credits", "Show all", "Show all credits", none, func() { s.requestCredits(t) }, func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			ui.DynamicOn(read, func(v nowCreditsShown) {
+				all := people(v)
+				switch {
+				case !v.done:
+					for i := range nowCredits {
+						ui.Column().Key(i).Style(style.Gap(2)).Children(func() {
+							s.nowSkeletonLines("name", 1, text13.line, 11, []float32{[]float32{45, 55, 38}[i]})
+							s.nowSkeletonLines("did", 1, textXS.line, 9, []float32{25})
+						})
+					}
+				case len(all) == 0:
+					textSM.on(ui.Text("No credits for this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+				default:
+					for i, p := range all {
+						ui.Column().Key(i).Style(style.Gap(2)).Children(func() {
+							text13.on(ui.Text(p.name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+							if p.did != "" {
+								textXS.on(ui.Text(p.did)).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
+							}
+						})
+					}
 				}
-			case len(people) == 0:
-				textSM.on(ui.Text(c, "No credits for this song.")).TextColor(k.MutedForeground)
-			default:
-				for i, p := range people {
-					ui.Column(c.Key(i)).Gap(2).Children(func() {
-						text13.on(ui.Text(c, p.name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
-						if p.did != "" {
-							textXS.on(ui.Text(c, p.did)).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
-						}
-					})
-				}
-			}
+			})
 		})
 	})
+}
+
+// nowCreditsShown is what the credits card is made for: whether the
+// credits are known, and which they are.
+type nowCreditsShown struct {
+	done    bool
+	credits *types.TrackCredits
 }
 
 // nowSkeletonLines is n rows of text yet to come, each a line tall with a
 // bar thick wide, at widths percent of the card (the skeletons' Secondary,
 // as skeletonRows draws them).
-func (s *Shell) nowSkeletonLines(c *ui.Context, key string, n int, line, thick float32, widths []float32) {
+func (s *Shell) nowSkeletonLines(key string, n int, line, thick float32, widths []float32) {
+	bar := s.color(func() style.Color { return theme.WithAlpha(s.k.Secondary, 0.6) })
 	for i := range n {
-		ui.Row(c.Key(key + itoa(i))).Height(line).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Height(thick).WidthPercent(widths[i%len(widths)]).Radius(roundFull).
-				Background(theme.WithAlpha(s.k.Secondary, 0.6))
+		ui.Row().Key(key+itoa(i)).Style(style.Height(line), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Height(thick), style.Width(style.Percent(widths[i%len(widths)])), style.Radius(roundFull), style.Background(bar))
 		})
 	}
 }
 
 // nowPlayingButton opens and closes the panel: the last of the bar's panel
 // buttons.
-func (s *Shell) nowPlayingButton(c *ui.Context, key string, size, pad float32) {
+func (s *Shell) nowPlayingButton(key string, size, pad float32) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Shrink(0).Label("Toggle now playing").Tooltip("Now playing")
-	ink := k.MutedForeground
-	if b.Hovered() {
-		ink = k.Foreground
-	}
-	if b.Clicked() {
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.Radius(rounded), style.NoShrink(true)).Label("Toggle now playing").Tooltip("Now playing")
+	b.OnClick(s.act(func() {
 		s.togglePanel(panelNowPlaying)
 		s.moreOpen = false
-	}
-	b.Children(func() { ui.Icon(c, icon("panel-right")).FontSize(size).TextColor(ink) })
+	}))
+	b.Children(func() {
+		ui.Icon(icon("panel-right")).Style(style.FontSize(size), s.inkOf(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
+	})
 }
 
 // playStarted is a play asked for in this window becoming the song that
@@ -523,12 +664,12 @@ func (s *Shell) playStarted() {
 // openNowPlayingRow is the preference playStarted reads, in Preferences,
 // General. It is the window's own, so it is kept with the sidebar and the
 // zoom (uiprefs.go) and waits on no read of the backend's settings.
-func (s *Shell) openNowPlayingRow(c *ui.Context) {
-	s.prefsRow(c, "open-now-playing", "Open Now playing when playback starts",
+func (s *Shell) openNowPlayingRow() {
+	s.prefsRow("open-now-playing", "Open Now playing when playback starts",
 		"Off by default. The panel also opens from its button in the bar, and stays as you left it.", func() {
-			if s.toggleSwitch(c, "open-now-playing-toggle", s.openNowOnPlay, "Open Now playing when playback starts") {
+			s.toggleSwitch("open-now-playing-toggle", func() bool { return s.openNowOnPlay }, "Open Now playing when playback starts", s.act(func() {
 				s.openNowOnPlay = !s.openNowOnPlay
 				s.saveUIPrefs()
-			}
+			}))
 		})
 }

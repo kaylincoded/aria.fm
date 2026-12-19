@@ -18,7 +18,7 @@ func statsShort(t *testing.T, w, h int) (*Shell, *ui.Tester) {
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, h, false)
 	s.b.(*fixture).stats.plays = fixturePlays
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	return s, tt
 }
@@ -58,7 +58,7 @@ func TestTheStatsHeaderStaysWhileThePageScrolls(t *testing.T) {
 				tab.moves = feed(t, tt)[max(i, 0)]
 			}
 			was, shown := tt.Find(tab.moves)
-			tt.Wheel(float32(w)/2, 500, 0, 400)
+			tt.Wheel(ui.Point{X: float32(w) / 2, Y: 500}, 0, 400, true, 0)
 			arrive(tt)
 			for _, name := range tab.held {
 				if now := place(t, tt, name); now != before[name] {
@@ -98,7 +98,7 @@ func TestStatsAndTheLibraryShareAHeader(t *testing.T) {
 		tap(t, tt, "Recents")
 		title, tab, filter := place(t, tt, "Stats"), place(t, tt, "Overview"), place(t, tt, "Filter history")
 		jump := place(t, tt, "Jump to a date")
-		s.nav.reset("library")
+		poke(s, func() { s.nav.reset("library") })
 		arrive(tt)
 		libTitle, libTab, libFilter := place(t, tt, "Library"), place(t, tt, "Songs"), place(t, tt, "Filter library")
 		// A wide window has the sidebar, whose items carry the same names.
@@ -154,7 +154,7 @@ func TestSlashFiltersTheHistory(t *testing.T) {
 func TestChangingThePeriodLeavesThePageWhereItWas(t *testing.T) {
 	_, tt := statsShort(t, 1280, 700)
 	top := place(t, tt, "Top artists")
-	tt.Wheel(640, 500, 0, 120)
+	tt.Wheel(ui.Point{X: 640, Y: 500}, 0, 120, true, 0)
 	arrive(tt)
 	read := place(t, tt, "Top artists")
 	if read == top {
@@ -189,7 +189,7 @@ func TestHoveringADayMovesNoDay(t *testing.T) {
 			before[day] = place(t, tt, day)
 		}
 		over := before[days[len(days)/2]]
-		tt.Move(over.X+over.W/2, over.Y+over.H/2)
+		tt.MoveTo(ui.Point{X: over.X + over.W/2, Y: over.Y + over.H/2})
 		settle(tt)
 		for _, day := range days {
 			if now := place(t, tt, day); now != before[day] {

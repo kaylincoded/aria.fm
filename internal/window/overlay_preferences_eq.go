@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/audio/eq"
@@ -62,30 +63,44 @@ func curveName(typed string) string { return strings.Join(strings.Fields(typed),
 
 // curveControl stands before the preset list: "Save as…" while the faders
 // are a curve nobody kept, Delete while they are one of the listener's.
-func (s *Shell) curveControl(c *ui.Context, p *prefs) {
+// Which one, if either, follows the choice: the control is made anew when
+// it changes.
+func (s *Shell) curveControl(p *prefs) {
 	k := &s.k
-	value := p.settings.Audio.EQ.Preset
-	link := func(key, label string) bool {
-		b := ui.ButtonBase(c.Key(key)).PaddingX(6).PaddingY(4).Radius(rounded).Label(label)
-		ink := k.MutedForeground
-		if b.Hovered() {
-			ink = k.Foreground
+	link := func(key, label string, press func()) {
+		b := ui.ButtonBase().Key(key).Style(style.Padding(4, 6, 4, 6), style.Radius(rounded)).Label(label)
+		b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
+		b.OnClick(s.act(func() {
+			if p.loaded {
+				press()
+			}
+		}))
+		b.Children(func() {
+			textXS.on(ui.Text(label)).Style(style.NoWrap(true))
+		})
+	}
+	ui.DynamicOn(bind(s, func() string {
+		value := p.settings.Audio.EQ.Preset
+		if kept, ok := eqCurve(p.settings.Audio.EQCurves, value); ok {
+			return "delete:" + kept.Name
 		}
-		b.Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
-		return b.Clicked() && p.loaded
-	}
-	if kept, ok := eqCurve(p.settings.Audio.EQCurves, value); ok {
-		if link("curve-delete", "Delete") {
-			s.deleteCurve(p, kept.Name)
+		if _, preset := eqPresetNamed(value); preset || p.curveNaming {
+			return ""
 		}
-		return
-	}
-	if _, preset := eqPresetNamed(value); preset || p.curveNaming {
-		return
-	}
-	if link("curve-save-as", "Save as…") {
-		p.curveNaming, p.curveName = true, ""
-	}
+		return "save"
+	}), func(mode string) {
+		switch {
+		case mode == "save":
+			link("curve-save-as", "Save as…", func() {
+				p.curveNaming, p.curveName = true, ""
+			})
+		case strings.HasPrefix(mode, "delete:"):
+			name := strings.TrimPrefix(mode, "delete:")
+			link("curve-delete", "Delete", func() {
+				s.deleteCurve(p, name)
+			})
+		}
+	})
 }
 
 // eqPresetNamed reports whether name is one of the presets.
@@ -99,42 +114,44 @@ func eqPresetNamed(name string) (eq.Preset, bool) {
 }
 
 // curveNameRow is the name being asked for: a field, Save and Cancel, on a
-// line of their own under the preset list. Enter saves.
-func (s *Shell) curveNameRow(c *ui.Context, p *prefs) {
-	if !p.curveNaming {
-		return
-	}
+// line of their own under the preset list, shown while it is asked for.
+// Enter saves.
+func (s *Shell) curveNameRow(p *prefs) {
 	k := &s.k
-	name := curveName(p.curveName)
-	ui.Row(c).Key("curve-name-row").Gap(8).AlignItems(ui.Center).Children(func() {
-		in := s.dialogInput(textSM.on(ui.TextInputBase(c.Key("curve-name"), &p.curveName).
-			Label("Curve name").Placeholder("Name this curve"))).Grow(1).Basis(0).MinWidth(0).AutoFocus()
-		save := in.Submitted()
-		cancel := ui.ButtonBase(c.Key("curve-cancel")).PaddingX(12).PaddingY(6).Label("Cancel")
-		ink := theme.WithAlpha(k.MutedForeground, 0.8)
-		if cancel.Hovered() {
-			ink = k.Foreground
-		}
-		if cancel.Clicked() {
-			p.curveNaming, p.curveName = false, ""
-		}
-		cancel.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
-		// Not the brand pill: rose is playback's, and this keeps a name.
-		keep := ui.ButtonBase(c.Key("curve-save")).PaddingX(14).PaddingY(6).Radius(roundFull).
-			Label("Save").Disabled(name == "").BorderWidth(1).BorderColor(k.Border)
-		bg := k.Secondary
-		if keep.Hovered() && name != "" {
-			bg = theme.WithAlpha(k.Foreground, 0.12)
-		}
-		if keep.Clicked() {
-			save = true
-		}
-		keep.Background(bg).Opacity(dim(name == "", 0.4)).Children(func() {
-			textXS.on(ui.Text(c, "Save")).TextColor(k.Foreground)
+	ui.Show(s.when(func() bool { return p.curveNaming }), func() {
+		name := s.text(func() string { return curveName(p.curveName) })
+		save := s.act(func() {
+			if n := curveName(p.curveName); n != "" && p.loaded {
+				s.saveCurve(p, n)
+			}
 		})
-		if save && name != "" && p.loaded {
-			s.saveCurve(p, name)
-		}
+		typed := fieldSignal(s, &p.curveName)
+		ui.Row().Key("curve-name-row").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			s.dialogInput(textSM.on(ui.TextInputBase(typed).
+				Placeholder("Name this curve").OnSubmit(save).Key("curve-name").
+				Label("Curve name"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).AutoFocus()
+			cancel := ui.ButtonBase().Key("curve-cancel").Style(style.Padding(6, 12, 6, 12)).Label("Cancel")
+			cancel.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
+			cancel.OnClick(s.act(func() {
+				p.curveNaming, p.curveName = false, ""
+			}))
+			cancel.Children(func() {
+				textXS.on(ui.Text("Cancel"))
+			})
+			// Not the brand pill: rose is playback's, and this keeps a name.
+			empty := func() bool { return name() == "" }
+			keep := ui.ButtonBase().Key("curve-save").Style(style.Padding(6, 14, 6, 14), style.Radius(roundFull), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).
+				Label("Save").Disabled(empty).DimDisabled(false)
+			keep.Style(s.themed(func() style.Attr {
+				return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground),
+					style.Hover(style.Background(theme.WithAlpha(k.Foreground, 0.12))),
+					style.Disabled(style.Background(k.Secondary)))
+			}))
+			keep.OnClick(save)
+			keep.Style(ui.LiveOpacity(func() float32 { return dim(empty(), 0.4) })).Children(func() {
+				textXS.on(ui.Text("Save"))
+			})
+		})
 	})
 }
 

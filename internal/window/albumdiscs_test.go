@@ -24,6 +24,7 @@ func albumShell(t *testing.T, id string, before func(f *fixture)) (*Shell, *ui.T
 		before(s.b.(*fixture))
 	}
 	s.navigate(route{kind: "album", id: id})
+	retouch(s)
 	arrive(tt)
 	settleMotion(tt)
 	return s, tt
@@ -141,7 +142,10 @@ func TestMoreBy(t *testing.T) {
 // artist's page, and a card its album.
 func TestMoreByTheAlbumsArtist(t *testing.T) {
 	s, tt := albumShell(t, "al-0", nil)
-	want := []string{"Show all", "Show all", "Play Dark Sun", "Dark Sun", "2024",
+	// One "Show all": 1.0's tester lists a label only where it says more
+	// than the texts inside it, where v0.11's listed the pill's label and
+	// its text both (aria.fm-gt8g).
+	want := []string{"Show all", "Play Dark Sun", "Dark Sun", "2024",
 		"Play Creature In The Black Night", "Creature In The Black Night", "2022"}
 	if got := after(t, tt, "More by Dayseeker", len(want)); !slices.Equal(got, want) {
 		t.Errorf("after the heading come %q, want %q", got, want)
@@ -159,6 +163,7 @@ func TestMoreByTheAlbumsArtist(t *testing.T) {
 		t.Fatalf("Show all went to %+v, want the artist's page", r)
 	}
 	s.nav.back()
+	retouch(s)
 	arrive(tt)
 	tap(t, tt, "Dark Sun")
 	if r := s.nav.current(); r.kind != "album" || r.id != "al-2" {

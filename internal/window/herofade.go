@@ -6,9 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// HeroBackdropLayer's fades. They run as poses (AnimatePose), in frames
-// that only paint: a hero change builds the view three times — the switch,
-// the rise, the drop of the outgoing hero — not once a frame.
+// HeroBackdropLayer's fades: the incoming hero rises over the outgoing
+// one, which is dropped once the fade (and its 80ms of slack) is over
+// (component_hero.go).
 const (
 	// heroCrossfade is HERO_CROSSFADE_MS: one hero rising over another.
 	heroCrossfade = 700 * time.Millisecond
@@ -23,7 +23,7 @@ var (
 )
 
 // heroFade is the layer's HeroFade: to is the hero the front page wants,
-// from the one it replaces (kept underneath until the fade ends), risen
+// and from the one it replaces (kept underneath until the fade ends), risen
 // whether the incoming one has been told to fade up yet.
 type heroFade struct {
 	from, to string
@@ -41,11 +41,13 @@ func (f *heroFade) want(url string, now time.Time) {
 	f.risen = f.from == ""
 }
 
-// poses are the outgoing and incoming heroes' Fade targets for this build
-// (0 opaque, 1 gone), and how long until the layer must build again: the
-// incoming hero is placed at 1 and only told to rise on the next build, as
-// the component's double rAF, and the outgoing one is dropped once the fade
-// (and its 80ms of slack) is over. Reduced motion has no transition.
+// poses are the outgoing and incoming heroes' Fade targets at now (0
+// opaque, 1 gone), and how long until the schedule must be asked again:
+// the incoming hero is placed at 1 and only told to rise on the next ask,
+// as the component's double rAF, and the outgoing one is dropped once the
+// fade (and its 80ms of slack) is over. Reduced motion has no transition.
+// The layer asks it as a hero changes and again after each wait it returns
+// (component_hero.go), not on every frame (aria.fm-gt8g).
 func (f *heroFade) poses(now time.Time, reduced bool) (fromFade, toFade float32, again time.Duration) {
 	if reduced {
 		f.from, f.risen = "", true

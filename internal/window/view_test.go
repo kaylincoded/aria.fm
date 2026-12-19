@@ -4,6 +4,7 @@ import (
 	"aria.fm/app"
 	"aria.fm/pkg/types"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"fmt"
@@ -42,8 +43,8 @@ func TestPauseAndLike(t *testing.T) {
 	}
 	// Paused, the clock holds still and the window asks for no frames.
 	tt.Advance(5 * time.Second)
-	if barTime(tt) != "2:30 / 3:40" || tt.FramePending() {
-		t.Errorf("paused five seconds: texts %q, frame pending %v", tt.Texts(), tt.FramePending())
+	if barTime(tt) != "2:30 / 3:40" || tt.FrameRequested() {
+		t.Errorf("paused five seconds: texts %q, frame pending %v", tt.Texts(), tt.FrameRequested())
 	}
 	// The first heart is the first row's: Sleeptalk.
 	if err := tt.Click("Remove from Liked Songs"); err != nil {
@@ -170,27 +171,27 @@ func TestCursorStaysOnButtons(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-1"})
 	settle(tt)
-	at := func(label string) ui.Cursor {
+	at := func(label string) style.CursorShape {
 		t.Helper()
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("no %q among %q", label, tt.Texts())
 		}
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 		return tt.Cursor()
 	}
 	for _, label := range []string{"Back", "Pause", "Next", "Library", "Collapse sidebar", "Toggle queue", "Dayseeker"} {
-		if got := at(label); got == ui.CursorPointer {
+		if got := at(label); got == style.CursorPointer {
 			t.Errorf("%s shows the hand; buttons keep the arrow", label)
 		}
 	}
 	s.nav.back()
 	settle(tt)
 	r, _ := tt.Find("Sleeptalk")
-	tt.Move(r.X+r.W-20, r.Y+r.H/2) // the row's duration, not its title link
+	tt.MoveTo(ui.Point{X: r.X + r.W - 20, Y: r.Y + r.H/2}) // the row's duration, not its title link
 	tt.Frame()
-	if tt.Cursor() != ui.CursorPointer {
+	if tt.Cursor() != style.CursorPointer {
 		t.Errorf("a playable row: cursor %v, want the hand (cursor-pointer)", tt.Cursor())
 	}
 }
@@ -205,12 +206,12 @@ func TestSeekClickSeeksOnce(t *testing.T) {
 		t.Fatalf("no seek line: %q", tt.Texts())
 	}
 	x, y := r.X+r.W*0.25, r.Y+r.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for range 12 { // a click held for a moment, the clock running under it
 		tt.Advance(50 * time.Millisecond)
 		tt.Frame()
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	settle(tt)
 	seeks := 0
 	for {
@@ -256,7 +257,7 @@ func TestSpacePausesWhateverWasClicked(t *testing.T) {
 	t.Run("seek line", func(t *testing.T) {
 		s, tt, calls := newTestShell(t, 1280, 800, false)
 		r, _ := tt.Find("Seek")
-		tt.ClickAt(r.X+r.W*0.4, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W*0.4, Y: r.Y + r.H/2})
 		settle(tt)
 		if tt.Focused("Seek") {
 			t.Error("a click left the seek line holding the focus")
@@ -393,7 +394,7 @@ func TestRowTitleHugsItsText(t *testing.T) {
 	}
 	drain(calls)
 	// The title's line, well right of "Sleeptalk" but inside its column.
-	tt.ClickAt(row.X+0.35*row.W, row.Y+16)
+	tt.ClickAt(ui.Point{X: row.X + 0.35*row.W, Y: row.Y + 16})
 	settle(tt)
 	if r := s.nav.current(); r.kind == "album" {
 		t.Fatal("a click beside the title opened the album instead of playing the row")

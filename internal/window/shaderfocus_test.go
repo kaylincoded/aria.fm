@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -27,9 +28,13 @@ func fieldProbe(t *testing.T) (*Shell, *ui.Tester, *shaderField) {
 	t.Cleanup(func() { fieldAccelerated = was })
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
-			s.shaderBackdrop(c, "probe", &fixturePalette, true, 0.5)
+	tt := ui.NewTester(func() {
+		// What a listener hands to update lands in this window
+		// (landUpdate), as the Shell's own view would arrange.
+		s.post = ui.Current().Post
+		testPost = s.post
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 		})
 	}, 64, 36)
 	tt.Frame()
@@ -51,7 +56,7 @@ func land(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	select {
 	case fn := <-testUpdates:
-		fn()
+		landUpdate(fn)
 	case <-time.After(time.Second):
 		t.Fatal("the listener updated nothing")
 	}
@@ -64,7 +69,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	watchWindowFocus(win, s, s.update)
 
 	// Focused, it runs: a frame asked for on every paint, its clock moving.
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("setup: focused, the field asks for no frames")
 	}
 	t0 := st.time
@@ -79,7 +84,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	if !s.windowBlurred {
 		t.Fatal("OnBlur didn't reach the shell")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Errorf("unfocused, the field still asks for frames")
 	}
 	frozen := st.time
@@ -89,7 +94,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	if st.time != frozen {
 		t.Errorf("unfocused, the field's clock moved %vs", st.time-frozen)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Errorf("unfocused and repainted, the field asks for frames again")
 	}
 
@@ -99,7 +104,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	if s.windowBlurred {
 		t.Fatal("OnFocus didn't reach the shell")
 	}
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Errorf("focused again, the field asks for no frames")
 	}
 	if jump := st.time - frozen; jump > 0.02 {
@@ -114,7 +119,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 // The colors don't ease while it is stopped either: no tick runs.
 func TestShaderFieldHoldsItsColorsWhileUnfocused(t *testing.T) {
 	s, tt, st := fieldProbe(t)
-	s.windowBlurred = true
+	edit(s, tt, func() { s.windowBlurred = true })
 	tt.Frame()
 	// Still on its way from the default palette to the cover's.
 	before := st.cur
@@ -163,12 +168,11 @@ func TestShaderFieldKeepsClearOfTheSeekLine(t *testing.T) {
 	for _, size := range [][2]int{{1600, 900}, {1280, 800}, {700, 500}, {420, 700}} {
 		rec := recordField(t)
 		s, tt, _ := newCountingShell(t, size[0], size[1])
-		s.navigate(route{kind: "album", id: "al-2"})
+		edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 		settle(tt)
 		for _, blurred := range []bool{false, true} {
-			s.windowBlurred = blurred
 			rec.n = 0
-			tt.Frame()
+			edit(s, tt, func() { s.windowBlurred = blurred }) // and the frame after
 			if rec.n == 0 {
 				t.Fatalf("%v blurred=%v: the field wasn't drawn", size, blurred)
 			}
@@ -212,15 +216,15 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 		newFlight()
 		s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 		s.windowBlurred = true // its clock stands, so two windows draw one field
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
-				hold := ui.Box(c).Absolute().Top(0).Left(0).Width(w).Height(h)
+		tt := ui.NewTester(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
+				hold := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Height(h))
 				if clipped {
-					hold.Height(cut).Clip()
+					hold.Style(style.Height(cut), style.Overflow(style.Clip))
 				}
 				hold.Children(func() {
-					ui.Box(c).Absolute().Top(0).Left(0).Width(w).Height(h).Children(func() {
-						s.shaderBackdrop(c, "probe", &fixturePalette, true, 0.5)
+					ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Height(h)).Children(func() {
+						s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 					})
 				})
 			})
@@ -257,19 +261,19 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 func TestUnfocusedPlaybackPaintsTheSeekLineNotTheField(t *testing.T) {
 	rec := recordField(t)
 	s, tt, builds := newCountingShell(t, 1280, 800)
-	s.navigate(route{kind: "album", id: "al-2"}) // no row of it is playing
+	edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) }) // no row of it is playing
 	settle(tt)
-	s.windowBlurred = true
+	edit(s, tt, func() { s.windowBlurred = true })
 	tt.Frame()
 	tt.Advance(time.Second) // the slide and the hero's fade are over
 	*builds, rec.n = 0, 0
 	was := seekFill(t, tt)
 	frames := 0
 	for range 120 {
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			frames++
 		}
-		tt.Advance(time.Second / 60)
+		advance(tt, time.Second/60)
 	}
 	if frames < 110 {
 		t.Errorf("unfocused, the window painted %d frames in 2s: the seek line stopped gliding", frames)

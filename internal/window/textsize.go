@@ -3,8 +3,8 @@ package window
 import (
 	"math"
 	"strings"
-	"unicode/utf16"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,11 +53,21 @@ func textPx(px float32) textSize { return textSize{px: px} }
 
 // on puts the class on e, which is a text or anything text inherits from.
 func (z textSize) on(e ui.Element) ui.Element {
-	e = e.FontSize(z.px)
 	if z.line > 0 {
-		e = e.LineHeight(z.line / z.px)
+		return e.Style(style.FontSize(z.px), style.LineHeight(z.line/z.px))
 	}
-	return e
+	return e.Style(style.FontSize(z.px))
+}
+
+// onBy is on for a class that follows state, such as a step that changes
+// at a breakpoint: size is read in a binding, and the line height follows
+// it. The sizes it returns are named steps, each with its line
+// (aria.fm-gt8g).
+func onBy(e ui.Element, size func() textSize) ui.Element {
+	return e.Style(style.FontSize(func() float32 { return size().px }), style.LineHeight(func() float32 {
+		z := size()
+		return z.line / z.px
+	}))
 }
 
 // baseline is how far under the top of one of z's lines its baseline is,
@@ -103,31 +113,42 @@ func (z textSize) baseline() float32 {
 // What comes back is one box the lines are painted into, labeled with the
 // whole text: a single heading to assistive technology and to a test's
 // HasText, as the <h2> is. sp carries the font, weight, tracking and
-// color; its Text and Size are set here.
-func (z textSize) setLines(c *ui.Context, text string, wrap float32, sp ui.Span) ui.Element {
-	sp.Text, sp.Size = text, z.px
+// color in its Style; its Text and size are set here.
+//
+// The lines are shaped once, as the element is made: a caller whose text or
+// wrap follows the window makes it anew as they change (aria.fm-gt8g).
+func (z textSize) setLines(text string, wrap float32, sp ui.Span) ui.Element {
+	c := ui.Current()
+	sp.Text, sp.Style = text, style.Of(sp.Style, style.FontSize(z.px))
+	// The base is the span's own font: a line's ascent is the larger of the
+	// base's and its runs', so a size alone, in the system font, made the
+	// rise too tall and set the lines 0.84 DIP high, a device pixel on a
+	// HiDPI Mac (aria.fm-gt8g.22).
+	base := sp.Style
 	type line struct {
 		sp   ui.Span
 		rise float32 // from the top of the line as MyGo draws it to its baseline
 	}
 	var lines []line
 	var width float32
-	units := utf16.Encode([]rune(text))
-	for _, l := range ui.ShapeRichText([]ui.Span{sp}, ui.Font{Family: sp.Font, Size: z.px, Weight: sp.Weight}, wrap).Lines() {
+	runes := []rune(text)
+	for _, l := range ui.ShapeRichText([]ui.Span{sp}, base, wrap).Lines {
 		ls := sp
-		// The space a line was broken at takes no room.
-		ls.Text = strings.TrimRight(string(utf16.Decode(units[l.Start:l.End])), " ")
-		w, h := c.MeasureText(0, ls)
-		width = max(width, w)
+		// The space a line was broken at takes no room. A line's Start and
+		// End count runes.
+		ls.Text = strings.TrimRight(string(runes[l.Start:l.End]), " ")
+		m := ui.ShapeRichText([]ui.Span{ls}, base, 0)
+		width = max(width, m.Width)
 		// MyGo centers a line's ascent and descent in its height.
-		lines = append(lines, line{ls, (h-l.Ascent-l.Descent)/2 + l.Ascent})
+		lines = append(lines, line{ls, (m.Height-l.Ascent-l.Descent)/2 + l.Ascent})
 	}
-	zoom := c.Zoom()
 	halfUp := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
-	return ui.Column(c).Label(text).Shrink(0).Width(width).Height(float32(len(lines)) * z.line).
+	return ui.Column().Label(text).Style(style.NoShrink(true), style.Width(width), style.Height(float32(len(lines))*z.line)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			// r is in the content's DIPs: zoom of the page's pixels to
-			// one, and scale device pixels.
+			// one, and scale device pixels. The zoom is read as it paints:
+			// a zoom step lays the page out, and so paints it, again.
+			zoom := ui.Untrack(c.Zoom)
 			scale := p.Scale()
 			under := textSize{z.px * zoom, z.line * zoom}.baseline()
 			for i, l := range lines {
@@ -169,5 +190,26 @@ const bodyTracking = -0.01 * 16
 // theme's and to no line and no tracking at all. An overlay or a dialog
 // that doesn't call it fails TestTextIsSizedThroughTextSize.
 func (s *Shell) body(e ui.Element) ui.Element {
-	return textBase.on(e).Font(fontSans).TextColor(s.k.Foreground).LetterSpacing(bodyTracking)
+	k := &s.k
+	return textBase.on(e).Style(style.Font(fontSans), style.TextColor(s.color(func() style.Color { return k.Foreground })), style.LetterSpacing(bodyTracking))
+}
+
+// hoverFill is a background of base that turns hover under the pointer,
+// both theme colors read in one binding: a state's attributes are
+// constants, so the Hover is remade as the theme moves (aria.fm-gt8g). A
+// nil base leaves the element clear until it is hovered.
+func (s *Shell) hoverFill(base, hover func() style.Color) style.Attr {
+	return style.Dynamic(bind(s, func() style.Attr {
+		if base == nil {
+			return style.Hover(style.Background(hover()))
+		}
+		return style.Of(style.Background(base()), style.Hover(style.Background(hover())))
+	}))
+}
+
+// themed is style.Dynamic of attributes made from Shell state, the theme's
+// colors most of all, for the states (Hover, GroupHover) whose attributes
+// must be constants (aria.fm-gt8g).
+func (s *Shell) themed(fn func() style.Attr) style.Attr {
+	return style.Dynamic(bind(s, fn))
 }

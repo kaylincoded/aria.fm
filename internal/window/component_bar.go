@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -21,6 +22,48 @@ type barMotion struct {
 	playing bool
 	shuffle bool
 	repeat  string
+	// height is the bar's height as it moves (barBox), which what stops
+	// at the bar's top edge follows (barTop); nil until the bar is made.
+	height *ui.Animated
+}
+
+func newBarMotion() *barMotion { return &barMotion{} }
+
+// shown is what the bar shows: the player's state while something is
+// loaded, and what it last was once nothing is. Read in a binding, it
+// takes the player's state in as it changes (aria.fm-gt8g).
+func (m *barMotion) shown(s *Shell) *barMotion {
+	if s.st.track != nil {
+		m.last = s.st.track
+		m.playing, m.shuffle, m.repeat = s.st.playing, s.st.shuffle, s.st.repeat
+	}
+	return m
+}
+
+// inkOf is a glyph's or a label's ink, rest, brightening to hover while
+// the button around it (made a Group) is under the pointer: the v0.11
+// `if b.Hovered() { ink = … }` (aria.fm-gt8g).
+func (s *Shell) inkOf(rest, hover func() style.Color) style.Attr {
+	return s.themed(func() style.Attr {
+		return style.Of(style.TextColor(rest()), style.GroupHover(style.TextColor(hover())))
+	})
+}
+
+// The bar's side cells' widths by breakpoint: fixed and unshrinking from
+// md, and below it the left cell grows into what the transport leaves.
+var (
+	barSideLGStyle = style.Of(style.Width(barSideLG), style.NoShrink(true))
+	barSideMDStyle = style.Of(style.Width(barSideMD), style.NoShrink(true))
+	barGrowStyle   = style.Of(style.Grow(1), style.Basis(0))
+	barCenterStyle = style.Of(style.Grow(1), style.Basis(0), style.MinWidth(0))
+	barFill        = style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+)
+
+// barToggle is what a toggle of the bar shows, which it is made again for:
+// whether it is on, and whether it is parked.
+type barToggle struct {
+	on, off bool
+	repeat  string
 }
 
 // nowPlayingBar is NowPlayingBar.tsx: an 80px bar while a track is loaded,
@@ -28,204 +71,243 @@ type barMotion struct {
 // surface, two sizes (aria.fm-bq4w) — the queue button and volume slider
 // are the same elements in both states and ride the height change, while
 // the transient cells arrive on staggered beats and leave together
-// (aria.fm-epux.9).
-func (s *Shell) nowPlayingBar(c *ui.Context, w float32) {
+// (aria.fm-epux.9). In 1.0 the cells are made once and follow the state;
+// what they hold of the track is made again when the track changes
+// (aria.fm-gt8g).
+func (s *Shell) nowPlayingBar() {
 	k := &s.k
-	m := featureState(s, "bar", func() *barMotion { return &barMotion{} })
-	if s.st.track != nil {
-		m.last = s.st.track
-		m.playing, m.shuffle, m.repeat = s.st.playing, s.st.shuffle, s.st.repeat
-	}
-	t := m.last
-	idle := s.st.track == nil
-	if !idle {
-		s.rig.track(t)
-	}
+	m := featureState(s, "bar", newBarMotion)
+	idle := s.when(func() bool { return s.st.track == nil })
 	// What the transport is allowed to do (reach.go, aria.fm-o8dt): parked
 	// is every control that needs a player with this track loaded.
-	parked := s.parked()
-	md, lg := w >= bpMD, w >= bpLG
-	h := float32(barH)
-	border := ui.Color{}
-	if idle {
-		h, border = stripH, theme.WithAlpha(k.Border, 0.4)
-	}
-	pad, gap := float32(12), float32(12)
-	if md {
-		pad, gap = 16, 16
-	}
-	bar := ui.Row(c).Shrink(0).PaddingX(pad).Gap(gap).AlignItems(ui.Center).
-		Background(k.Card).BorderWidth(1, 0, 0, 0)
-	h = barBox(c, bar, idle, h, border)
-	s.barNow = h
-	bar.Children(func() {
-		if t != nil {
-			s.seekLine(c, t, idle, parked)
+	parked := s.when(s.parked)
+	md := s.when(func() bool { return s.winW >= bpMD })
+	lg := s.when(func() bool { return s.winW >= bpLG })
+	// last is the track the bar shows, and uri its key: what is made of
+	// the track is made again when it changes.
+	last := bind(s, func() *types.Track { return m.shown(s).last })
+	uri := func() string {
+		if t := last(); t != nil {
+			return t.URI
 		}
+		return ""
+	}
+	ui.Watch(bind(s, func() *types.Track { return s.st.track }), func(t, _ *types.Track) { s.rig.track(t) })
+	// The glide runs while something plays and the transport can vouch for
+	// it, whichever of the two moved (syncGlide): reachability coming back
+	// to a frozen line starts it again from where it stood.
+	ui.Watch(s.when(func() bool { return s.st.track != nil && s.st.playing && s.transportMode() != transportStale }), func(run, prev bool) {
+		if run != prev {
+			s.syncGlide(ui.Current().Now())
+			s.touch()
+		}
+	})
+	bar := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0),
+		style.Padding(bind(s, func() style.Edges {
+			p := at(s.winW >= bpMD, 16, 12)
+			return style.Pad(0, p, 0, p)
+		})),
+		style.Gap(bind(s, func() float32 { return at(s.winW >= bpMD, 16, 12) })),
+		style.Background(s.color(func() style.Color { return k.Card })))
+	box, height := barBox(idle,
+		func() float32 { return at(idle(), stripH, barH) },
+		s.color(func() style.Color {
+			if idle() {
+				return theme.WithAlpha(k.Border, 0.4)
+			}
+			return style.Transparent
+		}))
+	m.height = height
+	// barNow is the bar's height at each step of its move, for what reads
+	// it outside a binding; bindings follow barTop.
+	ui.Watch(height.Get, func(h, _ float32) { s.barNow = h })
+	bar.Style(box).Children(func() {
+		ui.Show(func() bool { return last() != nil }, func() { s.seekLine(m, idle, parked) })
 
 		// Left cell: the status label and the loaded track occupy the same
 		// box and cross-fade, so neither one pops over the other. Clipped
 		// because the 56px artwork outgrows the 40px strip while it leaves.
-		left := ui.Box(c).Height(h).MinWidth(0).Clip()
-		switch {
-		case lg:
-			left.Width(barSideLG).Shrink(0)
-		case md:
-			left.Width(barSideMD).Shrink(0)
-		default:
-			left.Grow(1).Basis(0)
-		}
+		left := ui.Box().Style(style.Height(height.Get), style.MinWidth(0), style.Overflow(style.Clip),
+			style.Dynamic(bind(s, func() style.Attr {
+				switch {
+				case s.winW >= bpLG:
+					return barSideLGStyle
+				case s.winW >= bpMD:
+					return barSideMDStyle
+				}
+				return barGrowStyle
+			})))
+		label, labelOpacity := barLabel(idle)
 		left.Children(func() {
-			label := ui.Row(c).Key("bar-label").Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center)
-			barLabel(c, label, idle)
-			label.Children(func() {
+			ui.Row().Key("bar-label").Style(barFill, style.Align(style.Center), label).
+				Disabled(func() bool { return !idle() }).Children(func() {
 				// The bar is at rest while another device plays, and says
 				// where the sound is (aria.fm-0hrx.5).
-				words := "Nothing playing"
-				if on := s.playingElsewhere(); on != nil {
-					words = "Playing on " + on.Name
-				}
-				textXS.on(ui.Text(c, words)).TextColor(theme.WithAlpha(k.MutedForeground, 0.6)).SingleLine()
+				words := s.text(func() string {
+					if on := s.playingElsewhere(); on != nil {
+						return "Playing on " + on.Name
+					}
+					return "Nothing playing"
+				})
+				textXS.on(ui.Text(words)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.SingleLine(true))
 			})
-			if t == nil {
-				return
-			}
-			ui.Row(c).Key("bar-track").Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Gap(12).AlignItems(ui.Center).Disabled(idle).Children(func() {
-				s.barArtwork(c, t, idle)
-				col := ui.Column(c).Key("bar-text").Grow(1).Basis(0).MinWidth(0)
-				barCell(c, col, idle, 100*time.Millisecond)
-				col.Children(func() {
-					if s.radioActive() {
-						// The button is inline in the cell, so it stands in one
-						// of the cell's lines, the body's 24px: its own
-						// leading-none line is 10px with the baselines
-						// meeting, 8 under the top (mb-0.5 is inside what is
-						// left below). MyGo won't draw a line shorter than
-						// its glyphs, so the label is centered where that
-						// 10px line's middle is, 13 down, however tall it is
-						// drawn.
-						above, below := textBase.holding(textSize{text10.px, text10.px})
-						ui.Row(c.Key("bar-radio-line")).Height(textBase.line).Padding(above-below, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-							r := ui.ButtonBase(c.Key("bar-radio")).Justify(ui.Start).Label("Go to radio").Tooltip("Go to radio")
-							if r.Clicked() {
-								s.navRadio(s.radioSeed)
-							}
-							r.Children(func() {
-								l := text10.on(ui.Text(c, "RADIO")).LineHeight(1).FontWeight(700).LetterSpacing(0.25).TextColor(theme.WithAlpha(k.Primary, 0.9))
-								if r.Hovered() {
-									l.Underline()
-								}
+			ui.Show(func() bool { return last() != nil }, func() {
+				// The first track's cells are made already arrived, whole,
+				// as v0.11's were; the label goes with them at once rather
+				// than fading under them, which read as "…ying" through
+				// the new title. A later load, after a collapse, finds the
+				// cells made and cross-fades on the beats (aria.fm-gt8g.24).
+				if !ui.Untrack(idle) {
+					labelOpacity.Jump(0)
+				}
+				ui.Row().Key("bar-track").Style(barFill, style.Gap(12), style.Align(style.Center)).Disabled(idle).DimDisabled(false).Children(func() {
+					s.barArtwork(last, idle)
+					col := ui.Column().Key("bar-text").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
+					col.Children(func() {
+						ui.Show(s.when(s.radioActive), func() {
+							// The button is inline in the cell, so it stands in one
+							// of the cell's lines, the body's 24px: its own
+							// leading-none line is 10px with the baselines
+							// meeting, 8 under the top (mb-0.5 is inside what is
+							// left below). MyGo won't draw a line shorter than
+							// its glyphs, so the label is centered where that
+							// 10px line's middle is, 13 down, however tall it is
+							// drawn.
+							above, below := textBase.holding(textSize{text10.px, text10.px})
+							ui.Row().Key("bar-radio-line").Style(style.Height(textBase.line), style.Padding(above-below, 0, 0, 0), style.Align(style.Center)).Children(func() {
+								r := ui.ButtonBase().Key("bar-radio").Group().Style(style.Justify(style.Start)).Label("Go to radio").Tooltip("Go to radio")
+								r.OnClick(s.act(func() {
+									s.navRadio(s.radioSeed)
+								}))
+								r.Children(func() {
+									text10.on(ui.Text("RADIO")).Style(style.LineHeight(1), style.FontWeight(700), style.LetterSpacing(0.25),
+										style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Primary, 0.9) })),
+										style.GroupHover(style.Underline(true)))
+								})
 							})
 						})
-					}
-					title := ui.ButtonBase(c.Key("bar-title")).Justify(ui.Start).MinWidth(0).
-						Label("Go to album " + t.Album.Name).Tooltip("Go to album " + t.Album.Name)
-					if title.Clicked() {
-						// hintAlbum(shownTrack.album): the page's header is
-						// there on its first frame (aria.fm-i24e.24).
-						s.hintAlbum(&t.Album)
-						s.navAlbum(t.Album.ID)
-					}
-					if title.RightClicked() {
-						s.openTrackMenu(title, t)
-					}
-					if title.Hovered() {
-						s.warmAlbum(t.Album.ID)
-					}
-					title.Children(func() {
-						l := textSM.on(ui.Text(c, t.Name)).SingleLine().MinWidth(0)
-						if title.Hovered() {
-							l.Underline()
-						}
+						album := s.text(func() string { return "Go to album " + last().Album.Name })
+						title := ui.ButtonBase().Key("bar-title").Group().Style(style.Justify(style.Start), style.MinWidth(0)).
+							Label(album).Tooltip(album)
+						title.OnClick(s.act(func() {
+							// hintAlbum(shownTrack.album): the page's header is
+							// there on its first frame (aria.fm-i24e.24).
+							t := last()
+							s.hintAlbum(&t.Album)
+							s.navAlbum(t.Album.ID)
+						}))
+						s.onRightClick(title, func(at ui.Point) { s.openTrackMenu(at, last()) })
+						s.whileHovered(title, func() { s.warmAlbum(last().Album.ID) })
+						title.Children(func() {
+							textSM.on(ui.Text(s.text(func() string { return last().Name }))).Style(style.SingleLine(true), style.MinWidth(0), style.GroupHover(style.Underline(true)))
+						})
+						ui.DynamicOn(uri, func(string) {
+							t := ui.Untrack(last)
+							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", s.openArtistMenu)
+						})
 					})
-					s.artistLinks(c, "bar-artist", t.Artists, theme.WithAlpha(k.MutedForeground, 0.8), "", s.openArtistMenu)
-				})
-				heart := ui.Row(c).Key("bar-heart").Gap(6).Shrink(0).AlignItems(ui.Center)
-				barCell(c, heart, idle, 100*time.Millisecond)
-				heart.Children(func() {
-					// The hint shares the heart's cell from md, as its own
-					// span does (aria.fm-epux.4).
-					if md {
-						s.keyCaps(c, "bar-like-caps", scLikeCurrent)
-					}
-					s.likeButton(c, "bar-like", t.ID, 16, 4)
+					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
+					heart.Children(func() {
+						// The hint shares the heart's cell from md, as its own
+						// span does (aria.fm-epux.4).
+						ui.Show(md, func() { s.keyCaps("bar-like-caps", scLikeCurrent) })
+						ui.DynamicOn(uri, func(string) {
+							s.likeButton("bar-like", ui.Untrack(last).ID, 16, 4)
+						})
+					})
 				})
 			})
 		})
 
 		// Transport. Idle, it is gone below md and invisible above.
-		if !idle || md {
+		ui.Show(func() bool { return !idle() || md() }, func() {
 			// md:flex-1 md:max-w-2xl md:mx-auto: the cell grows, and centers
 			// the transport within it.
-			cell := ui.Row(c).Key("bar-transport").Justify(ui.Center)
-			if md {
-				cell.Grow(1).Basis(0).MinWidth(0)
-			}
-			barCell(c, cell, idle, 120*time.Millisecond)
+			cell := ui.Row().Key("bar-transport").Style(style.Justify(style.Center), barCell(idle, 120*time.Millisecond),
+				style.When(md, barCenterStyle)).Disabled(idle).DimDisabled(false)
 			cell.Children(func() {
-				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, m, md, idle, parked) })
+				ui.Column().Style(style.Grow(1), style.MaxWidth(672), style.Align(style.Center)).Children(func() { s.transport(m, md, idle, parked) })
 			})
-		}
+		})
 
 		// Right cluster: queue and volume in both states; below md the live
 		// bar moves them into the More sheet.
-		if idle || md {
-			right := ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.End).Shrink(0)
-			switch {
-			case lg:
-				right.Width(barSideLG)
-			case md:
-				right.Width(barSideMD)
-			}
+		ui.Show(func() bool { return idle() || md() }, func() {
+			right := ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.End), style.NoShrink(true),
+				style.Dynamic(bind(s, func() style.Attr {
+					switch {
+					case s.winW >= bpLG:
+						return style.Width(barSideLG)
+					case s.winW >= bpMD:
+						return style.Width(barSideMD)
+					}
+					return style.Of()
+				})))
 			right.Children(func() {
-				if lg && t != nil {
+				ui.Show(func() bool { return lg() && last() != nil }, func() {
 					// positionReadout withholds the time when nothing can
 					// vouch for it (aria.fm-a8t); the cell carries it in
 					// and out with the rest of the transient chrome.
-					read := ui.Row(c).Key("bar-time").Shrink(0).Margin(0, 4, 0, 0)
-					barCell(c, read, idle, 140*time.Millisecond)
-					read.Children(func() { s.positionReadout(c, t) })
-				}
+					read := ui.Row().Key("bar-time").Style(style.NoShrink(true), style.Margin(0, 4, 0, 0), barCell(idle, 140*time.Millisecond)).Disabled(idle).DimDisabled(false)
+					read.Children(func() {
+						ui.DynamicOn(uri, func(string) { s.positionReadout(ui.Untrack(last)) })
+					})
+				})
 				// The device's name fits beside the glyph from lg only.
-				s.devicesButton(c, "devices", 14, 6, lg)
-				s.queueButton(c, "queue", 14, 6)
-				s.nowPlayingButton(c, "now-playing", 14, 6)
-				s.muteButton(c, 6)
-				s.volume(c, 96)
+				s.devicesButton("devices", 14, 6, lg)
+				s.queueButton("queue", 14, 6)
+				s.nowPlayingButton("now-playing", 14, 6)
+				s.muteButton(6)
+				s.volume(96)
 			})
-		}
+		})
 	})
-	if s.moreOpen && !idle && !md {
-		s.moreSheet(c, parked)
+	ui.Show(s.when(func() bool { return s.moreOpen && s.st.track != nil && s.winW < bpMD }), func() {
+		s.moreSheet(parked)
+	})
+}
+
+// barTop is the bar's height as it moves, for what stops at its top edge
+// (the side panels, the off-canvas nav), read in a binding: it follows the
+// bar's animation frame by frame once the bar is made, and the revision
+// before.
+func (s *Shell) barTop() float32 {
+	if m := featureState(s, "bar", newBarMotion); m.height != nil {
+		return m.height.Get()
 	}
+	s.follow()
+	return s.barNow
 }
 
 // barArtwork is the bar's 56px cover: a link to the album, with FadeImg's
-// fade as its bytes arrive and artCell's grow as the bar opens.
-func (s *Shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
+// fade as its bytes arrive and artCell's grow as the bar opens. last is
+// the track the bar shows.
+func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 	k := &s.k
-	art := ui.ButtonBase(c.Key("bar-art")).Size(56, 56).Shrink(0).Radius(roundSM).Clip().
-		Label("Go to album " + t.Album.Name).Tooltip(t.Album.Name)
-	barArt(c, art, idle)
-	if art.Clicked() {
+	album := s.text(func() string { return last().Album.Name })
+	art := ui.ButtonBase().Key("bar-art").Style(style.Width(56), style.Height(56), style.NoShrink(true), style.Radius(roundSM), style.Overflow(style.Clip), barArt(idle)).
+		Label(s.text(func() string { return "Go to album " + album() })).Tooltip(album).Disabled(idle).DimDisabled(false)
+	art.OnClick(s.act(func() {
+		t := last()
 		s.hintAlbum(&t.Album)
 		s.navAlbum(t.Album.ID)
-	}
-	if art.RightClicked() {
-		s.openAlbumMenu(art, &t.Album)
-	}
-	if art.Hovered() {
-		s.warmAlbum(t.Album.ID)
-	}
+	}))
+	s.onRightClick(art, func(at ui.Point) { s.openAlbumMenu(at, &last().Album) })
+	s.whileHovered(art, func() { s.warmAlbum(last().Album.ID) })
+	cover := s.text(func() string { return artURL(last().Album.Images, "small") })
+	s.art.onScreenAt(cover)
+	bmp := bind(s, func() *ui.Bitmap { return s.art.get(cover()) })
 	art.Children(func() {
-		bmp := s.art.get(artURL(t.Album.Images, "small"))
-		o := imgFade(c, art, bmp != nil)
-		if bmp != nil {
-			ui.Image(c, bmp).Size(56, 56).Fit(ui.Cover).Opacity(o).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.3))
-		} else {
-			ui.Box(c).Size(56, 56).Background(k.Secondary)
-		}
+		// The fade is the button's, which stands in both states, so it
+		// starts where the cover already is (imgFade).
+		o := imgFade(func() bool { return bmp() != nil })
+		ui.DynamicOn(bmp, func(b *ui.Bitmap) {
+			if b != nil {
+				ui.Image(b).Fit(ui.Cover).Style(style.Width(56), style.Height(56), ui.LiveOpacity(o), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.3)}))
+				return
+			}
+			ui.Box().Style(style.Width(56), style.Height(56), style.Background(s.color(func() style.Color { return k.Secondary })))
+		})
 	})
 }
 
@@ -250,30 +332,28 @@ const barSideMD = 232
 
 // queueButton toggles the queue panel, with QueueBadge's count of what is
 // waiting.
-func (s *Shell) queueButton(c *ui.Context, key string, size, pad float32) {
+func (s *Shell) queueButton(key string, size, pad float32) {
 	k := &s.k
-	n := s.queueCount()
-	label := "Toggle queue"
-	if n > 0 {
-		label += ", " + itoa(n) + " waiting"
-	}
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip("Queue")
-	ink := k.MutedForeground
-	if b.Hovered() {
-		ink = k.Foreground
-	}
-	if b.Clicked() {
+	label := s.text(func() string {
+		if n := s.queueCount(); n > 0 {
+			return "Toggle queue, " + itoa(n) + " waiting"
+		}
+		return "Toggle queue"
+	})
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.Radius(rounded)).Label(label).Tooltip("Queue")
+	b.OnClick(s.act(func() {
 		s.togglePanel(panelQueue)
 		s.moreOpen = false
-	}
+	}))
 	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("list-music")).FontSize(size).TextColor(ink)
-			if n > 0 {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon("list-music")).Style(style.FontSize(size), s.inkOf(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
+			ui.Show(s.when(func() bool { return s.queueCount() > 0 }), func() {
 				// leading-4: a 16px line whatever the size.
-				text10.on(ui.Text(c, formatQueueCount(n))).LineHeight(16 / text10.px).FontFeatures("tnum").TextColor(theme.WithAlpha(k.Foreground, 0.8)).
-					Background(k.Secondary).Radius(roundFull).PaddingX(6).PaddingY(1)
-			}
+				text10.on(ui.Text(s.text(func() string { return formatQueueCount(s.queueCount()) }))).Style(style.LineHeight(16/text10.px), style.FontFeatures("tnum"),
+					style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })),
+					style.Background(s.color(func() style.Color { return k.Secondary })), style.Radius(roundFull), style.Padding(1, 6, 1, 6))
+			})
 		})
 	})
 }
@@ -281,179 +361,315 @@ func (s *Shell) queueButton(c *ui.Context, key string, size, pad float32) {
 // transport is the bar's row of controls. m is what they show: the player's
 // state while something is loaded, and what it last was while the bar fades
 // out. What a click sends still starts from the player's own.
-func (s *Shell) transport(c *ui.Context, m *barMotion, md, idle, parked bool) {
+func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 	k := &s.k
 	// A parked control must not look live: the 0.8.x app overrode the hover
 	// spring on :disabled for the same reason.
-	off := idle || parked
-	gap := float32(8)
-	if md {
-		gap = 16
-	}
-	ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
+	off := func() bool { return idle() || parked() }
+	dimmed := func() float32 { return dim(off(), 0.4) }
+	ui.Row().Style(style.Gap(func() float32 { return at(md(), 16, 8) }), style.Align(style.Center)).Children(func() {
 		// Every control here is one you operate, so every one of them
 		// wears lib/motion's CONTROL_SPRING (aria.fm-ahn).
-		if md {
-			label := "Enable shuffle"
-			if m.shuffle {
-				label = "Disable shuffle"
-			}
-			if controlSpring(c, s.toggle(c, "shuffle", "shuffle", label, m.shuffle, 14, off)).Clicked() {
-				s.setShuffle(!s.st.shuffle)
-			}
-		}
-		if controlSpring(c, s.glyph(c, "previous", "skip-back", "Previous", 18, theme.WithAlpha(k.Foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
+		ui.Show(md, func() {
+			ui.DynamicOn(bind(s, func() barToggle { return barToggle{on: m.shown(s).shuffle, off: off()} }), func(v barToggle) {
+				label := "Enable shuffle"
+				if v.on {
+					label = "Disable shuffle"
+				}
+				s.toggle("shuffle", fixed("shuffle"), fixed(label), fixed(v.on), 14, fixed(v.off)).Style(controlSpring()).OnClick(s.act(func() {
+					s.setShuffle(!s.st.shuffle)
+				}))
+			})
+		})
+		s.glyph("previous", "skip-back", "Previous", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Disabled(off).DimDisabled(false).
+			Style(style.Opacity(dimmed), controlSpring()).OnClick(s.act(func() {
 			s.runQuiet("previous", s.b.Previous)
-		}
-		label, glyph := "Resume", "play"
-		if m.playing {
-			label, glyph = "Pause", "pause"
-		}
-		if !idle {
-			s.rig.play(label)
-		}
-		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).KeepFocus()
-		bg := k.Primary
-		if play.Hovered() {
-			bg = theme.WithAlpha(k.Primary, 0.9)
-		}
-		play.Background(bg)
-		controlSpring(c, play)
-		if play.Clicked() {
-			s.togglePlay()
-		}
-		play.Children(func() { ui.Icon(c, solidIcon(glyph)).FontSize(16).TextColor(k.PrimaryFg) })
-		next := s.glyph(c, "next", "skip-forward", "Next", 18, theme.WithAlpha(k.Foreground, 0.8), true)
-		if tip := s.nextTip(); tip != "" {
-			// Hovering it names what it goes to (aria.fm-0hrx.15).
-			next.Tooltip(tip)
-		}
-		if controlSpring(c, next.Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
-			s.runQuiet("next", s.b.Next)
-		}
-		if md {
-			if controlSpring(c, s.toggle(c, "repeat", repeatGlyph(m.repeat), "Repeat "+orOff(m.repeat), repeatOn(m.repeat), 14, off)).Clicked() {
-				s.cycleRepeat()
+		}))
+		label := s.text(func() string {
+			label := "Resume"
+			if m.shown(s).playing {
+				label = "Pause"
 			}
-		} else if controlSpring(c, s.toggle(c, "more", "more-horizontal", "More controls", s.moreOpen, 18, false)).Clicked() {
-			s.moreOpen = !s.moreOpen
-		}
+			if !idle() {
+				s.rig.play(label)
+			}
+			return label
+		})
+		play := ui.ButtonBase().Key("play").Style(style.Padding(8), style.Radius(roundFull),
+			s.themed(func() style.Attr {
+				return style.Of(style.Background(k.Primary), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9))))
+			}), controlSpring()).Label(label).KeepFocus()
+		play.OnClick(s.act(func() {
+			s.togglePlay()
+		}))
+		play.Children(func() {
+			glyph := bind(s, func() *ui.SVG {
+				if m.shown(s).playing {
+					return solidIcon("pause")
+				}
+				return solidIcon("play")
+			})
+			ui.Icon(glyph).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+		})
+		// Hovering it names what it goes to (aria.fm-0hrx.15).
+		s.glyph("next", "skip-forward", "Next", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Tooltip(s.text(s.nextTip)).
+			Disabled(off).Style(style.Opacity(dimmed), controlSpring()).OnClick(s.act(func() {
+			s.runQuiet("next", s.b.Next)
+		}))
+		ui.Show(md, func() {
+			ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: m.shown(s).repeat, off: off()} }), func(v barToggle) {
+				s.toggle("repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 14, fixed(v.off)).Style(controlSpring()).OnClick(s.act(func() {
+					s.cycleRepeat()
+				}))
+			})
+		}, func() {
+			ui.DynamicOn(s.when(func() bool { return s.moreOpen }), func(open bool) {
+				s.toggle("more", fixed("more-horizontal"), fixed("More controls"), fixed(open), 18, nil).Style(controlSpring()).OnClick(s.act(func() {
+					s.moreOpen = !s.moreOpen
+				}))
+			})
+		})
 	})
 }
 
 // moreSheet is the compact bar's overflow: every control the narrow layout
 // can't seat inline.
-func (s *Shell) moreSheet(c *ui.Context, parked bool) {
+func (s *Shell) moreSheet(parked func() bool) {
 	k := &s.k
-	catcher := ui.ButtonBase(c.Key("more-catcher")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label("Close")
-	if catcher.Clicked() {
+	ui.ButtonBase().Key("more-catcher").Style(barFill).Label("Close").OnClick(s.act(func() {
 		s.moreOpen = false
-	}
-	ui.Column(c).Absolute().Right(8).Bottom(barH+8).Width(240).Padding(12).Gap(8).Radius(rounded).
-		Background(k.Card).BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-		ui.Row(c).Justify(ui.SpaceAround).AlignItems(ui.Center).Children(func() {
-			label := "Enable shuffle"
-			if s.st.shuffle {
-				label = "Disable shuffle"
-			}
+	}))
+	ui.Column().Style(style.Position(style.Absolute), style.Right(8), style.Bottom(barH+8), style.Width(240), style.Padding(12), style.Gap(8), style.Radius(rounded),
+		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+		ui.Row().Style(style.Justify(style.SpaceAround), style.Align(style.Center)).Children(func() {
 			// The sheet's buttons are p-2, not the transport's p-1: 32
 			// square around a 16px glyph (aria.fm-i24e.23).
-			if s.toggle(c, "sheet-shuffle", "shuffle", label, s.st.shuffle, 16, parked).Padding(8).Clicked() {
-				s.setShuffle(!s.st.shuffle)
-			}
-			if s.toggle(c, "sheet-repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 16, parked).Padding(8).Clicked() {
-				s.cycleRepeat()
-			}
-			s.devicesButton(c, "sheet-devices", 16, 8, false)
-			s.queueButton(c, "sheet-queue", 16, 8)
-			s.nowPlayingButton(c, "sheet-now-playing", 16, 8)
+			ui.DynamicOn(bind(s, func() barToggle { return barToggle{on: s.st.shuffle, off: parked()} }), func(v barToggle) {
+				label := "Enable shuffle"
+				if v.on {
+					label = "Disable shuffle"
+				}
+				s.toggle("sheet-shuffle", fixed("shuffle"), fixed(label), fixed(v.on), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
+					s.setShuffle(!s.st.shuffle)
+				}))
+			})
+			ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: s.st.repeat, off: parked()} }), func(v barToggle) {
+				s.toggle("sheet-repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
+					s.cycleRepeat()
+				}))
+			})
+			s.devicesButton("sheet-devices", 16, 8, func() bool { return false })
+			s.queueButton("sheet-queue", 16, 8)
+			s.nowPlayingButton("sheet-now-playing", 16, 8)
 		})
-		ui.Row(c).PaddingX(4).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Padding(0, 4, 0, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
 			// p-[5px]: the row stays the slider's 24 tall.
-			s.muteButton(c, 5)
-			s.volume(c, 0)
+			s.muteButton(5)
+			s.volume(0)
 		})
 		// The bar has room for its readout only from lg. Here there is a
 		// line to spare, and a narrow window is told the time too
 		// (aria.fm-0hrx.18).
-		if t := s.st.track; t != nil {
-			ui.Row(c).Key("sheet-time").Justify(ui.Center).Children(func() { s.positionReadout(c, t) })
-		}
+		ui.DynamicOn(bind(s, func() *types.Track { return s.st.track }), func(t *types.Track) {
+			if t != nil {
+				ui.Row().Key("sheet-time").Style(style.Justify(style.Center)).Children(func() { s.positionReadout(t) })
+			}
+		})
 	})
 }
 
 // seekLine is the bar's top edge: a 2px rule with the played part in the
 // brand color, 3px and a dot under the pointer, over a 14px grab band.
 //
-// The line is not painted from a value the view holds (aria.fm-yvdb). It
+// The line is not painted from a value a binding holds (aria.fm-yvdb). It
 // is read from the clock inside the Draw, at the instant of the frame
 // being painted, and asks for the next frame from there: those frames
-// paint the elements of this one again without building the view, as the
-// 0.8.x app's rAF loop wrote one transform and let React render once a
-// second. A whole-second value under a line moving every frame is what
-// that app's own thumb did before aria.fm-v27k, and it visibly lagged.
+// paint the line again without running a binding or laying anything out,
+// as the 0.8.x app's rAF loop wrote one transform and let React render
+// once a second. A whole-second value under a line moving every frame is
+// what that app's own thumb did before aria.fm-v27k, and it visibly
+// lagged. Draw tracks no signal, so it reads the state as it paints, and
+// a change of the state repaints it (aria.fm-gt8g).
 //
 // idle is the collapse, which the cell rides; parked is the transport's
 // (reach.go) — the line keeps its box either way, since it is what the
-// pointer grabs.
-func (s *Shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
+// pointer grabs. m.last is the track it runs over.
+func (s *Shell) seekLine(m *barMotion, idle, parked func() bool) {
+	c := ui.Current()
 	k := &s.k
-	dur := float64(max(t.DurationMs, 1))
-	if !s.st.dragging {
-		s.st.seeking = float64(s.st.positionMs(c.Now()))
-	}
+	off := func() bool { return idle() || parked() }
+	dur := func() float64 { return float64(max(m.last.DurationMs, 1)) }
+	// The slider's value: the position, followed while nothing holds the
+	// line, and what the listener proposes while something does.
+	seek := ui.NewSignal(float64(s.st.positionMs(c.Now())))
+	ui.Watch(bind(s, func() float64 {
+		if s.st.dragging {
+			return s.st.seeking
+		}
+		return float64(s.st.positionMs(s.now))
+	}), func(v, _ float64) {
+		if !s.st.dragging {
+			s.st.seeking = v
+		}
+		seek.Set(v)
+	})
+	// held is the pointer pressing the line, and hover the pointer over it.
+	held, hover := ui.NewSignal(false), ui.NewSignal(false)
 	// cursor: pointer, as .slider gives it.
-	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, dur).Step(1000).Cursor(ui.CursorPointer).
-		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked).
+	sl := ui.SliderBase(seek, 0, bind(s, dur), ui.SliderOptions{Step: 1000}).Key("seek").
+		Style(style.Cursor(style.CursorPointer), style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(14),
+			barCell(idle, 160*time.Millisecond)).Label("Seek").Disabled(off).DimDisabled(false).
 		// A click doesn't leave the line holding the focus — commitSeek
 		// blurs it: Space belongs to the transport. Tabbed to, it shows
 		// focus as hover does, the line thickening, never a ring
 		// (.slider-edge:focus-visible).
-		KeepFocus().FocusRing(false).Bind(&s.seekBox)
-	if !idle && !parked {
-		sl.HandleInput(func(ev ui.InputEvent) bool {
-			// An arrow going up on the focused line, which is where its
-			// change commits (below). Taken, so that a frame follows and
-			// reads it. Only an arrow: the input's onKeyUp commits on
-			// ArrowLeft and ArrowRight, so a modifier let go of first
-			// (Shift+→ with Shift up before →) doesn't commit a step the
-			// arrow, still held, goes on adding to (aria.fm-i24e.33). ↑ and
-			// ↓ commit too, where the 0.8.x app's never did (PARITY.md).
-			if ev.Kind == ui.InputKeyUp && isArrow(ev.Key) {
-				s.st.keyUp = true
-				return true
+		KeepFocus().FocusRing(false).Ref(&s.seekBox)
+	sl.OnHover(hover.Set)
+
+	// A press holds the line as a drag does, and commits on its release, as
+	// the web bar commits on pointerup (commitSeek), once: a held click
+	// that sent a Seek on each change had librespot restart the same spot
+	// over and over. This runs before the slider's own handler, so the
+	// line is held before the press moves it.
+	//
+	// The arrows on the focused line change it without a press, and commit
+	// as the 0.8.x app's did, on key-up (the input's onKeyUp): until then the
+	// change is held like a drag, so an arrow held down is one Seek where
+	// it was one per repeat (aria.fm-i24e.19.47). A key-up that never
+	// comes, because the focus left with the key still down, commits as
+	// the focus goes.
+	// pressedDur is the track's length when the press began: a track that
+	// changes under the held line is committed where the pointer is on
+	// the new one's, as the 0.8.x input's value is read against its new
+	// max on pointerup.
+	var pressedDur float64
+	sl.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			held.Set(true)
+			pressedDur = dur()
+			if !off() {
+				s.act(func() { s.st.dragging, s.st.keyScrub = true, false })()
 			}
-			if ev.Kind != ui.InputScroll || ev.DY == 0 {
-				return false
+		case ui.PointerRelease, ui.PointerCancel:
+			held.Set(false)
+			// Disabled under the press (idle or parked), the line is let
+			// go of with no commit: 1.0 cancels the press as the line
+			// goes disabled, ahead of the watch below.
+			if off() {
+				if s.st.dragging || s.st.keyScrub {
+					s.act(func() { s.st.dragging, s.st.keyScrub = false, false })()
+				}
+				return
 			}
-			s.wheelSeek(ev.DY < 0, ev.Time)
-			return true
-		})
-	}
-	s.commitWheelSeek(c)
-	// An arrow with modifiers steps the line as the arrow alone does, to be
-	// committed on key-up the same way (modifiedArrow).
-	shifted := false
-	if d := modifiedArrow(sl); d != 0 && !idle && !parked {
-		s.st.seeking = stepSlider(s.st.seeking, d, 1000, 0, dur)
-		shifted = true
-	}
-	barCell(c, sl, idle, 160*time.Millisecond)
-	hot := sl.Hovered() || sl.Dragging() || sl.FocusVisible()
-	// Read out of the frame, so the Draw closes over values and not over
-	// the shell: it runs on frames that build no view.
-	clk, drag, held, total := s.st.clk, s.st.dragging, s.st.seeking, float64(t.DurationMs)
-	reduced := reduceMotion(c)
+			if s.st.dragging && !s.st.keyScrub {
+				s.act(func() {
+					if d := dur(); d != pressedDur {
+						if w := sl.Bounds().W; w > 0 {
+							s.st.seeking = float64(min(max(ev.X/w, 0), 1)) * d
+						}
+					}
+					s.seekCommit(dur())
+				})()
+			}
+		}
+	})
+	sl.OnChange(s.act(func() {
+		// Idle or parked the line is disabled: a press held from before
+		// moves nothing, as a disabled input takes no input
+		// (aria.fm-i24e.19.47).
+		if off() {
+			return
+		}
+		s.st.seeking = seek.Peek()
+		if !s.st.dragging {
+			// A bare arrow on the focused line: held until its key-up.
+			s.st.dragging, s.st.keyScrub = true, true
+		}
+	}))
+	sl.OnKey(func(ev ui.KeyEvent) bool {
+		if off() || !isArrow(ev.Key) {
+			return false
+		}
+		// The arrows step from where the line is now.
+		if !s.st.dragging {
+			seek.Set(float64(s.st.positionMs(c.Now())))
+		}
+		// An arrow with modifiers steps the line as the arrow alone does,
+		// to be committed on key-up the same way (modifiedArrow).
+		d := modifiedArrow(ev)
+		if d == 0 {
+			return false
+		}
+		s.act(func() {
+			s.st.seeking = stepSlider(seek.Peek(), d, 1000, 0, dur())
+			s.st.dragging, s.st.keyScrub = true, true
+			seek.Set(s.st.seeking)
+		})()
+		return true
+	})
+	// An arrow going up on the focused line, which is where its change
+	// commits. Only an arrow: the input's onKeyUp commits on ArrowLeft and
+	// ArrowRight, so a modifier let go of first (Shift+→ with Shift up
+	// before →) doesn't commit a step the arrow, still held, goes on adding
+	// to (aria.fm-i24e.33). ↑ and ↓ commit too, where the 0.8.x app's never
+	// did (PARITY.md).
+	sl.OnKeyUp(func(ev ui.KeyEvent) bool {
+		if !isArrow(ev.Key) || !s.st.keyScrub {
+			return false
+		}
+		s.act(func() { s.seekCommit(dur()) })()
+		return true
+	})
+	sl.OnFocus(func(in bool) {
+		if !in && s.st.keyScrub {
+			s.act(func() { s.seekCommit(dur()) })()
+		}
+	})
+	sl.OnScroll(func(ev ui.ScrollEvent) bool {
+		if off() || ev.DY == 0 {
+			return false
+		}
+		s.act(func() {
+			s.wheelSeek(ev.DY < 0, s.now)
+			s.commitWheelSeek()
+		})()
+		return true
+	})
+	// Idle or parked the line commits nothing: the 0.8.x app's input was
+	// disabled then, a disabled input got no pointerup, and commitSeek never
+	// ran. A press that outlives the track (the last one ended under a
+	// scrub) or the transport (the service stopped answering) is let go of
+	// here; the still-pressed slider otherwise sent a Seek for a track that
+	// was gone (aria.fm-i24e.19.47).
+	ui.Watch(off, func(o, _ bool) {
+		if o && (s.st.dragging || s.st.keyScrub) {
+			s.st.dragging, s.st.keyScrub = false, false
+			s.touch()
+		}
+	})
+	reduced := reduceMotion()
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
+		t := m.last
+		if t == nil {
+			return
+		}
+		total := float64(t.DurationMs)
 		// A drag is not where the player is, it is where the listener is
 		// proposing to put it, so it paints without disturbing the clock.
-		pos := held
+		clk, drag := s.st.clk, s.st.dragging
+		pos := s.st.seeking
 		if !drag {
-			pos = clk.read(p.Now(), dur)
+			pos = clk.read(p.Now(), float64(max(t.DurationMs, 1)))
 		}
 		// The track's own length, not dur's floor of 1: with no length the
 		// line is empty, as fillTransform has it, not full.
 		at := float32(seekFrac(pos, total))
+		hot := hover.Peek() || held.Peek() || sl.FocusVisible()
 		lh := float32(2)
 		if hot {
 			lh = 3
@@ -462,7 +678,7 @@ func (s *Shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		// .seek-fill does: it is no longer part of the input, so the
 		// input's own :disabled opacity wouldn't reach it (aria.fm-ry1t).
 		a := float32(1)
-		if parked {
+		if s.parked() {
 			a = 0.4
 		}
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: lh}, theme.WithAlpha(k.Border, a), 0)
@@ -477,57 +693,28 @@ func (s *Shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		switch {
 		case drag || !clk.running:
 		case reduced:
-			p.After(reducedTick)
+			p.RepaintAfter(reducedTick)
 		default:
 			p.AnimationFrame()
 		}
 	})
-	// A press holds the line as a drag does: MyGo applies the pointer to a
-	// pressed slider every frame, so with the clock writing the value back
-	// between frames a held click "changed" it each frame, and each change
-	// was a Seek — librespot restarted the same spot over and over. The
-	// web bar commits on pointerup (commitSeek), once; so does this.
-	//
-	// The arrows on the focused line change it without a press, and commit
-	// as the 0.8.x app's did, on key-up (the input's onKeyUp): until then the
-	// change is held like a drag, so an arrow held down is one Seek where
-	// it was one per repeat (aria.fm-i24e.19.47). A key-up that never
-	// comes, because the focus left with the key still down, commits as
-	// the focus goes.
-	//
-	// Idle or parked the line commits nothing: the 0.8.x app's input was
-	// disabled then, a disabled input got no pointerup, and commitSeek never
-	// ran.
-	// A press that outlives the track (the last one ended under a scrub) or
-	// the transport (the service stopped answering) is let go of here; the
-	// still-pressed slider otherwise read as changed on each frame and sent
-	// a Seek for a track that was gone (aria.fm-i24e.19.47).
-	commit := false
-	switch {
-	case idle || parked:
-		s.st.dragging, s.st.keyScrub = false, false
-	case sl.Pressed() || sl.Dragging():
-		s.st.dragging, s.st.keyScrub = true, false
-	case s.st.keyScrub:
-		commit = s.st.keyUp || !sl.Focused()
-	case s.st.dragging:
-		commit = true
-	case sl.Changed() || shifted:
-		// A tap whose key-up came before this frame was built is already
-		// over.
-		if s.st.keyUp {
-			commit = true
-		} else {
-			s.st.dragging, s.st.keyScrub = true, true
-		}
-	}
-	s.st.keyUp = false
-	if commit {
-		s.st.dragging, s.st.keyScrub = false, false
-		ms := int(s.st.seeking)
-		s.st.clk = s.st.clk.seekTo(float64(ms), c.Now(), dur)
-		s.runQuiet("seek", func() error { return s.b.Seek(ms) })
-	}
+	// What the Draw reads: the state, and the pointer over and on the line.
+	ui.Effect(func() {
+		s.follow()
+		hover.Get()
+		held.Get()
+		sl.Repaint()
+	})
+}
+
+// seekCommit sends the position the line holds, and lets it go: a drag's
+// release, an arrow's key-up, the focus leaving a held arrow. The clock
+// takes it at once, ahead of any poll.
+func (s *Shell) seekCommit(dur float64) {
+	s.st.dragging, s.st.keyScrub = false, false
+	ms := int(s.st.seeking)
+	s.st.clk = s.st.clk.seekTo(float64(ms), s.now, dur)
+	s.runQuiet("seek", func() error { return s.b.Seek(ms) })
 }
 
 // volumeWheelStep is NowPlayingBar's VOLUME_WHEEL_STEP.
@@ -539,70 +726,101 @@ const volumeEchoWindow = time.Second
 
 // volume is .slider-quiet: a 4px track, muted fill brightening to the
 // foreground under the pointer. width 0 grows to fill.
-func (s *Shell) volume(c *ui.Context, width float32) {
+func (s *Shell) volume(width float32) {
 	k := &s.k
-	s.rig.volume(s.st.volume)
+	vol := ui.NewSignal(s.st.volume)
+	// held is the pointer pressing the slider, and hover over it.
+	held, hover := ui.NewSignal(false), ui.NewSignal(false)
+	ui.Watch(bind(s, func() float64 { return s.st.volume }), func(v, _ float64) {
+		s.rig.volume(v)
+		// What the speaker's button returns to: the volume at rest, so a
+		// drag down to nothing leaves the one it began from.
+		if v > 0 && !held.Peek() {
+			s.st.audible = v
+		}
+		vol.Set(v)
+	})
+	size := style.Of(style.Width(width), style.NoShrink(true))
+	if width <= 0 {
+		size = style.Grow(1)
+	}
 	// cursor: pointer, as .slider gives it.
-	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer).
-		Bind(&s.volumeBox)
-	if width > 0 {
-		sl.Width(width).Shrink(0)
-	} else {
-		sl.Grow(1)
-	}
-	// What the speaker's button returns to: the volume at rest, so a drag
-	// down to nothing leaves the one it began from.
-	if s.st.volume > 0 && !sl.Pressed() && !sl.Dragging() {
-		s.st.audible = s.st.volume
-	}
+	sl := ui.SliderBase(vol, 0, 100).Key("volume").Style(style.Height(24), style.Padding(0, 5, 0, 5), style.Cursor(style.CursorPointer), size).Label("Volume").
+		Ref(&s.volumeBox)
+	sl.OnHover(hover.Set)
+	sl.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			held.Set(true)
+		case ui.PointerRelease, ui.PointerCancel:
+			held.Set(false)
+			if s.st.volume > 0 {
+				s.st.audible = s.st.volume
+			}
+		}
+	})
+	sl.OnChange(s.act(func() {
+		s.st.volume = vol.Peek()
+		s.sendVolume()
+	}))
 	// NowPlayingBar's wheelVolume (aria.fm-cb0f.23): 5 points an event, up
 	// louder, sent at once (the path is local FFI, so no debounce).
-	sl.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll || ev.DY == 0 {
+	sl.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DY == 0 {
 			return false
 		}
 		step := float64(volumeWheelStep)
 		if ev.DY > 0 {
 			step = -step
 		}
-		s.st.volume = min(100, max(0, s.st.volume+step))
-		s.sendVolume()
+		s.act(func() {
+			s.st.volume = min(100, max(0, s.st.volume+step))
+			s.sendVolume()
+		})()
 		return true
 	})
-	at := float32(s.st.volume / 100)
-	hot := sl.Hovered() || sl.Dragging()
+	onModifiedArrow(sl, func(d float64) {
+		if v := stepSlider(s.st.volume, d, 1, 0, 100); v != s.st.volume {
+			s.act(func() {
+				s.st.volume = v
+				s.sendVolume()
+			})()
+		}
+	})
 	// A slider thumb is a control you operate, so it takes the press of
 	// CONTROL_SPRING's vocabulary — the 1.1 of .slider-quiet:active, not
 	// the hover grow the buttons get.
-	g := float32(1)
-	if sl.Dragging() && !reduceMotion(c) {
-		g = 1.1
-	}
-	g = sl.AnimateTo("thumb", g, ui.Animation{Duration: springDur, Ease: springEase})
+	still := reduceMotion()
+	thumb := ui.AnimateTo(func() float32 { return at(held.Get() && !still, 1.1, 1) }, ui.Animation{Duration: springDur, Ease: springEase})
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		// The track is the slider's whole width, and --fill a share of
 		// that; only the thumb's center keeps its radius from the ends
 		// (aria.fm-i24e.19.50).
+		at := float32(vol.Peek() / 100)
 		x0, w := r.X+5, r.W-10
 		y := r.Y + r.H/2
 		fill := k.MutedForeground
-		if hot {
+		if hover.Peek() || held.Peek() {
 			fill = k.Foreground
 		}
 		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, k.Secondary, 2)
 		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W * at, H: 4}, fill, 2)
-		d := 10 * g
+		d := 10 * thumb.Peek()
 		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.Foreground, d/2)
 	})
-	changed := sl.Changed()
-	if d := modifiedArrow(sl); d != 0 {
-		if v := stepSlider(s.st.volume, d, 1, 0, 100); v != s.st.volume {
-			s.st.volume, changed = v, true
-		}
-	}
-	if changed {
-		s.sendVolume()
-	}
+	// What the Draw reads: the value, the pointer, the thumb as it grows
+	// and the theme's tokens.
+	ui.Effect(func() {
+		s.follow()
+		vol.Get()
+		hover.Get()
+		held.Get()
+		thumb.Get()
+		sl.Repaint()
+	})
 }
 
 // unmuteDefault is what the speaker's button unmutes to when there is no
@@ -615,14 +833,16 @@ const unmuteDefault = 50
 // so the slider, the wheel and the keys unmute by raising it. The button
 // keeps its box in both states: nothing beside it moves when it is
 // pressed.
-func (s *Shell) muteButton(c *ui.Context, pad float32) {
-	glyph, label := "volume-2", "Mute"
-	if s.st.volume <= 0 {
-		glyph, label = "volume-x", "Unmute"
-	}
-	if s.glyphPad(c, "mute", glyph, label, 14, pad, s.k.MutedForeground).Shrink(0).Clicked() {
-		s.toggleMute()
-	}
+func (s *Shell) muteButton(pad float32) {
+	ui.DynamicOn(s.when(func() bool { return s.st.volume <= 0 }), func(muted bool) {
+		glyph, label := "volume-2", "Mute"
+		if muted {
+			glyph, label = "volume-x", "Unmute"
+		}
+		s.glyphPad("mute", glyph, label, 14, pad, s.tokenOf(&s.k.MutedForeground)).Style(style.NoShrink(true)).OnClick(s.act(func() {
+			s.toggleMute()
+		}))
+	})
 }
 
 // toggleMute mutes, or unmutes to the volume there was. It goes out as a
@@ -642,43 +862,42 @@ func (s *Shell) toggleMute() {
 	s.sendVolume()
 }
 
-// modifiedArrow is the way an arrow pressed with modifiers on the focused
-// slider sl points: 1 for → and ↑, -1 for ← and ↓, 0 for none. Chromium
+// modifiedArrow is the way an arrow pressed with modifiers points: 1 for →
+// and ↑, -1 for ← and ↓, 0 for any other key or a bare arrow. Chromium
 // steps a range input one step on an arrow whatever modifiers are held
 // (Shift, Ctrl, Alt, Meta and their combinations), and the keymap leaves a
 // focused range its arrows before anything else, Alt+← included
 // (useGlobalShortcuts.ts:127, ahead of :138). MyGo's slider answers only the
 // bare ones, so the others are stepped here, for every slider: the bar's
 // two and Preferences' cache limit and EQ faders (aria.fm-i24e.23,
-// aria.fm-i24e.33). Asked of the slider, they reach it before the window's
-// own shortcuts: the focused element's come first.
-func modifiedArrow(sl ui.Element) float64 {
-	for _, m := range sliderMods {
-		switch {
-		case sl.Shortcut(m, ui.KeyRight), sl.Shortcut(m, ui.KeyUp):
-			return 1
-		case sl.Shortcut(m, ui.KeyLeft), sl.Shortcut(m, ui.KeyDown):
-			return -1
-		}
+// aria.fm-i24e.33). Asked of the slider's own keys (onModifiedArrow), they
+// reach it before the window's own shortcuts: the focused element's come
+// first.
+func modifiedArrow(ev ui.KeyEvent) float64 {
+	if ev.Mods&(ui.Shift|ui.Ctrl|ui.Alt|ui.Super) == 0 {
+		return 0
+	}
+	switch ev.Key {
+	case ui.KeyRight, ui.KeyUp:
+		return 1
+	case ui.KeyLeft, ui.KeyDown:
+		return -1
 	}
 	return 0
 }
 
-// sliderMods is every set of modifiers but none.
-var sliderMods = func() []ui.Modifiers {
-	var out []ui.Modifiers
-	keys := []ui.Modifiers{ui.Shift, ui.Ctrl, ui.Alt, ui.Super}
-	for set := 1; set < 1<<len(keys); set++ {
-		var m ui.Modifiers
-		for i, k := range keys {
-			if set&(1<<i) != 0 {
-				m |= k
-			}
+// onModifiedArrow has the focused slider sl stepped by step with the
+// arrows pressed with modifiers (modifiedArrow), which take nothing else.
+func onModifiedArrow(sl ui.Element, step func(d float64)) ui.Element {
+	return sl.OnKey(func(ev ui.KeyEvent) bool {
+		d := modifiedArrow(ev)
+		if d == 0 {
+			return false
 		}
-		out = append(out, m)
-	}
-	return out
-}()
+		step(d)
+		return true
+	})
+}
 
 func isArrow(k ui.Key) bool {
 	return k == ui.KeyLeft || k == ui.KeyRight || k == ui.KeyUp || k == ui.KeyDown
@@ -720,8 +939,9 @@ func (s *Shell) takeVolume(v int, at time.Time) {
 // itself is the player's and is left alone: the line freezes where it is,
 // starts again from there when the service answers, and the next poll
 // reconciles. It is the hook's setRunning effect, so it runs wherever
-// either input can have moved: a playback or player event, a toggle, and
-// every frame, which is where a change of reachability arrives.
+// either input can have moved: a playback or player event, a toggle, the
+// clock's tick while something plays (reactive.go's tickClock), and the
+// bar's watch on both, which is where a change of reachability arrives.
 func (s *Shell) syncGlide(now time.Time) {
 	if s.st.track == nil {
 		return
@@ -820,9 +1040,9 @@ func (s *Shell) settlePendingPlay() {
 // succeeded and never became the playing item (an unavailable track, a
 // device that didn't take it) stops spinning. As the effect's cleanup and
 // re-run do, the timer starts over whenever the pending URI, the playing
-// item or is_playing moves without settling it. It runs in the view, which
-// is where the frame's clock is; paused, the window draws nothing on its
-// own, so it asks for the frame it fires on.
+// item or is_playing moves without settling it. It runs after every write
+// (reactive.go's housekeep), so it changes fields and never touches; the
+// timer it arms is a handler of its own, whose write runs it again then.
 func (s *Shell) evictPendingPlay(c *ui.Context) {
 	s.settlePendingPlay()
 	p := &s.pendingPlay
@@ -832,13 +1052,11 @@ func (s *Shell) evictPendingPlay(c *ui.Context) {
 	}
 	if seen := (pendingSeen{s.pendingPlayURI, s.playingURI(), s.st.playing}); seen != p.seen {
 		p.seen, p.until = seen, c.Now().Add(pendingPlayEvict)
+		c.After(pendingPlayEvict, s.act(func() {}))
 	}
-	left := p.until.Sub(c.Now())
-	if left <= 0 {
+	if p.until.Sub(c.Now()) <= 0 {
 		s.pendingPlayURI, p.seen = "", pendingSeen{}
-		return
 	}
-	c.After(left)
 }
 
 // playURI is App.tsx's play helpers (handlePlayTrack and the rest): the
@@ -918,14 +1136,15 @@ func (s *Shell) wheelSeek(forward bool, now time.Time) {
 	s.wheelMS, s.wheelAt = next, now.Add(seekWheelCommit)
 }
 
-// commitWheelSeek sends a wheel seek whose 250ms have passed, and asks to
-// be built again when they will.
-func (s *Shell) commitWheelSeek(c *ui.Context) {
+// commitWheelSeek sends a wheel seek whose 250ms have passed, and has
+// itself run again, as a handler, when they will.
+func (s *Shell) commitWheelSeek() {
+	c := ui.Current()
 	if s.wheelAt.IsZero() {
 		return
 	}
 	if left := s.wheelAt.Sub(c.Now()); left > 0 {
-		c.After(left)
+		c.After(left, s.act(s.commitWheelSeek))
 		return
 	}
 	ms := s.wheelMS

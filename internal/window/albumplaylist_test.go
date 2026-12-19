@@ -29,6 +29,7 @@ func awaitCall(t *testing.T, calls chan string, want string) {
 func TestAlbumPage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
 	settle(tt)
 	shot(t, tt, "album-1280")
 	for _, want := range []string{"ALBUM", "Creature In The Black Night", "Dayseeker", "October 2015 · 14 tracks · 49m 30s", "Play", "Crawl Back To My Coffin"} {
@@ -39,7 +40,7 @@ func TestAlbumPage(t *testing.T) {
 	// The list builds the rows in view (aria.fm-i24e.19.9): the last track,
 	// from the second fetch, is at its end.
 	st := pageState(s, route{kind: "album", id: "al-1"}, func() *albumState { return nil })
-	st.scroll.Y = math.MaxFloat32
+	st.scroll.ScrollTo(0, math.MaxFloat32)
 	restPage(tt)
 	if !tt.HasText("Deep Cut 14") {
 		t.Errorf("no %q at the end of the list: %q", "Deep Cut 14", tt.Texts())
@@ -56,6 +57,7 @@ func TestAlbumPage(t *testing.T) {
 func TestAlbumArtistLink(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-2"})
+	retouch(s)
 	settle(tt)
 	if err := tt.Click("Dayseeker"); err != nil {
 		t.Fatal(err)
@@ -71,6 +73,7 @@ func TestAlbumArtistLink(t *testing.T) {
 func TestAlbumPlayAndMenu(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-2"})
+	retouch(s)
 	settle(tt)
 	if err := tt.Click("Play"); err != nil {
 		t.Fatal(err)
@@ -96,7 +99,9 @@ func TestAlbumPlayAndMenu(t *testing.T) {
 func TestAlbumFocusTrackScrolls(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 620, false)
 	s.hintFocusTrack("al-1", "spotify:track:fx-1-Deep Cut 14")
+	retouch(s)
 	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
 	settle(tt)
 	// The glide to a row this far down takes a little over a second, and
 	// the aim is done a few frames after it stops (aria.fm-u8kl: it used
@@ -104,11 +109,35 @@ func TestAlbumFocusTrackScrolls(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	st := pageState(s, route{kind: "album", id: "al-1"}, func() *albumState { return &albumState{} })
-	if st.center != "" {
-		t.Errorf("the hinted row was never centered (center %q)", st.center)
+	// v0.11 kept the URI still to center (st.center) until the aim landed;
+	// 1.0's list lands it itself, once a visit (didScroll), so the row is
+	// looked for where it was centered: in the window (aria.fm-gt8g).
+	if !st.didScroll {
+		t.Error("the hinted row was never aimed at")
 	}
-	if st.scroll.Y <= 0 {
-		t.Errorf("the list did not scroll: Y %v of %v", st.scroll.Y, st.scroll.MaxY)
+	// Centered in the list's own box, as v0.11's aim put it (listAim:
+	// the row's top at (view.H - row.H)/2 into the view), within a sixth
+	// of a row: the list's box is what assistive technology reads of it
+	// (aria.fm-gt8g.21).
+	r, ok := tt.Find("Deep Cut 14")
+	if !ok {
+		t.Fatalf("the hinted row is not shown: %q", tt.Texts())
+	}
+	var view ui.Rect
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleList && a.Bounds.Y <= r.Y && r.Y+r.H <= a.Bounds.Y+a.Bounds.H {
+			view = a.Bounds
+			break
+		}
+	}
+	if view.H == 0 {
+		t.Fatalf("no list holds the hinted row at %+v", r)
+	}
+	if mid, row := view.Y+view.H/2, r.Y+r.H/2; row < mid-r.H/6 || row > mid+r.H/6 {
+		t.Errorf("the hinted row was never centered: its middle is at %v, the list's (%+v) at %v", row, view, mid)
+	}
+	if st.scroll.Y() <= 0 {
+		t.Errorf("the list did not scroll: Y %v of %v", st.scroll.Y(), st.scroll.MaxY())
 	}
 	if got := s.takeFocusTrack("al-1"); got != "" {
 		t.Errorf("the hint survived its page: %q", got)
@@ -120,6 +149,7 @@ func TestAlbumFocusTrackScrolls(t *testing.T) {
 func TestAlbumLoadFailure(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-nope"})
+	retouch(s)
 	settle(tt)
 	for _, want := range []string{"Nothing here.", "The link may be wrong, or what it led to was removed."} {
 		if !tt.HasText(want) {
@@ -138,6 +168,7 @@ func TestAlbumLoadFailure(t *testing.T) {
 func TestPlaylistPage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "playlist", id: "pl-1"})
+	retouch(s)
 	settle(tt)
 	shot(t, tt, "playlist-1280")
 	for _, want := range []string{"PRIVATE PLAYLIST", "Late Night Drive", "Headlights & long roads.", "by Kaylin · 9 tracks · 30m 06s", "Sleeptalk"} {
@@ -148,7 +179,7 @@ func TestPlaylistPage(t *testing.T) {
 	// The item Spotify returned without a track is dropped, so eight of
 	// the nine draw.
 	st := pageState(s, route{kind: "playlist", id: "pl-1"}, func() *playlistState { return &playlistState{} })
-	if st.scroll.MaxY <= 0 {
+	if st.scroll.MaxY() <= 0 {
 		t.Errorf("the playlist did not fill its page")
 	}
 }
@@ -158,6 +189,7 @@ func TestPlaylistPage(t *testing.T) {
 func TestPlaylistNotOwned(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "playlist", id: "pl-2"})
+	retouch(s)
 	settle(tt)
 	if !tt.HasText("PLAYLIST") || tt.HasText("PRIVATE PLAYLIST") {
 		t.Errorf("pl-2 is public: %q", tt.Texts())
@@ -181,6 +213,7 @@ func TestPlaylistNotOwned(t *testing.T) {
 func TestPlaylistEditDetails(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "playlist", id: "pl-1"})
+	retouch(s)
 	settle(tt)
 	if err := tt.RightClick("Late Night Drive"); err != nil {
 		t.Fatal(err)
@@ -212,8 +245,10 @@ func TestPlaylistEditDetails(t *testing.T) {
 func TestPlaylistDialogEscape(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "playlist", id: "pl-1"})
+	retouch(s)
 	settle(tt)
 	s.editPlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive"})
+	retouch(s)
 	settle(tt)
 	if !tt.HasText("Edit details") {
 		t.Fatalf("the dialog didn't open: %q", tt.Texts())
@@ -233,11 +268,13 @@ func TestPlaylistDialogEscape(t *testing.T) {
 func TestPlaylistDelete(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "playlist", id: "pl-1"})
+	retouch(s)
 	settle(tt)
 	// Warm the cached list the menu and the Library tab read.
 	_, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
 	settle(tt)
 	s.deletePlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive"})
+	retouch(s)
 	settle(tt)
 	shot(t, tt, "playlist-delete-1280")
 	if !tt.HasText("Delete “Late Night Drive”?") || !tt.HasText("Delete playlist") {
@@ -311,6 +348,7 @@ func TestDetailScreenshots(t *testing.T) {
 		for _, p := range []route{{kind: "album", id: "al-1"}, {kind: "playlist", id: "pl-1"}} {
 			s, tt, _ := newTestShell(t, sz.w, sz.h, false)
 			s.navigate(p)
+			retouch(s)
 			settle(tt)
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -321,16 +359,19 @@ func TestDetailScreenshots(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{1280, 800}, {420, 760}} {
 		s, tt, _ := newTestShell(t, sz.w, sz.h, false)
 		s.requestNewPlaylist([]string{fixtureSongs[0].URI})
+		retouch(s)
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("new-playlist-%dx%d", sz.w, sz.h))
 
 		s, tt, _ = newTestShell(t, sz.w, sz.h, false)
 		s.editPlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive", Description: "Headlights & long roads."})
+		retouch(s)
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("edit-details-%dx%d", sz.w, sz.h))
 
 		s, tt, _ = newTestShell(t, sz.w, sz.h, false)
 		s.deletePlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive"})
+		retouch(s)
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("delete-playlist-%dx%d", sz.w, sz.h))
 	}
@@ -341,6 +382,7 @@ func TestDetailScreenshots(t *testing.T) {
 func TestAlbumWithoutTrackList(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-hint"})
+	retouch(s)
 	settle(tt)
 	for _, want := range []string{"COMPILATION", "Hinted Only", "0 tracks · 0s"} {
 		if !tt.HasText(want) {

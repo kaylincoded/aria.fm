@@ -171,7 +171,12 @@ func TestTheSignInLineIsTheLastFailures(t *testing.T) {
 		t.Fatalf("a proxy's refusal reads %q", tt.Texts())
 	}
 	f.conn.signInErr = errors.New("auth: state mismatch")
-	s.signIn()
+	// Run as the button's handler runs it, on one frame, before its
+	// background work lands.
+	s.post(s.act(func() {
+		s.signIn()
+	}))
+	tt.Frame()
 	if s.conn.signInFault != nil || !s.conn.busy {
 		t.Errorf("a sign-in under way still holds the last one's failure: %v, busy=%v", s.conn.signInFault, s.conn.busy)
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -94,7 +95,7 @@ func statsAt(t *testing.T, w int, plays func(end time.Time) []history.Play) *ui.
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, 2300, false)
 	s.b.(*fixture).stats.plays = plays
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	return tt
 }
@@ -104,6 +105,22 @@ func arrive(tt *ui.Tester) {
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
+}
+
+// scrollToEnd scrolls a list to its end with the wheel, at the middle of
+// the window, as ScrollToEnd on v0.11's list state did. A 1.0 list reads on
+// (EndReached) only as the user scrolls, not as the app does, so the test
+// scrolls as the user would (aria.fm-gt8g).
+func scrollToEnd(tt *ui.Tester, sc *ui.ScrollState) {
+	b := tt.Image().Bounds()
+	at := ui.Point{X: float32(b.Dx()) / 2, Y: float32(b.Dy()) * 2 / 3}
+	for range 20 {
+		left := sc.MaxY() - sc.Y()
+		if left <= 0 {
+			return
+		}
+		tt.Wheel(at, 0, left+40, true, 0)
+	}
 }
 
 func tap(t *testing.T, tt *ui.Tester, label string) {
@@ -232,7 +249,7 @@ func TestTheTotalsKeepTheirHeight(t *testing.T) {
 		for _, plays := range []func(time.Time) []history.Play{statsWeek, statsEven, statsDrop, fixturePlays} {
 			s, tt, _ := newTestShell(t, w, 2300, false)
 			s.b.(*fixture).stats.plays = plays
-			s.nav.reset("stats")
+			poke(s, func() { s.nav.reset("stats") })
 			arrive(tt)
 			place := func() []ui.Rect {
 				t.Helper()
@@ -262,8 +279,10 @@ func TestTheTotalsKeepTheirHeight(t *testing.T) {
 				check(period + " by time")
 				tap(t, tt, "Plays")
 			}
-			s.statsView.custom, s.statsView.from, s.statsView.to = true, ago(60), ago(3)
-			s.statsView.rev++
+			poke(s, func() {
+				s.statsView.custom, s.statsView.from, s.statsView.to = true, ago(60), ago(3)
+				s.statsView.rev++
+			})
 			arrive(tt)
 			check("a custom period")
 		}
@@ -303,8 +322,8 @@ func TestTheTotalsStandInOneRowWhereTheyFit(t *testing.T) {
 	across := func(w int, mode string) bool {
 		t.Helper()
 		s, tt, _ := newTestShell(t, w, 2300, false)
-		s.sidebarMode = mode
-		s.nav.reset("stats")
+		poke(s, func() { s.sidebarMode = mode })
+		poke(s, func() { s.nav.reset("stats") })
 		arrive(tt)
 		first, ok := tt.Find("MINUTES")
 		third, ok2 := tt.Find("TRACKS")
@@ -414,14 +433,14 @@ func TestNarrowTotalsGiveTheChangeAlone(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %s in %q", word, tt.Texts())
 		}
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		settle(tt)
 		tt.Advance(3 * time.Second)
 		settle(tt)
 		if !tt.HasText(want) {
 			t.Errorf("pointing at %s says nothing of %q: %q", word, want, tt.Texts())
 		}
-		tt.Move(1, 1)
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
 		arrive(tt)
 	}
 	tip(tt, "+100%", "+100% vs the 4 weeks before")
@@ -457,7 +476,7 @@ func pillAt(t *testing.T, tt *ui.Tester, word string) (left, mid float32) {
 }
 
 // inkNear reports whether a pixel near ink is in the row y from x0 to x1.
-func inkNear(tt *ui.Tester, x0, x1, y float32, ink ui.Color) bool {
+func inkNear(tt *ui.Tester, x0, x1, y float32, ink style.Color) bool {
 	img := tt.Image()
 	for x := int(x0); x < int(x1); x++ {
 		for dy := -3; dy <= 3; dy++ {
@@ -483,7 +502,7 @@ func TestTheChangePillsTakeTheThemesColors(t *testing.T) {
 	} {
 		s, tt, _ := newTestShell(t, 1600, 2300, false)
 		s.b.(*fixture).stats.plays = c.plays
-		s.nav.reset("stats")
+		poke(s, func() { s.nav.reset("stats") })
 		arrive(tt)
 		if got := after(t, tt, c.tile, 2)[1]; got != c.word {
 			t.Fatalf("%s moved %q, want %q", c.tile, got, c.word)
@@ -511,8 +530,8 @@ func TestTheChangePillsTakeTheThemesColors(t *testing.T) {
 		}
 		check("the theme's colors")
 		// Another theme's pair is drawn as it is given.
-		s.k.Positive, s.k.PositiveTint = ui.Hex("#3b82f6"), ui.RGBA(59, 130, 246, 0.2)
-		s.k.Negative, s.k.NegativeTint = ui.Hex("#eab308"), ui.RGBA(234, 179, 8, 0.2)
+		poke(s, func() { s.k.Positive, s.k.PositiveTint = style.Hex("#3b82f6"), style.RGBA(59, 130, 246, 0.2) })
+		poke(s, func() { s.k.Negative, s.k.NegativeTint = style.Hex("#eab308"), style.RGBA(234, 179, 8, 0.2) })
 		tt.Frame()
 		arrive(tt)
 		check("colors set on the tokens")
@@ -598,7 +617,7 @@ func TestStatsChartsSayWhatStandsOut(t *testing.T) {
 	// Four of the five plays began in the nine o'clock hour; two of them
 	// two days ago; 794 s over the four days from the first play to the
 	// last is 198 s a day.
-	twoDaysAgo := tt.Now().AddDate(0, 0, -2).Weekday().String()
+	twoDaysAgo := time.Now().AddDate(0, 0, -2).Weekday().String()
 	for _, want := range []string{
 		"Time of day · most at 9 pm",
 		"Day of week · most on " + twoDaysAgo,
@@ -660,7 +679,7 @@ func TestStatsAreReadAgainOnEachVisit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again := statsWeek(tt.Now())[0]
+	again := statsWeek(time.Now())[0]
 	again.PlayedAtMs += 5 * 60_000
 	if ok, err := log.Record(again); err != nil || !ok {
 		t.Fatalf("recording another play: %v, %v", ok, err)
@@ -683,7 +702,7 @@ func TestAPlayRecordedWhileStatsIsOpenIsCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again := statsWeek(tt.Now())[0]
+	again := statsWeek(time.Now())[0]
 	again.PlayedAtMs += 5 * 60_000
 	if ok, err := log.Record(again); err != nil || !ok {
 		t.Fatalf("recording another play: %v, %v", ok, err)
@@ -744,7 +763,7 @@ func feed(t *testing.T, tt *ui.Tester) []string {
 
 // daysAgo names the day n days before the tester's today as a heading does.
 func daysAgo(tt *ui.Tester, n int) string {
-	return statsDayName(tt.Now().AddDate(0, 0, -n).Format(time.DateOnly), tt.Now())
+	return statsDayName(time.Now().AddDate(0, 0, -n).Format(time.DateOnly), time.Now())
 }
 
 func TestRecentsListsThePlaysUnderTheirDays(t *testing.T) {
@@ -784,9 +803,14 @@ func TestRecentsListsThePlaysUnderTheirDays(t *testing.T) {
 		}
 	}
 	// A row's name is there three times: as its label, as its title
-	// link's (aria.fm-0hrx.31) and as its text.
-	if names != 3 || times != 6 {
-		t.Errorf("Just Pretend is read %d times and %d rows begin at a time; want 3 and 6:\n%q", names, times, texts)
+	// link's (aria.fm-0hrx.31) and as its text. 1.0's Texts leaves out a
+	// label that says no more than the texts inside it, as the title
+	// link's does, so it reads the name twice; the access tree folds the
+	// link into the row's button too. That the title is a link of its own
+	// is TestARecentsRowsTitleAndArtistsAreLinks's to show, by clicking it
+	// (aria.fm-gt8g).
+	if names != 2 || times != 6 {
+		t.Errorf("Just Pretend is read %d times and %d rows begin at a time; want 2 and 6:\n%q", names, times, texts)
 	}
 	// A row does not say how its play ended or how much of it was heard.
 	for _, text := range texts {
@@ -911,7 +935,7 @@ func TestRecentsReadsOnTowardsItsEnd(t *testing.T) {
 	if got := plays(); got != statsFeedPage || st.recents.pages != 1 {
 		t.Fatalf("at the top the feed holds %d plays in %d pages, want one page of %d", got, st.recents.pages, statsFeedPage)
 	}
-	st.recents.list.ScrollToEnd()
+	scrollToEnd(tt, st.recents.scroll)
 	arrive(tt)
 	if got := plays(); got != 2*statsFeedPage {
 		t.Errorf("at the end of the first page the feed holds %d plays, want %d", got, 2*statsFeedPage)
@@ -996,7 +1020,7 @@ func TestRecentsWords(t *testing.T) {
 func TestStatsPageShots(t *testing.T) {
 	for _, w := range []int{1600, 1100, 800, 622, 420} {
 		s, tt, _ := newTestShell(t, w, 2300, false)
-		s.nav.reset("stats")
+		poke(s, func() { s.nav.reset("stats") })
 		arrive(tt)
 		shot(t, tt, "stats-"+itoa(w))
 		tap(t, tt, "Recents")
@@ -1040,9 +1064,14 @@ func TestStatsPageShots(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("at %d wide, no day was played: %q", w, texts)
 		}
-		// Stacked on a narrow window, the calendar is past the fold.
+		// Stacked on a narrow window, the calendar is past the fold. The
+		// pointer is moved there first, as a wheel's pointer always is:
+		// 1.0's Tester.Wheel sends the scroll alone, where v0.11's took
+		// its point as the pointer's, so the shot lost the hovered row and
+		// the scroll bar the pointer shows (aria.fm-gt8g.27).
+		tt.MoveTo(ui.Point{X: float32(w) / 2, Y: 1000})
 		for range 6 {
-			tt.Wheel(float32(w)/2, 1000, 0, 600)
+			tt.Wheel(ui.Point{X: float32(w) / 2, Y: 1000}, 0, 600, true, 0)
 			arrive(tt)
 		}
 		shot(t, tt, "stats-foot-"+itoa(w))
@@ -1111,7 +1140,7 @@ func TestARecentsRowsTitleAndArtistsAreLinks(t *testing.T) {
 	if row.H != 54 {
 		t.Errorf("a row is %v tall, want 54 as before", row.H)
 	}
-	tt.ClickAt(row.X+8+64+14+36+14+10, row.Y+8+10)
+	tt.ClickAt(ui.Point{X: row.X + 8 + 64 + 14 + 36 + 14 + 10, Y: row.Y + 8 + 10})
 	arrive(tt)
 	if cur := s.nav.current(); cur.kind != "album" || cur.id != refID(pale.Album.URI) {
 		t.Errorf("the title went to %+v, want album %s", cur, refID(pale.Album.URI))
@@ -1124,13 +1153,13 @@ func TestARecentsRowsTitleAndArtistsAreLinks(t *testing.T) {
 
 	// Each artist: the first on its line under the title, then the guest.
 	s, tt, _, row, g := open()
-	tt.ClickAt(row.X+8+64+14+36+14+10, g.Y+g.H/2)
+	tt.ClickAt(ui.Point{X: row.X + 8 + 64 + 14 + 36 + 14 + 10, Y: g.Y + g.H/2})
 	arrive(tt)
 	if cur := s.nav.current(); cur.kind != "artist" || cur.id != refID(pale.Artists[0].URI) {
 		t.Errorf("the first artist went to %+v, want %s", cur, refID(pale.Artists[0].URI))
 	}
 	s, tt, f, _, g = open()
-	tt.ClickAt(g.X+g.W/2, g.Y+g.H/2)
+	tt.ClickAt(ui.Point{X: g.X + g.W/2, Y: g.Y + g.H/2})
 	arrive(tt)
 	if cur := s.nav.current(); cur.kind != "artist" || cur.id != "ar-guest" {
 		t.Errorf("the second artist went to %+v", cur)
@@ -1141,7 +1170,7 @@ func TestARecentsRowsTitleAndArtistsAreLinks(t *testing.T) {
 
 	// The row itself, on its cover: it plays, as before.
 	_, tt, f, row, _ = open()
-	tt.ClickAt(row.X+8+64+14+18, row.Y+row.H/2)
+	tt.ClickAt(ui.Point{X: row.X + 8 + 64 + 14 + 18, Y: row.Y + row.H/2})
 	arrive(tt)
 	if req := f.lastPlay.Load(); req == nil || req.OffsetURI != pale.URI {
 		t.Errorf("the row's cover asked for %+v", req)

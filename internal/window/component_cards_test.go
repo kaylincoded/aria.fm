@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"aria.fm/pkg/types"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // lib/legacy.ts's sdkPlaylist gives a card's owner as display_name || id,
@@ -17,7 +19,7 @@ func TestPlaylistCardOwnerFallsBackToTheID(t *testing.T) {
 		{ID: "pl-y", Name: "Named Owner", Owner: types.UserRef{ID: "u2", DisplayName: "Sam"}},
 		{ID: "pl-z", Name: "No Owner At All"},
 	}
-	s.forget("user:playlists")
+	onShell(s, tt, func() { s.forget("user:playlists") })
 	if err := tt.Click("Playlists"); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +40,7 @@ func TestPlaylistCardOwnerFallsBackToTheID(t *testing.T) {
 // under it (aria.fm-i24e.19.48).
 func TestCardCoverHasNoTooltip(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	settle(tt)
 	name := fixtureAlbums[0].Name
 	card, ok := tt.Find(name)
@@ -56,7 +58,7 @@ func TestCardCoverHasNoTooltip(t *testing.T) {
 	}
 	before := count()
 	// The middle of the cover: the card is padded 8 and the cover square.
-	tt.Move(card.X+card.W/2, card.Y+8+(card.W-16)/2)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + 8 + (card.W-16)/2})
 	settle(tt)
 	tt.Advance(3 * time.Second)
 	settle(tt)

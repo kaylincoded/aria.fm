@@ -24,7 +24,7 @@ func ownShell(t *testing.T, w int, r route) (*Shell, *ui.Tester) {
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, 900, false)
 	s.b.(*fixture).stats.plays = statsWeek
-	s.navigate(r)
+	edit(s, tt, func() { s.navigate(r) })
 	restPage(tt)
 	return s, tt
 }
@@ -131,7 +131,7 @@ func TestWhatWasNeverPlayedSaysNothingAndMovesNothing(t *testing.T) {
 		t.Helper()
 		s, tt, _ := newTestShell(t, w, 900, false)
 		s.b.(*fixture).stats.plays = plays
-		s.navigate(r)
+		edit(s, tt, func() { s.navigate(r) })
 		restPage(tt)
 		return tt
 	}
@@ -172,7 +172,7 @@ func TestAHistoryThatCannotBeReadLeavesThePagesAlone(t *testing.T) {
 	for _, r := range []route{dayseeker, creature} {
 		s, tt, _ := newTestShell(t, 1280, 900, false)
 		s.b.(*fixture).statsErr = errors.New("disk I/O error")
-		s.navigate(r)
+		edit(s, tt, func() { s.navigate(r) })
 		restPage(tt)
 		if got := playsTexts(tt); len(got) != 0 || tt.HasText("See in Stats") || tt.HasText("disk I/O error") {
 			t.Errorf("%s: %q, see in stats %v, the error shown %v", r.kind, got, tt.HasText("See in Stats"), tt.HasText("disk I/O error"))
@@ -248,7 +248,7 @@ func TestPlaysAreReadAgainWhenAPageIsComeBackTo(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s.navigate(creature)
+	edit(s, tt, func() { s.navigate(creature) })
 	restPage(tt)
 	if !tt.HasText("4 plays") {
 		t.Errorf("the album opened after the play does not count it: %q", playsTexts(tt))
@@ -374,7 +374,7 @@ func TestOwnPlaysShots(t *testing.T) {
 	for _, w := range []int{1600, 1100, 800, 420} {
 		for _, r := range []route{dayseeker, creature, {kind: "artist", id: "ar-wage-war"}} {
 			s, tt, _ := newTestShell(t, w, 900, false)
-			s.navigate(r)
+			edit(s, tt, func() { s.navigate(r) })
 			restPage(tt)
 			shot(t, tt, "own-"+r.kind+"-"+r.id+"-"+strconv.Itoa(w))
 		}

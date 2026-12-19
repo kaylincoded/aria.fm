@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,11 +15,15 @@ func skeletonProbe(t *testing.T, w, n int) (*Shell, *image.RGBA) {
 	RegisterFonts()
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { fn() })
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Background(ui.RGB(0, 0, 0)).Children(func() {
-			s.skeletonRows(c, n)
+	// The window's width, which the shell's view keeps in s.winW and the
+	// rows read in 1.0 where v0.11's read c.Size(): the probe draws them
+	// without the view (aria.fm-gt8g).
+	s.winW = float32(w)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			s.skeletonRows(n)
 		})
-	}, w, 400)
+	}, float32(w), 400)
 	tt.Frame()
 	shot(t, tt, "skeleton-rows-"+itoa(w))
 	return s, tt.Image()
@@ -83,9 +88,14 @@ func TestLibrarySkeletonSitsWhereTheRowsDo(t *testing.T) {
 	if !ok {
 		t.Fatal("no first row")
 	}
-	// The first fetch still out: nothing held, nothing failed.
-	s.songs.tracks, s.songs.loaded, s.songs.inFlight = nil, false, true
-	tt.Frame()
+	// The first fetch still out: nothing held, nothing failed. Written as
+	// a handler and settled, so the window draws it, as v0.11 drew it on
+	// the next frame (aria.fm-gt8g.26).
+	poke(s, func() { s.songs.tracks, s.songs.loaded, s.songs.inFlight = nil, false, true })
+	settle(tt)
+	if _, ok := tt.Find("Sleeptalk"); ok {
+		t.Fatal("the loaded rows are still drawn: the skeleton is not showing")
+	}
 	shot(t, tt, "library-skeleton-1100")
 	img := tt.Image()
 	y := int(row.Y) + 6 + 20 // the middle of where the first cover was

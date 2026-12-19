@@ -4,9 +4,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
@@ -74,7 +76,7 @@ func (g *groupedResults) only(kind string) groupedResults {
 
 // searchRead is what a tab has read of its kind's own list: the pages put
 // together, how many they are, and where the next begins. A page is put
-// in once, when it lands, so a long list costs a frame nothing. end is a
+// in once, when it lands, so a long list costs a rebuild nothing. end is a
 // page that named no next. uid is the listener the playlists' ownership
 // was read for.
 type searchRead struct {
@@ -128,10 +130,11 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 			break
 		}
 		if err != nil {
-			// What is in hand stays; the failure is said once.
+			// What is in hand stays; the failure is said once, by the
+			// page, which toasts what is left in p.failed.
 			if p.moreErr != key {
 				p.moreErr = key
-				s.toast(formatError(err, "Could not load more results"), toastError, "")
+				p.failed = formatError(err, "Could not load more results")
 			}
 			failed = true
 			break
@@ -153,10 +156,10 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 
 // searchCardLine is one line of a grid of cards, cols wide: a line the
 // results cannot fill keeps its columns' width, as cardRows' does.
-func searchCardLine(c *ui.Context, cols, n int, card func(i int)) {
-	ui.Row(c).Gap(cardGap).AlignItems(ui.Start).Children(func() {
+func searchCardLine(cols, n int, card func(i int)) {
+	ui.Row().Style(style.Gap(cardGap), style.Align(style.Start)).Children(func() {
 		for col := range cols {
-			ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 				if col < n {
 					card(col)
 				}
@@ -166,16 +169,16 @@ func searchCardLine(c *ui.Context, cols, n int, card func(i int)) {
 }
 
 // searchCard is the i-th result of kind as its card.
-func (s *Shell) searchCard(c *ui.Context, g *groupedResults, kind string, i int) {
+func (s *Shell) searchCard(g *groupedResults, kind string, i int) {
 	switch kind {
 	case "album":
-		s.albumCard(c, &g.albums[i], "")
+		s.albumCard(&g.albums[i], "")
 	case "artist":
-		s.artistCard(c, &g.artists[i], "")
+		s.artistCard(&g.artists[i], "")
 	default:
 		// Ownership arrives with the result (ownedByListener), which the
 		// card's menu reads off the owner to offer Edit and Delete.
-		s.playlistCard(c, &g.playlists[i], "")
+		s.playlistCard(&g.playlists[i], "")
 	}
 }
 
@@ -244,108 +247,122 @@ func (s *Shell) openTopResult(g *groupedResults, query string) {
 	}
 }
 
+// searchTrackRow is one of the search's track rows. What the row shows
+// of the player (current, playing, pending) is followed by keying the
+// row on it: a row is made anew when its own state changes, and no other
+// row is (aria.fm-gt8g).
+func (s *Shell) searchTrackRow(key string, t *types.Track) {
+	type rowState struct{ current, playing, pending bool }
+	ui.DynamicOn(bind(s, func() rowState {
+		cur := s.st.track != nil && s.st.track.URI == t.URI
+		return rowState{current: cur, playing: cur && s.st.playing, pending: s.pendingPlayURI == t.URI}
+	}), func(st rowState) {
+		s.trackRow(key, t, trackRowOpts{
+			current:      fixed(st.current),
+			playing:      fixed(st.playing),
+			pending:      fixed(st.pending),
+			onPlay:       func(uri string) { s.act(func() { s.playTrack(uri, t.Album.URI) })() },
+			onAddToQueue: func(uri string) { s.act(func() { s.addToQueue(uri) })() },
+		})
+	})
+}
+
 // searchAllView is the All tab: the top result with the first tracks
 // beside it, then a line each of artists, albums and playlists. A kind
 // with nothing is left out, and a heading ends in "Show all" only where
-// its tab has more than is shown here.
-func (s *Shell) searchAllView(c *ui.Context, p *searchState, g *groupedResults, query string, w float32) {
+// its tab has more than is shown here. It is made for one answer (g and
+// query are fixed while it shows); what follows the window's width is
+// keyed by how many cards fit and whether the tracks stand beside the
+// card, so a resize only makes it anew when one of those changes.
+func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string) {
 	if searchTopKind(g, query) == "" {
-		s.noResults(c, "results", query)
+		s.noResults("results", query)
 		return
 	}
-	room := s.pageWidth(w) - 48 - scrollGutter
-	cols := cardsAcross(room, cardGap)
-	cur := ""
-	if s.st.track != nil {
-		cur = s.st.track.URI
+	type layout struct {
+		cols   int
+		beside bool
 	}
 	top := func() {
-		ui.Column(c.Key("search-top")).Gap(12).Children(func() {
-			s.searchHeading(c, p, "Top result", "", false)
-			s.searchTopCard(c, g, query)
+		ui.Column().Key("search-top").Style(style.Gap(12)).Children(func() {
+			s.searchHeading(p, "Top result", "", false)
+			s.searchTopCard(g, query)
 		})
 	}
 	// beside is the tracks next to the card, where they take the room the
 	// card leaves; under it they are as high as their rows.
-	tracks := func(w float32, beside bool) {
+	tracks := func(beside bool) {
 		n := min(len(g.tracks), searchTopTracks)
 		if n == 0 {
 			return
 		}
-		col := ui.Column(c.Key("search-tracks")).Gap(12).MinWidth(0)
+		col := ui.Column().Key("search-tracks").Style(style.Gap(12), style.MinWidth(0))
 		if beside {
-			col.Grow(1).Basis(0)
+			col.Style(style.Grow(1), style.Basis(0))
 		}
 		col.Children(func() {
-			s.searchHeading(c, p, "Tracks", "track", len(g.tracks) > n)
-			ui.Column(c.Key("rows")).Gap(listGap).Children(func() {
+			s.searchHeading(p, "Tracks", "track", len(g.tracks) > n)
+			ui.Column().Key("rows").Style(style.Gap(listGap)).Children(func() {
 				for i := range n {
-					t := &g.tracks[i]
-					s.trackRow(c, "search-all-"+itoa(i), t, trackRowOpts{
-						current:      cur == t.URI,
-						playing:      cur == t.URI && s.st.playing,
-						pending:      s.pendingPlayURI == t.URI,
-						onPlay:       func(uri string) { s.playTrack(uri, t.Album.URI) },
-						onAddToQueue: s.addToQueue,
-					}, w)
+					s.searchTrackRow("search-all-"+itoa(i), &g.tracks[i])
 				}
 			})
 		})
 	}
-	ui.Column(c.Key("search-all")).Gap(28).Children(func() {
-		if room >= searchBeside {
-			ui.Row(c.Key("search-lead")).Gap(32).AlignItems(ui.Start).Children(func() {
-				ui.Column(c.Key("search-top-col")).Width(searchTopWidth).Shrink(0).Children(top)
-				// The rows have the page less the card: what they show
-				// goes by the room they have, not the window's.
-				tracks(w-searchTopWidth-32, true)
-			})
-		} else {
-			top()
-			tracks(w, false)
-		}
-		for _, shelf := range [][2]string{{"artist", "Artists"}, {"album", "Albums"}, {"playlist", "Playlists"}} {
-			kind := shelf[0]
-			total := g.count(kind)
-			n := min(total, cols)
-			if n == 0 {
-				continue
+	ui.DynamicOn(bind(s, func() layout {
+		room := s.pageWidth() - 48 - scrollGutter
+		return layout{cols: cardsAcross(room, cardGap), beside: room >= searchBeside}
+	}), func(l layout) {
+		cols := l.cols
+		ui.Column().Key("search-all").Style(style.Gap(28)).Children(func() {
+			if l.beside {
+				ui.Row().Key("search-lead").Style(style.Gap(32), style.Align(style.Start)).Children(func() {
+					ui.Column().Key("search-top-col").Style(style.Width(searchTopWidth), style.NoShrink(true)).Children(top)
+					tracks(true)
+				})
+			} else {
+				top()
+				tracks(false)
 			}
-			ui.Column(c.Key("search-shelf-" + kind)).Gap(14).Children(func() {
-				s.searchHeading(c, p, shelf[1], kind, total > n)
-				searchCardLine(c, cols, n, func(i int) { s.searchCard(c, g, kind, i) })
-			})
-		}
+			for _, shelf := range [][2]string{{"artist", "Artists"}, {"album", "Albums"}, {"playlist", "Playlists"}} {
+				kind := shelf[0]
+				total := g.count(kind)
+				n := min(total, cols)
+				if n == 0 {
+					continue
+				}
+				ui.Column().Key("search-shelf-" + kind).Style(style.Gap(14)).Children(func() {
+					s.searchHeading(p, shelf[1], kind, total > n)
+					searchCardLine(cols, n, func(i int) { s.searchCard(g, kind, i) })
+				})
+			}
+		})
 	})
 }
 
 // searchHeading is the heading of one of All's parts. With more of the
 // kind than All shows, it ends in "Show all", which is that kind's tab.
-func (s *Shell) searchHeading(c *ui.Context, p *searchState, title, kind string, more bool) {
+func (s *Shell) searchHeading(p *searchState, title, kind string, more bool) {
 	k := &s.k
-	ui.Row(c.Key("search-heading")).Height(textLG.line).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		textLG.on(ui.Text(c, title)).SingleLine().MinWidth(0)
+	ui.Row().Key("search-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		textLG.on(ui.Text(title)).Style(style.SingleLine(true), style.MinWidth(0))
 		if !more {
 			return
 		}
 		// The link says of what, for whoever cannot see where it stands.
-		b := ui.ButtonBase(c.Key("search-all-" + kind)).Shrink(0).Height(textLG.line).Justify(ui.Center).AlignItems(ui.Center).
-			Label("Show all " + strings.ToLower(title)).Cursor(ui.CursorPointer)
-		ink := k.MutedForeground
-		if b.Hovered() {
-			ink = k.Foreground
-		}
-		b.Children(func() { text13.on(ui.Text(c, "Show all")).TextColor(ink).NoWrap() })
-		if b.Clicked() {
-			p.kind = kind
-		}
+		ui.ButtonBase().Key("search-all-"+kind).Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("Show all " + strings.ToLower(title)).
+			OnClick(s.act(func() { p.kind = kind })).
+			Children(func() {
+				text13.on(ui.Text("Show all")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
+					style.GroupHover(style.TextColor(k.Foreground)), style.NoWrap(true))
+			}).Group()
 	})
 }
 
 // searchTopCard is the top result: its picture, its name, and what it is
 // in the small capitals the page's labels are in. It opens as its own
 // card would, and has that card's menu.
-func (s *Shell) searchTopCard(c *ui.Context, g *groupedResults, query string) {
+func (s *Shell) searchTopCard(g *groupedResults, query string) {
 	k := &s.k
 	kind := searchTopKind(g, query)
 	var name, art, what string
@@ -370,48 +387,52 @@ func (s *Shell) searchTopCard(c *ui.Context, g *groupedResults, query string) {
 	default:
 		return
 	}
-	b := ui.ButtonBase(c.Key("search-top-card")).FillWidth().Padding(20).Radius(rounded).Justify(ui.Start).
-		BorderWidth(1).BorderColor(k.Border).Label("Top result: " + name).Cursor(ui.CursorPointer)
-	if b.Hovered() {
-		b.Background(theme.WithAlpha(k.Secondary, 0.4))
-	}
-	if b.Clicked() {
+	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border })), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))).Label("Top result: " + name)
+	b.OnClick(s.act(func() {
 		s.openTopResult(g, query)
-	}
-	if b.RightClicked() {
+	}))
+	// A right-click opens the card's own menu.
+	s.onRightClick(b, func(at ui.Point) {
 		switch kind {
 		case "artist":
-			s.openArtistMenu(b, &g.artists[0])
+			s.openArtistMenu(at, &g.artists[0])
 		case "track":
-			s.openTrackMenu(b, &g.tracks[0])
+			s.openTrackMenu(at, &g.tracks[0])
 		case "album":
-			s.openAlbumMenu(b, &g.albums[0])
+			s.openAlbumMenu(at, &g.albums[0])
 		case "playlist":
 			pl := &g.playlists[0]
-			s.openMenu(b, func() []menuItem {
+			s.openMenu(at, func() []menuItem {
 				return s.playlistMenu(pl, func() { s.editPlaylist(pl) }, func() { s.deletePlaylist(pl) })
 			})
 		}
-	}
+	})
 	// The playing color is the playing track's, here as on its row.
-	ink := k.Foreground
-	if kind == "track" && s.st.track != nil && s.st.track.URI == g.tracks[0].URI {
-		ink = k.Primary
-	}
+	ink := s.color(func() style.Color {
+		if kind == "track" && s.st.track != nil && s.st.track.URI == g.tracks[0].URI {
+			return k.Primary
+		}
+		return k.Foreground
+	})
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(14).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(14)).Children(func() {
 			radius := float32(roundSM)
 			if round {
 				radius = roundFull
 			}
-			ui.Box(c.Key("cover")).Size(96, 96).Shrink(0).Radius(radius).Background(k.Secondary).Clip().Children(func() {
-				if bmp := s.art.sized(art, 96); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Label(name)
-				}
+			ui.Box().Key("cover").Style(style.Width(96), style.Height(96), style.NoShrink(true), style.Radius(radius),
+				style.Background(s.color(func() style.Color { return k.Secondary })), style.Overflow(style.Clip)).Children(func() {
+				// The picture shows once its bytes are in.
+				s.art.onScreen(art)
+				ui.Show(s.when(func() bool { return s.art.sized(art, 96) != nil }), func() {
+					ui.Image(s.art.sized(art, 96)).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(name)
+				})
 			})
-			text2XL.on(ui.Text(c.Key("name"), name)).FontWeight(300).TextColor(ink).SingleLine().MinWidth(0)
-			text10.on(ui.Text(c.Key("what"), strings.ToUpper(what))).Height(12).Font(fontMono).
-				LetterSpacing(0.1 * text10.px).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+			text2XL.on(ui.Text(name).Key("name")).Style(style.FontWeight(300), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
+			text10.on(ui.Text(strings.ToUpper(what)).Key("what")).Style(style.Height(12), style.Font(fontMono), style.LetterSpacing(0.1*text10.px),
+				style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 }

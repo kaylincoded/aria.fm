@@ -15,7 +15,8 @@ import (
 // window shows: about thirty covers of 640×640 with their smaller levels.
 // What the frame in front draws is never dropped to meet it, so it bounds
 // what is kept of the covers that have left the window, not what a window
-// can show (aria.fm-i24e.19.8).
+// can show (aria.fm-i24e.19.8). On screen is what an element holds a
+// reference to (take), from its mount to its cleanup (aria.fm-gt8g).
 //
 // It was 32 MiB, a first guess, and then 64, measured when every cover was
 // kept whole: one screen of Library > Albums at 1600 wide held 52 MiB, the
@@ -57,32 +58,43 @@ type artwork struct {
 	m      map[string]*ui.Bitmap // nil while loading or after a failure
 	// held is what each bitmap in m costs and when it was last used; size
 	// is their sum and limit what it is kept under. tick orders the uses.
-	// frame is the view being built, which the shell sets: a bitmap used
-	// in this frame or the last one is on screen and stays, whatever the
-	// limit, or a window showing more than the limit would drop and load
-	// its covers in turn for ever. Zero, with no window, nothing is.
-	// shown is what the bitmaps this frame has used cost so far, and peak
-	// the most a frame of this window has used, which room goes by.
+	// refs counts the mounted elements drawing each URL (take): a bitmap
+	// one holds is on screen and stays, whatever the limit, or a window
+	// showing more than the limit would drop and load its covers in turn
+	// for ever. live is set by the first reference: with no window, nothing
+	// is on screen. shown is what the referenced bitmaps cost, and peak the
+	// most they have cost at once in this window, which room goes by.
+	// frame is the v0.11 count of views built, which MyGo 1.0 no longer
+	// has: nothing advances it, so it stays 0, and the books that still
+	// stamp it (artretry.go) read it so. What is on screen is what is
+	// referenced (refs), the palettes' guard included (albumpalette.go).
 	held  map[string]*artHeld
 	size  int64
 	limit int64
 	tick  uint64
-	frame uint64
-	shown int64
-	peak  int64
-	// hold, while a list builds rows it may not show, makes get hand back
-	// what is decoded and start nothing (cardGrid).
-	hold bool
+	refs  map[string]int
+	live  bool
+	// post runs a function on the window's main thread at its next turn,
+	// taken from the first element that takes a reference (onScreen); and
+	// sweeping that a sweep of what was given back waits there. An element
+	// made again in the same turn (a list row rebuilt, a Dynamic's remake)
+	// gives its reference back and takes it again at once: that is one
+	// mount, as v0.11's frame-to-frame asking made it, and the sweep after
+	// the turn finds it still drawn (aria.fm-gt8g).
+	// left are the keys given back since the last sweep, which a take
+	// before it continues rather than mounts anew.
+	post     func(func())
+	sweeping bool
+	left     map[string]bool
+	shown    int64
+	peak     int64
+	frame    uint64
 	// scale is how many of the window's pixels a DIP is, which the painter
 	// tells (watch); 0 before the first frame is painted. growing are the
 	// covers being decoded again for a larger box than the one in hand
-	// serves, each with the size asked; waited the covers asked for by a box
-	// with no size yet, in this frame and the last, and nudged the frame that
-	// asked for another on their account (artsize.go).
+	// serves, each with the size asked (artsize.go).
 	scale   float32
 	growing map[string]int
-	waited  [2]map[string]bool
-	nudged  uint64
 	// failed are the loads that didn't come back, each on FadeImg's
 	// backoff, and asked the frame each key not yet in hand was last asked
 	// for on, which tells whether what draws it is still mounted
@@ -123,7 +135,8 @@ func newArtwork(update func(func())) *artwork {
 		held:         map[string]*artHeld{},
 		limit:        artCacheLimit,
 		growing:      map[string]int{},
-		waited:       [2]map[string]bool{{}, {}},
+		refs:         map[string]int{},
+		left:         map[string]bool{},
 		failed:       map[string]*artFail{},
 		asked:        map[string]uint64{},
 		noFrost:      map[string]bool{},
@@ -137,8 +150,8 @@ func newArtwork(update func(func())) *artwork {
 
 // artHeld is one decoded bitmap's place in the cache.
 type artHeld struct {
-	cost        int64
-	tick, frame uint64
+	cost int64
+	tick uint64
 	// pinned bitmaps were put, not fetched: there is nowhere to load them
 	// from again, so they stay.
 	pinned bool
@@ -155,6 +168,9 @@ func (a *artwork) put(url string, bmp *ui.Bitmap) { a.keep(url, bmp, true) }
 func (a *artwork) keep(key string, bmp *ui.Bitmap, pinned bool) {
 	if old := a.held[key]; old != nil {
 		a.size -= old.cost
+		if a.refs[key] > 0 {
+			a.shown -= old.cost
+		}
 	}
 	w, h := bmp.Size()
 	// Four bytes a pixel, and a third again for the halved levels MyGo
@@ -164,50 +180,130 @@ func (a *artwork) keep(key string, bmp *ui.Bitmap, pinned bool) {
 		cost = 0 // outside the limit, as it is outside its reach
 	}
 	a.tick++
-	a.m[key], a.held[key] = bmp, &artHeld{cost: cost, tick: a.tick, frame: a.frame, pinned: pinned}
+	a.m[key], a.held[key] = bmp, &artHeld{cost: cost, tick: a.tick, pinned: pinned}
 	a.size += cost
+	if a.refs[key] > 0 {
+		a.shown += cost
+		a.peak = max(a.peak, a.shown)
+	}
 	a.trim()
 }
 
-// used notes that key's bitmap was asked for, which is what keeps it.
-func (a *artwork) used(key string) {
-	if h := a.held[key]; h != nil {
-		if h.frame != a.frame {
+// take notes that a mounted element draws key, which keeps its bitmap
+// whatever the limit, and returns what lets it go: the element's cleanup
+// calls it. A key whose loads all failed, taken by a new mount, starts over
+// with the full budget, as a FadeImg mounted again does (artretry.go).
+func (a *artwork) take(key string) (release func()) {
+	if key == "" {
+		return func() {}
+	}
+	a.live = true
+	a.refs[key]++
+	if a.refs[key] == 1 {
+		if h := a.held[key]; h != nil {
 			a.shown += h.cost
+			a.peak = max(a.peak, a.shown)
 		}
-		a.tick++
-		h.tick, h.frame = a.tick, a.frame
+		if f := a.failed[key]; f != nil && !a.left[key] {
+			delete(a.failed, key)
+			a.start(key, f.job)
+		}
+		delete(a.left, key)
+	}
+	done := false
+	return func() {
+		if done {
+			return
+		}
+		done = true
+		if a.refs[key]--; a.refs[key] > 0 {
+			return
+		}
+		delete(a.refs, key)
+		if h := a.held[key]; h != nil {
+			a.shown -= h.cost
+		}
+		if a.post != nil {
+			a.left[key] = true
+		}
+		a.trim()
+		a.sweep()
 	}
 }
 
-// room is what the cache is kept under: twice the most a frame of this
-// window has drawn, within artCacheFloor and limit. With no window there is
-// no frame to go by, and it is limit.
+// sweep drops the palettes over their limit and the failures nothing draws
+// (forget), at the window's next turn when there is a window to wait on:
+// what was given back and taken again in the meantime is still drawn.
+func (a *artwork) sweep() {
+	if a.post == nil {
+		a.trimPalettes()
+		a.forget()
+		return
+	}
+	if a.sweeping {
+		return
+	}
+	a.sweeping = true
+	a.post(func() {
+		a.sweeping = false
+		clear(a.left)
+		a.trimPalettes()
+		a.forget()
+	})
+}
+
+// onScreen takes url for the element being made, until its cleanup.
+func (a *artwork) onScreen(url string) {
+	a.window()
+	ui.OnCleanup(a.take(url))
+}
+
+// window takes the post of the window the element being made is in, the
+// first time: what sweep waits on.
+func (a *artwork) window() {
+	if a.post == nil {
+		a.post = ui.Current().Post
+	}
+}
+
+// onScreenAt is onScreen for a URL that changes: the reference moves to
+// each new one, and goes with the element.
+func (a *artwork) onScreenAt(url func() string) {
+	a.window()
+	release := func() {}
+	ui.Watch(url, func(u, _ string) {
+		next := a.take(u)
+		release()
+		release = next
+	})
+	ui.OnCleanup(func() { release() })
+}
+
+// mounted reports whether an element on screen draws key: what artretry.go
+// can ask in place of the frame a key was last asked on.
+func (a *artwork) mounted(key string) bool { return a.refs[key] > 0 }
+
+// used notes that key's bitmap was asked for: the longest unused goes first
+// past the limit. What keeps it is a reference (take).
+func (a *artwork) used(key string) {
+	if h := a.held[key]; h != nil {
+		a.tick++
+		h.tick = a.tick
+	}
+}
+
+// room is what the cache is kept under: twice the most this window has
+// had on screen at once, within artCacheFloor and limit. With no window
+// nothing has been on screen to go by, and it is limit.
 func (a *artwork) room() int64 {
-	if a.frame == 0 {
+	if !a.live {
 		return a.limit
 	}
 	return min(a.limit, max(artCacheFloor, 2*a.peak))
 }
 
-// begin opens frame n, the shell's count of the views built: what the frame
-// before last used and this one doesn't is no longer on screen, and goes if
-// the cache is over its limit.
-func (a *artwork) begin(n uint64) {
-	a.report()
-	a.frame = n
-	a.peak, a.shown = max(a.peak, a.shown), 0
-	a.trim()
-	a.trimPalettes()
-	a.forget()
-	if len(a.waited[0])+len(a.waited[1]) > 0 {
-		a.waited[0], a.waited[1] = a.waited[1], a.waited[0]
-		clear(a.waited[0])
-	}
-}
-
 // trim drops the bitmaps used longest ago until the cache is back under its
-// limit, leaving the ones on screen.
+// limit, leaving the ones on screen (referenced) and the pinned.
 func (a *artwork) trim() {
 	room := a.room()
 	if a.size <= room {
@@ -215,7 +311,7 @@ func (a *artwork) trim() {
 	}
 	var old []string
 	for key, h := range a.held {
-		if h.pinned || a.frame > 0 && h.frame+1 >= a.frame {
+		if h.pinned || a.refs[key] > 0 {
 			continue
 		}
 		old = append(old, key)

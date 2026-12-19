@@ -75,6 +75,15 @@ func TestFailedArtIsRetriedOnFadeImgsBackoff(t *testing.T) {
 				}
 				return a.get(url) != nil
 			}
+			// What draws it is mounted throughout: in mygo 1.0 a mounted
+			// element's reference (take) is what a retry asks after, where
+			// v0.11 asked whether it had asked for it on the frame before
+			// (aria.fm-gt8g).
+			key := url
+			if kind == "frost" {
+				key = "frost:" + url
+			}
+			defer a.take(key)()
 			src.down.Store(true)
 			ask()
 			landed(updates)
@@ -111,6 +120,9 @@ func TestFailedCoverShowsOnceTheRetryLands(t *testing.T) {
 	timer := &backoff{}
 	a.after = timer.after
 	const url = "cover://blip"
+	// The cover and its frost are drawn, by mounted elements (take).
+	defer a.take(url)()
+	defer a.take("frost:" + url)()
 	src.down.Store(true)
 	a.get(url)
 	a.frost(url)
@@ -155,7 +167,7 @@ func TestFailedCoverStartsOverOnTheNextMount(t *testing.T) {
 	timer := &backoff{}
 	s.art.after = timer.after
 	src.down.Store(true)
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	for timer.fire() {
 		settle(tt)
@@ -169,9 +181,9 @@ func TestFailedCoverStartsOverOnTheNextMount(t *testing.T) {
 	if s.art.get("cover://blip") != nil || src.fetches("cover://blip") != 4 {
 		t.Fatalf("the spent cover was asked for again by the same mount (%d attempts)", src.fetches("cover://blip"))
 	}
-	s.nav.back()
+	onShell(s, tt, func() { s.nav.back() })
 	settle(tt)
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	if got := src.fetches("cover://blip"); got != 5 {
 		t.Errorf("%d attempts after the page was opened again, want 5", got)
@@ -190,14 +202,14 @@ func TestFailedCoverIsNotRetriedOnceItsPageIsGone(t *testing.T) {
 	timer := &backoff{}
 	s.art.after = timer.after
 	src.down.Store(true)
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	// The cover's retry is waiting (the hero's frost may be too).
 	if got := src.fetches("cover://blip"); got != 1 || s.art.failed["cover://blip"] == nil || len(timer.due) == 0 {
 		t.Fatalf("%d attempts, failure booked=%v, %d retries waiting; want one attempt and its retry waiting",
 			src.fetches("cover://blip"), s.art.failed["cover://blip"] != nil, len(timer.due))
 	}
-	s.nav.back()
+	onShell(s, tt, func() { s.nav.back() })
 	settle(tt)
 	frames(tt, 3)
 	src.down.Store(false)
@@ -207,7 +219,7 @@ func TestFailedCoverIsNotRetriedOnceItsPageIsGone(t *testing.T) {
 	if got := src.fetches("cover://blip"); got != 1 {
 		t.Fatalf("a retry was made for a page that had gone (%d attempts)", got)
 	}
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	if got := src.fetches("cover://blip"); got != 2 || !coverShown(s, "cover://blip") {
 		t.Errorf("opened again: %d attempts, cover shown=%v; want 2 and shown", got, coverShown(s, "cover://blip"))
@@ -230,14 +242,22 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 	a.scale = 1
 	src.down.Store(true)
 	url := func(i int) string { return fmt.Sprintf("cover://gone-%03d", i) }
-	frame := uint64(1)
 	// Page after page of covers, each up for a few frames while its loads
 	// fail and their retries are spent, then left. The last page stays.
 	const pages, per = 5, 10
+	// What draws a page's covers holds references to them while the page is
+	// up (take): the cover, which its sized ask and its palette go by, and
+	// its frost. Leaving the page gives them back.
+	var release []func()
 	for p := range pages {
+		for _, f := range release {
+			f()
+		}
+		release = release[:0]
+		for i := p * per; i < (p+1)*per; i++ {
+			release = append(release, a.take(url(i)), a.take("frost:"+url(i)))
+		}
 		for f := 0; f < 6; f++ {
-			a.begin(frame)
-			frame++
 			for i := p * per; i < (p+1)*per; i++ {
 				a.get(url(i))
 				a.frost(url(i))
@@ -250,7 +270,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 			landed(updates)
 		}
 	}
-	a.begin(frame)
 	held := func() (failed, asked, nils int) {
 		for _, bmp := range a.m {
 			if bmp == nil {
@@ -272,8 +291,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 	// The page in view keeps its place in the backoff: no new attempts.
 	before := src.fetches(url(pages*per - 1))
 	for range 3 {
-		a.begin(frame)
-		frame++
 		for i := (pages - 1) * per; i < pages*per; i++ {
 			a.get(url(i))
 		}
@@ -284,7 +301,7 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 	}
 	// A forgotten cover asked for again is loaded again, and shows.
 	src.down.Store(false)
-	a.begin(frame)
+	defer a.take(url(0))()
 	if a.get(url(0)) != nil {
 		t.Fatal("a forgotten cover was in hand")
 	}

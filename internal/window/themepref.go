@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/settings"
@@ -115,15 +116,15 @@ func resolveTheme(ref string, ctx resolveContext) resolution {
 // nearly invisible by design, so every theme would look the same. What
 // separates palettes is the ground, the text on it, and the accent.
 type themePreview struct {
-	background      ui.Color
-	card            ui.Color
-	secondary       ui.Color
-	border          ui.Color
-	foreground      ui.Color
-	mutedForeground ui.Color
+	background      style.Color
+	card            style.Color
+	secondary       style.Color
+	border          style.Color
+	foreground      style.Color
+	mutedForeground style.Color
 	// primary is always the brand rose — it is in every theme, which is
 	// the point.
-	primary ui.Color
+	primary style.Color
 }
 
 type themeChoice struct {
@@ -144,19 +145,19 @@ func themeChoices(ctx resolveContext) []themeChoice {
 		// The native palette is globals.css's, not derive's, so it is
 		// listed here rather than computed.
 		preview: themePreview{
-			background:      ui.Hex("#000000"),
-			card:            ui.Hex("#0f0f0f"),
-			secondary:       ui.Hex("#171717"),
-			border:          ui.Hex("#242424"),
-			foreground:      ui.Hex("#fafafa"),
-			mutedForeground: ui.Hex("#999999"),
-			primary:         ui.Hex(theme.BrandPrimary),
+			background:      style.Hex("#000000"),
+			card:            style.Hex("#0f0f0f"),
+			secondary:       style.Hex("#171717"),
+			border:          style.Hex("#242424"),
+			foreground:      style.Hex("#fafafa"),
+			mutedForeground: style.Hex("#999999"),
+			primary:         style.Hex(theme.BrandPrimary),
 		},
 	}}
 	for _, e := range theme.Catalog {
 		rows = append(rows, themeChoice{ref: "builtin:" + e.Doc.Slug, name: e.Doc.Name, mode: e.Doc.Mode, preview: previewFor(e.Doc)})
 	}
-	// Sorted, so the list does not reorder itself between frames.
+	// Sorted, so the list does not reorder itself between reads.
 	for _, slug := range slices.Sorted(maps.Keys(ctx.custom)) {
 		doc := ctx.custom[slug]
 		rows = append(rows, themeChoice{ref: "custom:" + slug, name: doc.Name, mode: doc.Mode, preview: previewFor(doc)})
@@ -179,16 +180,16 @@ func previewFor(doc theme.ThemeDoc) themePreview {
 	if err != nil {
 		// A document the picker lists but derive refuses: show the ground
 		// it claimed rather than a blank tile.
-		return themePreview{background: ui.Hex(doc.Anchors.Background), primary: ui.Hex(theme.BrandPrimary)}
+		return themePreview{background: style.Hex(doc.Anchors.Background), primary: style.Hex(theme.BrandPrimary)}
 	}
 	return themePreview{
-		background:      ui.Hex(derived["background"]),
-		card:            ui.Hex(derived["card"]),
-		secondary:       ui.Hex(derived["secondary"]),
-		border:          ui.Hex(derived["border"]),
-		foreground:      ui.Hex(derived["foreground"]),
-		mutedForeground: ui.Hex(derived["muted-foreground"]),
-		primary:         ui.Hex(theme.BrandPrimary),
+		background:      style.Hex(derived["background"]),
+		card:            style.Hex(derived["card"]),
+		secondary:       style.Hex(derived["secondary"]),
+		border:          style.Hex(derived["border"]),
+		foreground:      style.Hex(derived["foreground"]),
+		mutedForeground: style.Hex(derived["muted-foreground"]),
+		primary:         style.Hex(theme.BrandPrimary),
 	}
 }
 
@@ -197,11 +198,13 @@ func previewFor(doc theme.ThemeDoc) themePreview {
 // Omarchy is selected. It is featureState rather than a shell field, so a
 // theme is one new file and no edit to the shared shell.
 type themeEngine struct {
-	// fade is a picked theme's cross-fade in flight (themefade.go).
-	fade *themeFade
-	ref  string
-	ctx  resolveContext
-	mode string
+	// fade is a picked theme's cross-fade in flight, and fadeLoop the
+	// frame loop that moves it (themefade.go).
+	fade     *themeFade
+	fadeLoop *ui.FrameLoop
+	ref      string
+	ctx      resolveContext
+	mode     string
 	// fallback is resolveTheme's reason, when the theme in use is not the
 	// one stored. Appearance shows it rather than leaving the list looking
 	// like nothing is selected.
@@ -248,10 +251,12 @@ func (s *Shell) followDesktop(on bool) {
 	}
 }
 
-// bootTheme applies the stored theme once the settings have landed. view
-// calls it every frame, before anything reads the tokens and whoever is
+// bootTheme applies the stored theme once the settings have landed. The
+// root calls it once, before anything reads the tokens and whoever is
 // signed in, because the theme is the app's and not the modal's: the modal
-// is only where it is chosen, and the stages wear it too.
+// is only where it is chosen, and the stages wear it too. Until the
+// settings land it follows the revision their load bumps, and applies the
+// theme with the write that brings them (aria.fm-gt8g).
 func (s *Shell) bootTheme() {
 	t := s.theme()
 	if t.booted {
@@ -260,12 +265,31 @@ func (s *Shell) bootTheme() {
 	if doc, ok := readOmarchy(); ok {
 		t.ctx.omarchy = &doc
 	}
-	cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
-		return b.GetSettings(), nil
-	})
-	if !done {
-		return
+	settingsLoad := func() (settings.Settings, bool) {
+		cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
+			return b.GetSettings(), nil
+		})
+		return cfg, done
 	}
-	t.booted = true
-	s.applyTheme(cfg.UI.Theme)
+	// Applied as the root is made, before anything reads the tokens, the
+	// theme needs no revision to show it.
+	mounting := true
+	ui.Watch(s.when(func() bool {
+		if t.booted {
+			return true
+		}
+		_, done := settingsLoad()
+		return done
+	}), func(done, _ bool) {
+		if !done || t.booted {
+			return
+		}
+		cfg, _ := settingsLoad()
+		t.booted = true
+		s.applyTheme(cfg.UI.Theme)
+		if !mounting {
+			s.touch()
+		}
+	})
+	mounting = false
 }

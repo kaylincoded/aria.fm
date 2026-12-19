@@ -52,7 +52,7 @@ func openPrefsInstalledBy(t *testing.T, src updater.InstallSource) (*Shell, *ui.
 	t.Helper()
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.b.(*fixture).source = src
-	s.preferencesOpen = true
+	s.update(func() { s.preferencesOpen = true })
 	settle(tt)
 	return s, tt
 }

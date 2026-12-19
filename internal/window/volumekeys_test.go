@@ -25,7 +25,7 @@ func volumeCalls(calls chan string) int {
 // press, clamped to 0..100, sent at once and only when it moved.
 func TestVolumeByKeyboard(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.st.volume = 50
+	edit(s, tt, func() { s.st.volume = 50 })
 	tt.Frame()
 	drain(calls)
 	press := func(mods ui.Modifiers, key ui.Key) int {
@@ -44,14 +44,14 @@ func TestVolumeByKeyboard(t *testing.T) {
 		t.Errorf("down twice from 60: volume %v, the second sent %d times; want 50, once", s.st.volume, n)
 	}
 	// The ends hold, and a press that moves nothing sends nothing.
-	s.st.volume = 98
+	edit(s, tt, func() { s.st.volume = 98 })
 	if n := press(ui.Ctrl, ui.KeyUp); s.st.volume != 100 || n != 1 {
 		t.Errorf("Ctrl+↑ from 98: volume %v, sent %d times; want 100, once", s.st.volume, n)
 	}
 	if n := press(ui.Ctrl, ui.KeyUp); s.st.volume != 100 || n != 0 {
 		t.Errorf("Ctrl+↑ at 100: volume %v, sent %d times; want nothing", s.st.volume, n)
 	}
-	s.st.volume = 3
+	edit(s, tt, func() { s.st.volume = 3 })
 	if n := press(ui.Ctrl, ui.KeyDown); s.st.volume != 0 || n != 1 {
 		t.Errorf("Ctrl+↓ from 3: volume %v, sent %d times; want 0, once", s.st.volume, n)
 	}
@@ -59,7 +59,7 @@ func TestVolumeByKeyboard(t *testing.T) {
 		t.Errorf("Ctrl+↓ at 0: volume %v, sent %d times; want nothing", s.st.volume, n)
 	}
 	// The arrows alone, and with another modifier, are not the volume.
-	s.st.volume = 50
+	edit(s, tt, func() { s.st.volume = 50 })
 	for _, mods := range []ui.Modifiers{0, ui.Shift, ui.Alt, ui.Ctrl | ui.Shift} {
 		if n := press(mods, ui.KeyUp) + press(mods, ui.KeyDown); s.st.volume != 50 || n != 0 {
 			t.Errorf("↑ and ↓ with modifiers %v: volume %v, sent %d times; want nothing", mods, s.st.volume, n)
@@ -77,25 +77,25 @@ func TestVolumeByKeyboard(t *testing.T) {
 // does, and not while the palette has the keyboard or nobody is signed in.
 func TestVolumeByKeyboardAndWhatIsOpen(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.st.volume = 50
+	edit(s, tt, func() { s.st.volume = 50 })
 	press := func() int {
 		tt.Key(ui.Ctrl, ui.KeyUp)
 		settle(tt)
 		return volumeCalls(calls)
 	}
-	s.preferencesOpen = true
+	edit(s, tt, func() { s.preferencesOpen = true })
 	settle(tt)
 	drain(calls)
 	if n := press(); s.st.volume != 55 || n != 1 || !s.preferencesOpen {
 		t.Errorf("over Preferences: volume %v, sent %d times, Preferences open %v; want 55, once, still open", s.st.volume, n, s.preferencesOpen)
 	}
-	s.preferencesOpen = false
-	s.queueOpen = true
+	edit(s, tt, func() { s.preferencesOpen = false })
+	edit(s, tt, func() { s.queueOpen = true })
 	settle(tt)
 	if n := press(); s.st.volume != 60 || n != 1 {
 		t.Errorf("with the queue open: volume %v, sent %d times; want 60, once", s.st.volume, n)
 	}
-	s.queueOpen = false
+	edit(s, tt, func() { s.queueOpen = false })
 	tt.Key(ui.Ctrl, ui.KeyK)
 	settle(tt)
 	if !s.paletteOpen {
@@ -105,8 +105,8 @@ func TestVolumeByKeyboardAndWhatIsOpen(t *testing.T) {
 	if n := press(); s.st.volume != 60 || n != 0 {
 		t.Errorf("with the palette open: volume %v, sent %d times; want nothing", s.st.volume, n)
 	}
-	s.paletteOpen = false
-	s.acct.signedIn = false
+	edit(s, tt, func() { s.paletteOpen = false })
+	edit(s, tt, func() { s.acct.signedIn = false })
 	settle(tt)
 	drain(calls)
 	if n := press(); s.st.volume != 60 || n != 0 {
@@ -120,7 +120,7 @@ func TestVolumeByKeyboardAndWhatIsOpen(t *testing.T) {
 func TestVolumeByKeyboardLeavesAFocusedSliderItsArrows(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	r := found(t, tt, "Volume")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	if !tt.Focused("Volume") {
 		t.Fatal("setup: the volume slider doesn't have the focus")

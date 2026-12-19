@@ -90,7 +90,7 @@ func TestBannerSilentWhenHealthy(t *testing.T) {
 // a clean cold start never flashes the spinner.
 func TestBannerConnectingWaits(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.acct.session, s.conn.stateSince = string(app.SessionConnecting), tt.Now()
+	s.acct.session, s.conn.stateSince = string(app.SessionConnecting), testNow(tt)
 	settle(tt)
 	if tt.HasText("Connecting to Spotify…") {
 		t.Error("the connecting strip flashed inside the reveal floor")
@@ -108,7 +108,7 @@ func TestBannerReconnecting(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.applySession(app.SessionStatePayload{
 		State: app.SessionReconnecting, Attempt: 2, MaxAttempts: 6, NextRetryInMs: 8000,
-	}, tt.Now())
+	}, testNow(tt))
 	settle(tt)
 	if tt.HasText("Reconnecting to Spotify") {
 		t.Error("the reconnecting strip flashed inside the reveal floor")
@@ -136,7 +136,7 @@ func TestBannerReconnecting(t *testing.T) {
 // Backoff exhausted: the error strip, and a manual retry is the only way on.
 func TestBannerDisconnected(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.applySession(app.SessionStatePayload{State: app.SessionDisconnected}, tt.Now())
+	s.applySession(app.SessionStatePayload{State: app.SessionDisconnected}, testNow(tt))
 	settle(tt)
 	if !tt.HasText("Disconnected from Spotify. Check your network and retry.") {
 		t.Errorf("no disconnected strip: %q", tt.Texts())
@@ -155,7 +155,7 @@ func TestBannerDisconnected(t *testing.T) {
 func TestBannerUnreachable(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.conn.reach = app.ReachStatePayload{
-		State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 12_000, Failures: 6,
+		State: app.ReachLost, LastOKUnixMs: testNow(tt).UnixMilli() - 12_000, Failures: 6,
 	}
 	settle(tt)
 	if !tt.HasText("Can't reach Spotify — retrying. Last response 12s ago.") {
@@ -178,7 +178,7 @@ func TestTransportParksWhenStale(t *testing.T) {
 	if barTime(tt) != "2:30 / 3:40" {
 		t.Fatalf("live, texts %q", tt.Texts())
 	}
-	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 20_000}
+	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: testNow(tt).UnixMilli() - 20_000}
 	settle(tt)
 	if s.transportMode() != transportStale {
 		t.Fatalf("transport is %q", s.transportMode())
@@ -517,16 +517,16 @@ func TestStateScreenshots(t *testing.T) {
 			{"banner-reconnecting", func(s *Shell, tt *ui.Tester) {
 				s.applySession(app.SessionStatePayload{
 					State: app.SessionReconnecting, Attempt: 3, MaxAttempts: 6, NextRetryInMs: 8000,
-				}, tt.Now().Add(-revealReconnecting))
+				}, testNow(tt).Add(-revealReconnecting))
 			}},
 			{"banner-disconnected", func(s *Shell, tt *ui.Tester) {
-				s.applySession(app.SessionStatePayload{State: app.SessionDisconnected}, tt.Now())
+				s.applySession(app.SessionStatePayload{State: app.SessionDisconnected}, testNow(tt))
 			}},
 			{"banner-connecting", func(s *Shell, tt *ui.Tester) {
-				s.acct.session, s.conn.stateSince = string(app.SessionConnecting), tt.Now().Add(-revealConnecting)
+				s.acct.session, s.conn.stateSince = string(app.SessionConnecting), testNow(tt).Add(-revealConnecting)
 			}},
 			{"banner-unreachable", func(s *Shell, tt *ui.Tester) {
-				s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 82_000}
+				s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: testNow(tt).UnixMilli() - 82_000}
 			}},
 			{"sign-out", func(s *Shell, tt *ui.Tester) { s.confirmSignOut = true }},
 			{"whats-new", func(s *Shell, tt *ui.Tester) {

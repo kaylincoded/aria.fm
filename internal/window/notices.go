@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	ariafm "aria.fm"
@@ -42,20 +43,17 @@ func openNoticesFile() error {
 // licenses of everything the app is built with. The TSX had no such row;
 // its packages carried Electron's notices as files, and the native ones
 // carried none.
-func (s *Shell) noticesRow(c *ui.Context) {
+func (s *Shell) noticesRow() {
 	k := &s.k
-	ui.Row(c).Key("notices").PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-		textSM.on(ui.Text(c, "Third-party notices")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		b := ui.ButtonBase(c.Key("open-notices")).Label("View third-party notices")
-		if b.Clicked() {
-			s.showNotices()
-		}
+	ui.Row().Key("notices").Style(style.Padding(8, 0, 8, 0), style.Justify(style.SpaceBetween), style.Gap(16),
+		style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		textSM.on(ui.Text("Third-party notices")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
+		// The link underlines while the button is hovered: the button is
+		// the group its text follows (aria.fm-gt8g).
+		b := ui.ButtonBase().Key("open-notices").Label("View third-party notices").Group()
+		b.OnClick(s.showNotices)
 		b.Children(func() {
-			l := textSM.on(ui.Text(c, "View")).TextColor(k.Primary)
-			if b.Hovered() {
-				l.Underline()
-			}
+			textSM.on(ui.Text("View")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })), style.GroupHover(style.Underline(true)))
 		})
 	})
 }

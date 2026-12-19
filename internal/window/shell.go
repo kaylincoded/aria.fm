@@ -6,6 +6,7 @@ import (
 
 	"aria.fm/internal/theme"
 	"aria.fm/internal/work"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -78,9 +79,9 @@ func itoa(n int) string { return strconv.Itoa(n) }
 func newShell(b Backend, update func(func())) *Shell {
 	s := &Shell{
 		b:          b,
-		update:     update,
+		rev:        newRev(),
+		layerOpens: newLayerOpens(),
 		k:          theme.AriaTokens,
-		art:        newArtwork(update),
 		nav:        newNav(),
 		cache:      map[string]*loaded{},
 		pageStates: map[string]any{},
@@ -88,6 +89,15 @@ func newShell(b Backend, update func(func())) *Shell {
 		tab:        "songs",
 	}
 	s.st.volume = 100
+	// What a goroutine hands to update changes the state on the main
+	// thread, and the revision after it shows the change (aria.fm-gt8g).
+	s.update = func(fn func()) {
+		update(func() {
+			fn()
+			s.touch()
+		})
+	}
+	s.art = newArtwork(s.update)
 	return s
 }
 
@@ -126,151 +136,150 @@ func (s *Shell) do(name, failMsg string, fn func() error) {
 	})
 }
 
-func (s *Shell) view(c *ui.Context) {
-	k := &s.k
-	w, _ := c.Size()
-	s.beginFrame()
-	// The rig log's reading of this frame, when it is on (rig.go).
-	s.rig.begin(c.Now(), s.acct.signedIn)
-	defer s.rig.commit()
-	// The frame's clock, so everything a handler does this frame — pausing
-	// the player, seeking — is anchored to the same instant the view was
-	// drawn at (aria.fm-epux.9).
-	s.now = c.Now()
+func (s *Shell) view() {
+	c := ui.Current()
+	s.post = c.Post
+	if viewMade != nil {
+		viewMade(s)
+	}
+	// The window's width is Shell state: what branches on it follows it
+	// through the revision (PORTING.md, aria.fm-gt8g).
+	size := c.Size()
+	s.winW = ui.Untrack(func() float32 { return size.Get().Width })
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+		s.winW = w
+		s.touch()
+	})
 	// The stored theme is the app's, whoever is signed in: it is applied
 	// before anything reads the tokens, the stages included, as App.tsx
 	// applies it on mount (aria.fm-i24e.19.30).
 	s.bootTheme()
-	// A picked theme's cross-fade sets this frame's tokens before anything
-	// reads them (themefade.go).
-	s.stepThemeFade(c)
-	themeForeground = s.k.Foreground
-	if s.pendingClipboard != "" {
-		c.WriteClipboard(s.pendingClipboard)
-		s.pendingClipboard = ""
-	}
-	s.warmAccount()
-	s.evictPendingPlay(c)
-	// The bar's clock moves only while something plays; paused, the window
-	// asks for no frames at all. The seek line glides from its own Draw,
-	// which paints without building the view, so the only thing a frame is
-	// needed for here is the timestamp beside it — once a second, which is
-	// the finest anything legible there changes (aria.fm-yvdb).
-	s.syncGlide(c.Now())
-	if s.st.clk.running && !s.st.dragging {
-		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
-	}
-	root := s.body(ui.Column(c).Fill().Background(k.Background))
+	themeInk = &s.k
+	// The clock: set now, moved by every handler (act) and, while
+	// something plays, once a second (tickClock).
+	s.now = c.Now()
+	ui.Watch(s.when(func() bool { return s.st.clk.running && !s.st.dragging }), func(on, _ bool) {
+		if on {
+			s.tickClock()
+		}
+	})
+	// What the v0.11 root did every frame runs after every write instead,
+	// before the revision that shows it (reactive.go's housekeep).
+	s.housekeep()
+	// After each frame the window presents, the bookkeeping that v0.11 did
+	// as a frame began and ended: the rig log's readings become the last
+	// frame drawn (rig.go), the artwork cache says what it holds when
+	// ARIA_ART_LOG asks (artlog.go), and the count of presented frames that
+	// tells a failed load's holders apart moves on (load.go). It asks for
+	// no frames itself.
+	ui.AfterFrame(func() {
+		s.presented++
+		s.rig.frame(c.Now(), s.acct.signedIn)
+		s.art.report()
+	})
+	k := &s.k
+	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill),
+		style.Background(bind(s, func() style.Color { return k.Background }))))
 	// The painter tells the artwork cache the window's scale (artsize.go).
 	s.art.watch(root)
 	// Space is the transport's wherever the focus is, as the 0.8.x app's
-	// window keydown handler took it before any button: claimed on the root, an
-	// element around every focus, it reaches no focused button or slider
-	// (a focused one would take it before the window's shortcuts, and the
-	// last thing clicked would be clicked again). A text input still types
-	// it. An element's shortcut answers only with the focus inside it, so
-	// with nothing focused — the app just opened, or after a click that
-	// keeps no focus, as the seek line's — the window takes it.
-	//
-	// Only signed in: signed out the 0.8.x app bound no keys at all, and Space
-	// presses the stage's focused button (aria.fm-i24e.19.47).
-	s.spacePressed = s.acct.signedIn && (bare(root, ui.KeySpace) || bare(c, ui.KeySpace))
-	s.globalShortcuts(c)
-	s.focusTheme(c)
-	s.readLights(c)
+	// window keydown handler took it before any button: claimed on the
+	// root, an element around every focus, it reaches no focused button or
+	// slider. A text input still types it. Only signed in: signed out the
+	// 0.8.x app bound no keys at all, and Space presses the stage's focused
+	// button (aria.fm-i24e.19.47). shortcuts.go's spaceKey answers it.
+	s.spaceKey(root)
+	s.globalShortcuts()
+	s.focusTheme()
+	s.readLights()
 	root.Children(func() {
-		// Signed out, or with no credential for the service, the stage
-		// takes the whole window with no chrome (stages.go). Toasts live
-		// above App, so they survive.
-		if s.stage(c, w) {
-			// Zoom works before sign-in, so its chords and its readout do
-			// too: App.tsx binds them outside the signed-in keymap and
-			// renders ZoomHud on both stages, over the toasts.
-			s.drawToasts(c)
-			s.zoomHud(c, w)
-			return
-		}
-		// On macOS with the rail, the back bar is one title strip across
-		// the top, clear of the traffic lights (darwin.go).
-		on := s.titleStrip(w)
-		s.stripOn = on
-		if on {
-			s.backBar(c, w, !s.lyricsOpen)
-		}
-		// The row, the content column and the page stack inside it are
-		// keyed, so each is the same element whatever is drawn before it
-		// this frame: the title strip above the row, the sidebar beside the
-		// column (gone below xs), the connection banner and the back bar
-		// over the stack. By position the column was child 1 above 520px
-		// and child 0 below, and MyGo dropped all it kept under it: a
-		// page's scroll, the keyboard focus, and the page it had drawn,
-		// which lingered beside the new one for its exit
-		// (aria.fm-i24e.19.41).
-		ui.Row(c.Key("content-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if w >= bpXS {
-				s.sidebar(c, w, s.sidebarCollapsed(w), false)
-				// Placed by hand, the sidebar's edge stands over the column
-				// beside it, so the edge is pressed and not what is under.
-				s.sidebarEdge(c, w)
-			}
-			ui.Column(c.Key("content")).Grow(1).MinWidth(0).Children(func() {
-				s.connectionBanner(c, w)
-				if !s.lyricsOpen {
-					if !on {
-						s.backBar(c, w, true)
-					}
-					s.pageStack(c, w)
-				} else if fn := pages["lyrics"]; fn != nil {
-					fn(s, c, route{kind: "lyrics"}, w)
-				}
-			})
-		})
-		s.nowPlayingBar(c, w)
-		// The side panels stand over the page down to the bar's top, under
-		// the dialogs, menus and toasts; drawn after the bar, they know
-		// where it starts this frame (panels.go, aria.fm-0hrx.25).
-		for _, name := range panelOrder {
-			if fn := panels[name]; fn != nil {
-				fn(s, c, w)
-			}
-		}
-		// The off-canvas nav is z-50 over the queue's z-20, so it is drawn
-		// after it (aria.fm-i24e.19.47).
-		s.navDrawer(c, w)
-		// Toast.tsx's stack is z-50: over the dialogs, and under the palette
-		// (z-60), the sign-out confirm and the zoom readout (z-70) and the
-		// context menu (z-60), which dim it or cover it
-		// (aria.fm-i24e.19.50).
-		for _, over := range []bool{false, true} {
-			for _, name := range overlayOrder {
-				if fn := overlays[name]; fn != nil && overToasts[name] == over {
-					fn(s, c, w)
-				}
-			}
-			if !over {
-				s.drawToasts(c)
-			}
-		}
-		s.drawDates(c)
-		s.drawMenu(c)
+		// Signed out the stage takes the whole window with no chrome
+		// (stages.go). Toasts live above App, so they survive, and zoom
+		// works before sign-in, its chords and its readout too: both are
+		// the shell's own layers, over either (layers.go).
+		ui.Show(s.when(func() bool { return !s.acct.signedIn }), s.signInStage, s.signedInView)
+		s.shellLayers()
 	})
 }
 
-// overToasts names the overlays drawn after the toasts.
-var overToasts = map[string]bool{"palette": true, "sign-out": true, "zoom-hud": true}
+// signedInView is App.tsx's shell: the title strip or back bar, the
+// sidebar beside the content column, the bar under both, then the panels,
+// the drawer, the dialogs and menus over them. The toasts and the zoom
+// readout are the root's, and stack among the dialogs by their ranks
+// (layers.go).
+func (s *Shell) signedInView() {
+	// On macOS with the rail, the back bar is one title strip across the
+	// top, clear of the traffic lights (darwin.go).
+	strip := s.when(func() bool { return s.titleStrip() })
+	ui.Show(strip, func() {
+		s.backBar(s.when(func() bool { return !s.lyricsOpen }))
+	})
+	// The row, the content column and the page stack inside it are keyed,
+	// so each is the same element whatever is drawn before it: by position
+	// the column moved as the sidebar came and went, and MyGo dropped all
+	// it kept under it, a page's scroll and the keyboard focus with it
+	// (aria.fm-i24e.19.41).
+	ui.Row().Key("content-row").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		ui.Show(s.when(func() bool { return s.winW >= bpXS }), func() {
+			s.sidebar(s.when(func() bool { return s.sidebarCollapsed() }), false)
+		})
+		ui.Column().Key("content").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			s.connectionBanner()
+			ui.Show(s.when(func() bool { return !s.lyricsOpen }), func() {
+				ui.Show(s.when(func() bool { return !s.titleStrip() }), func() {
+					s.backBar(func() bool { return true })
+				})
+				s.pageStack()
+			}, func() {
+				if fn := pages["lyrics"]; fn != nil {
+					fn(s, route{kind: "lyrics"})
+				}
+			})
+		})
+		// Placed by hand, the sidebar's edge stands over the column beside
+		// it, so the edge is pressed and not what is under. Made after the
+		// column, it comes after the page in Tab order, as the 0.8.x app's
+		// handle did, not before it (aria.fm-gt8g).
+		ui.Show(s.when(func() bool { return s.winW >= bpXS }), s.sidebarEdge)
+	})
+	s.nowPlayingBar()
+	// The side panels stand over the page down to the bar's top, under the
+	// dialogs, menus and toasts (panels.go, aria.fm-0hrx.25).
+	for _, name := range panelOrder {
+		if fn := panels[name]; fn != nil {
+			fn(s)
+		}
+	}
+	// The off-canvas nav is z-50 over the queue's z-20, so it is made
+	// after it (aria.fm-i24e.19.47).
+	s.navDrawer()
+	// The dialogs, each stacked by its rank among the toasts and the zoom
+	// readout, which the root makes (layers.go, aria.fm-i24e.19.50).
+	for _, name := range overlayOrder {
+		if fn := overlays[name]; fn != nil {
+			fn(s)
+		}
+	}
+	s.drawDates()
+	s.drawMenu()
+}
+
+// viewMade hears each Shell's root made; nil but in tests, whose harness
+// lands background work through the window's post.
+var viewMade func(s *Shell)
 
 // panels are side panels beside the page (the queue); overlays are the
 // dialogs and stages drawn over everything (preferences, credits, sign-out,
 // what's new), in overlayOrder. Their files register them in init.
 var (
-	panels       = map[string]func(s *Shell, c *ui.Context, w float32){}
-	overlays     = map[string]func(s *Shell, c *ui.Context, w float32){}
+	panels       = map[string]func(s *Shell){}
+	overlays     = map[string]func(s *Shell){}
 	overlayOrder []string
 )
 
-func registerPanel(name string, fn func(s *Shell, c *ui.Context, w float32)) { panels[name] = fn }
+func registerPanel(name string, fn func(s *Shell)) { panels[name] = fn }
 
-func registerOverlay(name string, fn func(s *Shell, c *ui.Context, w float32)) {
+func registerOverlay(name string, fn func(s *Shell)) {
 	overlays[name] = fn
 	overlayOrder = append(overlayOrder, name)
 }
@@ -278,151 +287,162 @@ func registerOverlay(name string, fn func(s *Shell, c *ui.Context, w float32)) {
 // pageStack is PageStack.tsx with App.tsx's base under it: the detail
 // routes stacked above the persisted Library/Search base, which stays
 // built so its scroll and its loaded data survive a detail page. A push
-// cross-fades the new card in with a short nudge from the right and fades
-// the base out; a pop reverses it. Both ride one clock, so the opacities
-// always sum to one (aria.fm-epux.9).
-func (s *Shell) pageStack(c *ui.Context, w float32) {
-	details := s.nav.details()
-	covered := len(details) > 0
-	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{} })
-	s.navTransitioning = false
-	ui.Box(c.Key("page-stack")).Grow(1).MinHeight(0).Clip().Children(func() {
+// fades the new card in with a short nudge from the right and fades the
+// base out; a pop reverses it (aria.fm-epux.9). In 1.0 the base and each
+// card are made once and kept while their route is in the stack; what
+// changes is their opacity, which stackFade animates, and whether they
+// take input (aria.fm-gt8g).
+func (s *Shell) pageStack() {
+	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{baseWhole: ui.NewSignal(false)} })
+	covered := s.when(func() bool { return len(s.nav.details()) > 0 })
+	blocked := bind(s, s.blockedState)
+	ui.Box().Key("page-stack").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		// The hero photo behind the detail pages, painted once for the
 		// whole stack rather than per page (aria.fm-epux.3,
 		// component_hero.go). The route it draws is held while the last
 		// card leaves, as PageStack's backdropKey is, or it would lose its
-		// photo on the way out.
-		//
-		// It never fades itself: it holds the living-color field, which
-		// reads what is behind it, and MyGo paints a faded element holding
-		// such an effect flat, each thing in it faded on its own, not as
-		// one layer. Faded as a whole, the photo showed through its own
-		// fading scrim, and the backdrop brightened on the way to the
-		// library before it went (aria.fm-8gdy). The base, opaque, carries
-		// the cross-fade over it instead, on the same clock, and the
-		// backdrop is hidden once the base is whole again.
-		blocked := s.blockedState()
-		if covered {
-			m.backdrop = s.nav.current()
-		}
-		if m.backdrop.kind != "" {
-			gone := !covered && m.baseWhole
-			hero := ui.Box(c).Key("hero-layer").Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
-			hero.Hidden(gone).Children(func() { s.heroBackdrop(c, m.backdrop) })
-			if gone {
-				// The last card has left: PageStack renders nothing and its
-				// HeroBackdropLayer unmounts, fade state and all, so the
-				// next hero has nothing to fade from and shows at once,
-				// rather than rising out of the last page's.
+		// photo on the way out. It never fades itself: it holds the
+		// living-color field, which MyGo paints flat when faded; the
+		// opaque base carries the cross-fade over it instead, and the
+		// backdrop is hidden once the base is whole again (aria.fm-8gdy).
+		backdrop := bind(s, func() route {
+			if covered() {
+				m.backdrop = s.nav.current()
+			}
+			return m.backdrop
+		})
+		ui.Show(func() bool { return backdrop().kind != "" }, func() {
+			ui.Box().Key("hero-layer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).PassThrough(true).
+				Hidden(func() bool { return !covered() && m.baseWhole.Get() }).
+				Children(func() { s.heroBackdrop(backdrop) })
+		})
+
+		// The base fades only; only the cards move (App.tsx). Once it has
+		// finished fading out it is hidden rather than merely transparent,
+		// for the pointer and for assistive technology both, and it keeps
+		// its state either way.
+		fade := stackFade(func() bool { return !covered() })
+		k := &s.k
+		// The fade and the opaque ground are the section box's, below, not
+		// the base's: a LiveOpacity layer kept painting what it held before
+		// the DynamicOn inside it swapped the section, until the fade ended,
+		// so the old section showed through the whole fade-in. A box made
+		// with the section has no such picture (aria.fm-gt8g.29).
+		base := s.card("base")
+		ui.Watch(func() bool { return !covered() && fade.Settled() }, func(whole, _ bool) {
+			m.baseWhole.Set(whole)
+			if whole && !covered() {
+				// The last card has left: PageStack renders nothing and
+				// its HeroBackdropLayer unmounts, fade state and all, so
+				// the next hero shows at once rather than rising out of
+				// the last page's.
 				m.backdrop = route{}
 				h := s.hero()
 				h.fade, h.shown = heroFade{}, ""
+				s.touch()
 			}
-		}
+		})
+		// 1.0 dims a disabled element; the covered base was never dimmed.
+		base.Disabled(func() bool { return covered() || blocked() != "" }).DimDisabled(false).
+			Hidden(func() bool { return covered() && fade.Settled() }).
+			Children(func() {
+				// The base is the section's primary page; a section switch
+				// makes the new one (nav.go's reset).
+				//
+				// The page that leaves stays in the tree while MyGo plays
+				// out what leaves with it, and stayed painted: a section
+				// switch from a detail page flashed the old section as the
+				// base faded back in (aria.fm-gt8g.29). Each page sits in a
+				// box of the card's size that hides once its section is no
+				// longer the stack's, so the old one is never drawn again.
+				ui.DynamicOn(bind(s, func() route { return s.nav.stack[0] }), func(r route) {
+					s.card("section").
+						Style(style.Background(bind(s, func() style.Color { return k.Background })), ui.LiveOpacity(fade)).
+						Hidden(s.when(func() bool { return s.nav.stack[0].key() != r.key() })).
+						Children(func() { s.page(r) })
+				})
+			})
 
-		// The base fades only; only the cards move (App.tsx). It is opaque,
-		// the window's ground, so its fade is the cross-fade with the hero
-		// under it. Once it has finished fading out it is hidden rather
-		// than merely transparent, which is what the 0.8.x app's cover did
-		// for the pointer and for assistive technology both, and it keeps
-		// its state either way.
-		base := s.card(c, "base").Background(s.k.Background)
-		base.Opacity(stackFade(base, !covered))
-		settled := base.Settled("fade")
-		m.baseWhole = !covered && settled
-		s.navTransitioning = s.navTransitioning || !settled
-		base.Disabled(covered || blocked != "").Hidden(covered && settled).
-			Children(func() { s.page(c, s.nav.stack[0], w) })
-
-		// The front card is the topmost one: it is interactive, opaque and
-		// at rest. Everything under it has faded out.
-		//
-		// The cards have a layer of their own over the hero's. A card that
-		// leaves (Back, or the sidebar's Library) goes as MyGo's copy of it,
-		// which paints under the live elements beside it: beside the hero
-		// layer, it went under the photo, itself fading out on the same
-		// clock, so the page vanished and then rose back into view as the
-		// photo cleared, on its way out (aria.fm-xgg0). In here it has only
-		// the other cards beside it. The layer lets the pointer through to
-		// the base where no card is.
-		ui.Box(c.Key("cards")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
-			for i, r := range details {
-				front := i == len(details)-1
-				card := s.card(c, r.slot())
-				if !reduceMotion(c) {
-					card.Transition(pageTransition)
+		// The cards have a layer of their own over the hero's, so a card
+		// that leaves goes under the other cards and not under the photo
+		// (aria.fm-xgg0). The layer lets the pointer through to the base
+		// where no card is.
+		ui.Box().Key("cards").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).PassThrough(true).Children(func() {
+			ui.For(bind(s, s.nav.details), route.slot, func(r route) {
+				front := s.when(func() bool {
+					d := s.nav.details()
+					return len(d) > 0 && d[len(d)-1].slot() == r.slot()
+				})
+				card := s.card(r.slot())
+				if !reduceMotion() {
+					card.Style(pageCard)
 				}
-				card.Opacity(stackFade(card, front))
-				settled := card.Settled("fade") && !card.Transitioning()
-				s.navTransitioning = s.navTransitioning || !settled
-				card.Disabled(!front).Hidden(!front && settled)
-				// A card that has faded out under another is hidden, and its
-				// page isn't built: a long page one down the stack cost every
-				// frame of the one in front (aria.fm-i24e.19.9). What it keeps
-				// is in its pageState, its scroll with it, so it comes back as
-				// it was left.
-				if front || !settled {
-					card.Children(func() { s.page(c, r, w) })
-				}
-			}
+				fade := cardFade(front)
+				card.Style(ui.LiveOpacity(fade))
+				// A card that has faded out under another is hidden, and
+				// takes no input; it keeps its page, scroll and all, so it
+				// comes back as it was left (aria.fm-i24e.19.9).
+				card.Disabled(func() bool { return !front() }).DimDisabled(false).
+					Hidden(func() bool { return !front() && fade.Settled() }).
+					Children(func() { s.page(r) })
+			})
 		})
 
 		// A terminal account state covers the page stack rather than
 		// hiding it, so the library underneath keeps its scroll
-		// (aria.fm-qdud). It is a sibling drawn last, as App.tsx gives it
-		// z-30 against the card group's z-1: it covers the detail pages
-		// too, and a child of the base would fade out with it.
-		if blocked != "" {
-			s.accountBlocked(c, blocked)
-		}
+		// (aria.fm-qdud): drawn last, it covers the detail pages too.
+		ui.DynamicOn(blocked, func(state string) {
+			if state != "" {
+				s.accountBlocked(state)
+			}
+		})
 	})
 }
 
-// stackMotion is what the page stack keeps between frames: the route the
+// stackMotion is what the page stack keeps across its life: the route the
 // hero layer draws, held while the last card leaves, as PageStack holds
-// its backdropKey for the card it is losing.
+// its backdropKey for the card it is losing, and whether the base stands
+// fully faded in, uncovered, which hides the hero under it.
 type stackMotion struct {
-	backdrop route
-	// baseWhole is whether the base stood fully faded in, uncovered, in
-	// the last frame: the hero under it is hidden from then.
-	baseWhole bool
+	backdrop  route
+	baseWhole *ui.Signal[bool]
 }
 
 // card is one layer of the page stack: the whole content area, clipped,
 // drawing nothing of its own — the window's background is the background.
-func (s *Shell) card(c *ui.Context, key string) ui.Element {
-	return ui.Column(c).Key(key).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip()
+func (s *Shell) card(key string) ui.Element {
+	return ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Overflow(style.Clip))
 }
 
 // page draws a route, or says that nothing draws it yet.
-func (s *Shell) page(c *ui.Context, r route, w float32) {
+func (s *Shell) page(r route) {
 	if fn := pages[r.kind]; fn != nil {
 		// The page's slot asks for its loads, so a page opened anew fetches
 		// again what failed for an earlier one (load.go).
 		defer s.asking(r.slot())()
-		fn(s, c, r, w)
+		fn(s, r)
 		return
 	}
-	s.detailPlaceholder(c, r)
+	s.detailPlaceholder(r)
 }
 
 // detailPlaceholder is App.tsx's DetailPlaceholder: a route no page draws.
-func (s *Shell) detailPlaceholder(c *ui.Context, r route) {
+func (s *Shell) detailPlaceholder(r route) {
 	k := &s.k
-	ui.Column(c).Padding(24, 24+scrollGutter, 24, 24).Children(func() {
-		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
-			text10.on(ui.Text(c, strings.ToUpper(r.kind))).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
-			text2XL.on(ui.Text(c, "Coming soon")).FontWeight(300).Margin(4, 0, 0, 0)
-			textXS.on(ui.Text(c, "id: "+r.id).Font(fontMono)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Margin(4, 0, 0, 0)
+	ui.Column().Style(style.Padding(24, 24+scrollGutter, 24, 24)).Children(func() {
+		ui.Column().Style(style.Margin(0, 0, 24, 0)).Children(func() {
+			text10.on(ui.Text(strings.ToUpper(r.kind))).Style(style.LetterSpacing(0.1*text10.px), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })))
+			text2XL.on(ui.Text("Coming soon")).Style(style.FontWeight(300), style.Margin(4, 0, 0, 0))
+			textXS.on(ui.Text("id: "+r.id).Style(style.Font(fontMono))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.Margin(4, 0, 0, 0))
 		})
-		textSM.on(ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.")).TextColor(k.MutedForeground)
+		textSM.on(ui.Text("This " + r.kind + " page lands in a follow-up. Press Esc or Alt+← to go back.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 	})
 }
 
 // globalShortcuts is lib/useGlobalShortcuts.ts's keys that need no page,
 // ported whole in shortcuts.go beside the table they come from
 // (aria.fm-epux.4).
-func (s *Shell) globalShortcuts(c *ui.Context) { s.keymap(c) }
+func (s *Shell) globalShortcuts() { s.keymap() }
 
 // navArtist and the rest are the one place the menus and links navigate
 // from, as the 0.8.x app's callbacks were.
@@ -476,18 +496,29 @@ func (s *Shell) navigate(r route) {
 // Selection has no rule in globals.css, so it stays MyGo's dark highlight
 // on every desktop. The desktop's text size is not appearance and still
 // arrives, in FontSize.
-func (s *Shell) focusTheme(c *ui.Context) {
+//
+// v0.11 set it every frame; here it is set again as the tokens move (a
+// theme change, each step of a fade), as a new value, which is how the
+// window tells a change (aria.fm-gt8g). The desktop's text size is the
+// window's as the root mounts, before this theme replaces the system's:
+// read once, on purpose.
+func (s *Shell) focusTheme() {
+	c := ui.Current()
 	k := &s.k
-	t := &s.uiTheme
-	*t = *ui.DarkTheme()
-	t.FontSize = c.Theme().FontSize
-	t.Font, t.Text, t.Background = fontSans, k.Foreground, k.Background
-	t.Focus = theme.WithAlpha(k.Ring, 0.6)
-	t.Inverse, t.InverseText = k.Foreground, k.Background
-	t.Scrollbar = k.Border
-	t.TextMuted = theme.WithAlpha(k.MutedForeground, 0.6)
-	t.Accent, t.Border = k.Foreground, k.Border
-	c.SetTheme(t)
+	size := ui.Untrack(func() float32 { return c.Theme().FontSize })
+	ui.Watch(bind(s, func() theme.Tokens { return *k }), func(_, _ theme.Tokens) {
+		t := new(ui.Theme)
+		*t = *ui.DarkTheme()
+		t.FontSize = size
+		t.Font, t.Text, t.Background = fontSans, k.Foreground, k.Background
+		t.Focus = theme.WithAlpha(k.Ring, 0.6)
+		t.Inverse, t.InverseText = k.Foreground, k.Background
+		t.Scrollbar = k.Border
+		t.TextMuted = theme.WithAlpha(k.MutedForeground, 0.6)
+		t.Accent, t.Border = k.Foreground, k.Border
+		s.uiTheme = *t
+		c.SetTheme(t)
+	})
 }
 
 // sidebarPageNeed is the least room the labeled sidebar leaves the page:
@@ -500,21 +531,22 @@ const sidebarPageNeed = bpMD - sidebarW
 // keeps sidebarPageNeed beside them, whether the listener chose them or
 // "auto" did; where it can't, Expand lays them over the page as the
 // drawer (aria.fm-0hrx.33).
-func (s *Shell) sidebarCollapsed(w float32) bool {
-	return s.sidebarMode == "rail" || w-s.sidebarWidth(w) < sidebarPageNeed
+func (s *Shell) sidebarCollapsed() bool {
+	return s.sidebarMode == "rail" || s.winW-s.sidebarWidth() < sidebarPageNeed
 }
 
 // pageWidth is the width a primary page is drawn in: the window's, less
 // the sidebar beside it. A page's breakpoints are the window's, as the
 // TSX's are; this is for what has to fit.
-func (s *Shell) pageWidth(w float32) float32 {
+func (s *Shell) pageWidth() float32 {
+	w := s.winW
 	switch {
 	case w < bpXS:
 		return w
-	case s.sidebarCollapsed(w):
+	case s.sidebarCollapsed():
 		return w - railW
 	}
-	return w - s.sidebarWidth(w)
+	return w - s.sidebarWidth()
 }
 
 // navDrawer is App.tsx's off-canvas nav below xs: the full sidebar over the
@@ -528,29 +560,29 @@ func (s *Shell) pageWidth(w float32) float32 {
 // stacks by drawing order alone, and the panels are drawn at the window's
 // root after the bar, whose top they stop at, so the drawer is drawn after
 // them, at the root too, and stops where the bar starts this frame
-// (barNow) instead of being a child of the row. Nothing is above the row below xs: the title strip
+// (barTop) instead of being a child of the row. Nothing is above the row below xs: the title strip
 // needs xs.
-func (s *Shell) navDrawer(c *ui.Context, w float32) {
+func (s *Shell) navDrawer() {
 	// The drawer also stands over the page where the labels can't stand
 	// beside it (aria.fm-0hrx.33); it closes once they can.
-	if w >= bpXS && !s.sidebarCollapsed(w) {
-		s.navOpen = false
-	}
-	if !s.navOpen {
-		return
-	}
-	k := &s.k
-	ui.Row(c).Key("nav-drawer").Absolute().Top(0).Left(0).Right(0).Bottom(s.barNow).AlignItems(ui.Stretch).Children(func() {
-		scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(theme.WithAlpha(k.Scrim, 0.6)).Label("Close navigation")
-		if scrim.Clicked() {
+	ui.Watch(s.when(func() bool { return s.winW >= bpXS && !s.sidebarCollapsed() }), func(roomy, _ bool) {
+		if roomy && s.navOpen {
 			s.navOpen = false
+			s.touch()
 		}
-		// Absolute too, so it stacks over the scrim; stretched by its own
-		// top and bottom.
-		ui.Row(c).Key("drawer").Absolute().Top(0).Left(0).Bottom(0).AlignItems(ui.Stretch).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			s.sidebar(c, w, false, true)
+	})
+	k := &s.k
+	ui.Show(s.when(func() bool { return s.navOpen }), func() {
+		ui.Row().Key("nav-drawer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0),
+			style.Bottom(s.barTop), style.Align(style.Stretch)).Children(func() {
+			ui.ButtonBase().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
+				style.Background(bind(s, func() style.Color { return theme.WithAlpha(k.Scrim, 0.6) }))).Label("Close navigation").
+				OnClick(s.act(func() { s.navOpen = false }))
+			// Absolute too, so it stacks over the scrim; stretched by its
+			// own top and bottom.
+			ui.Row().Key("drawer").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Bottom(0), style.Align(style.Stretch), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+				s.sidebar(func() bool { return false }, true)
+			})
 		})
 	})
 }

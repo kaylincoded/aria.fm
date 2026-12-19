@@ -15,7 +15,7 @@ import (
 
 func TestQueuePanelClosesWhenTheSessionEnds(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.queueOpen = true
+	edit(s, tt, func() { s.queueOpen = true })
 	settle(tt)
 	if !tt.HasText("Queue") {
 		t.Fatal("the panel didn't open")
@@ -43,7 +43,7 @@ func TestQueuePanelClosesWhenTheSessionEnds(t *testing.T) {
 // queued, or tracks queued with nothing loaded.
 func TestQueuePanelStaysWhileThereIsContent(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.queueOpen = true
+	edit(s, tt, func() { s.queueOpen = true })
 	settle(tt)
 	e := pbEmitter(s)
 	e.Emit(app.WireEvent("queue:state", (*types.Queue)(nil)))

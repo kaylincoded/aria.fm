@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -15,7 +16,7 @@ import (
 func TestEmphFollowsTheTheme(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
 	for _, ref := range []string{"builtin:nord", "builtin:gruvbox-dark", "builtin:dracula"} {
-		s.applyTheme(ref)
+		onShell(s, tt, func() { s.applyTheme(ref) })
 		settle(tt)
 		if s.k.Foreground == theme.AriaTokens.Foreground {
 			t.Fatalf("%s has the default theme's foreground: it can't tell the two apart", ref)
@@ -24,12 +25,12 @@ func TestEmphFollowsTheTheme(t *testing.T) {
 		if len(spans) != 3 {
 			t.Fatalf("spans: %d", len(spans))
 		}
-		if spans[1].Color != s.k.Foreground {
-			t.Errorf("%s: emphasized run drawn in %v, the theme's foreground is %v", ref, spans[1].Color, s.k.Foreground)
+		if spanInk(spans[1]) != s.k.Foreground {
+			t.Errorf("%s: emphasized run drawn in %v, the theme's foreground is %v", ref, spanInk(spans[1]), s.k.Foreground)
 		}
 		// The run that isn't emphasized keeps the ink it was given.
-		if spans[2].Color != s.k.MutedForeground {
-			t.Errorf("%s: the rest of the line drawn in %v, not the ink %v", ref, spans[2].Color, s.k.MutedForeground)
+		if spanInk(spans[2]) != s.k.MutedForeground {
+			t.Errorf("%s: the rest of the line drawn in %v, not the ink %v", ref, spanInk(spans[2]), s.k.MutedForeground)
 		}
 	}
 }
@@ -39,7 +40,7 @@ func TestEmphFollowsTheTheme(t *testing.T) {
 // default theme's (aria.fm-i24e.19.36).
 func TestEmphOnScreenFollowsTheTheme(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
-	s.applyTheme("builtin:solarized-dark")
+	onShell(s, tt, func() { s.applyTheme("builtin:solarized-dark") })
 	settle(tt)
 	if s.k.Foreground == theme.AriaTokens.Foreground {
 		t.Fatal("solarized-dark has the default theme's foreground")
@@ -65,20 +66,24 @@ func TestEmphOnScreenFollowsTheTheme(t *testing.T) {
 func TestEmphFollowsAThemeFade(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
 	from := s.k.Foreground
-	s.fadeTheme("builtin:solarized-dark")
+	onShell(s, tt, func() { s.fadeTheme("builtin:solarized-dark") })
 	tt.Advance(themeFadeDur / 2)
 	tt.Frame()
 	mid := s.k.Foreground
 	if mid == from || s.theme().fade == nil {
 		t.Fatalf("not mid-fade: foreground %v, from %v", mid, from)
 	}
-	if got := emphSpans("Dayseeker", "day", s.k.MutedForeground, true)[1].Color; got != mid {
+	if got := spanInk(emphSpans("Dayseeker", "day", s.k.MutedForeground, true)[1]); got != mid {
 		t.Errorf("mid-fade the emphasized run is %v, the frame's foreground is %v", got, mid)
 	}
 }
 
+// spanInk is the text color a span's style sets: what v0.11's Span held
+// as its Color field, which mygo 1.0 folds into the span's Style.
+func spanInk(sp ui.Span) style.Color { return style.Resolve(sp.Style).TextColor() }
+
 // countColor is how many pixels of area are exactly c.
-func countColor(img *image.RGBA, area image.Rectangle, c ui.Color) int {
+func countColor(img *image.RGBA, area image.Rectangle, c style.Color) int {
 	n := 0
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {

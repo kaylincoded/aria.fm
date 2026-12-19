@@ -128,9 +128,13 @@ func TestNarrowFoldsYourListeningAndRemembersIt(t *testing.T) {
 	open := func() (*Shell, *ui.Tester) {
 		s, tt, _ := newTestShell(t, 420, 900, false)
 		s.uiPrefs = loadUIPrefs(path)
+		retouch(s)
 		s.applyUIPrefs()
+		retouch(s)
 		s.b.(*fixture).stats.plays = statsWeek
+		retouch(s)
 		s.navigate(dayseeker)
+		retouch(s)
 		restPage(tt)
 		return s, tt
 	}
@@ -210,18 +214,20 @@ func headerHeights(t *testing.T, w int, listeners int64, own *history.Own) (head
 	if err != nil {
 		t.Fatal(err)
 	}
-	height := func(build func(c *ui.Context)) float32 {
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Children(func() {
-				build(c)
-				ui.Text(c, "END")
+	height := func(build func()) float32 {
+		tt := ui.NewTester(func() {
+			ui.Column().Children(func() {
+				build()
+				ui.Text("END")
 			})
-		}, w, 900)
+		}, float32(w), 900)
 		tt.Frame()
 		return place(t, tt, "END").Y
 	}
-	header = height(func(c *ui.Context) { s.artistHeader(c, a, listeners, own, float32(w)) })
-	skeleton = height(func(c *ui.Context) { s.artistHeaderSkeleton(c, float32(w)) })
+	// The header reads the window's width from the Shell, which s's own
+	// window, w wide, keeps (aria.fm-gt8g).
+	header = height(func() { s.artistHeader(a, listeners, own) })
+	skeleton = height(func() { s.artistHeaderSkeleton() })
 	return header, skeleton
 }
 
@@ -281,7 +287,9 @@ func TestLongFiguresAreNeverCut(t *testing.T) {
 		s, tt, _ := newTestShell(t, w, 900, false)
 		s.b = bigNumbers{s.b}
 		s.artistOwnOpen = folded
+		retouch(s)
 		s.navigate(dayseeker)
+		retouch(s)
 		restPage(tt)
 		return s, tt
 	}
@@ -295,7 +303,7 @@ func TestLongFiguresAreNeverCut(t *testing.T) {
 		s, tt := open(w, true)
 		sawNarrow = sawNarrow || tt.HasText("Your listening")
 		strip := stripOf(t, tt)
-		if right := s.pageWidth(float32(w)); strip.X+strip.W > float32(w)-24-scrollGutter+0.5 || strip.X < float32(w)-right {
+		if right := s.pageWidth(); strip.X+strip.W > float32(w)-24-scrollGutter+0.5 || strip.X < float32(w)-right {
 			t.Errorf("at %d the strip at %+v leaves the page", w, strip)
 		}
 		for _, text := range stats {
@@ -319,7 +327,9 @@ func TestNothingPlayedIsTheListenersAlone(t *testing.T) {
 	for _, w := range []int{1280, 900, 420} {
 		s, tt, _ := newTestShell(t, w, 900, false)
 		s.b.(*fixture).stats.plays = func(time.Time) []history.Play { return nil }
+		retouch(s)
 		s.navigate(dayseeker)
+		retouch(s)
 		restPage(tt)
 		if tt.HasText("Your listening") || tt.HasText("See in Stats") || tt.HasText("your plays") {
 			t.Errorf("at %d nothing was played and the header says %q", w, tt.Texts())
@@ -348,8 +358,11 @@ func TestArtistStripShots(t *testing.T) {
 	}{{"1280", 1280, false}, {"medium-" + strconv.Itoa(medium), medium, false}, {"420-closed", 420, false}, {"420-open", 420, true}} {
 		s, tt, _ := newTestShell(t, c.w, 900, false)
 		s.b.(*fixture).stats.plays = statsWeek
+		retouch(s)
 		s.artistOwnOpen = c.open
+		retouch(s)
 		s.navigate(dayseeker)
+		retouch(s)
 		restPage(tt)
 		shot(t, tt, "artist-f-"+c.name)
 	}

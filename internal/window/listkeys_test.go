@@ -23,25 +23,29 @@ func TestListsSurviveARepeatedID(t *testing.T) {
 	}{
 		{"artist top tracks (the same URI twice)", func(rb *rowsBackend, s *Shell) {
 			rb.top = []types.Track{dup, dup}
-			s.navigate(route{kind: "artist", id: fixtureArtistID})
+			s.update(func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 		}, dup.Name, 2},
 		{"artist albums (one id, two names)", func(rb *rowsBackend, s *Shell) {
 			rb.artistAlbums = []types.Album{
 				{ID: "same", Name: "One", AlbumType: "album", ReleaseDate: "2020"},
 				{ID: "same", Name: "Two", AlbumType: "album", ReleaseDate: "2021"},
 			}
-			s.navigate(route{kind: "artist", id: fixtureArtistID})
+			s.update(func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 		}, "", 0},
 		{"related artists (the same id twice)", func(rb *rowsBackend, s *Shell) {
 			rb.related = []types.Artist{{ID: "r", Name: "Related Twice"}, {ID: "r", Name: "Related Twice"}}
-			s.navigate(route{kind: "artist", id: fixtureArtistID})
+			s.update(func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 		}, "Related Twice", 2},
 		{"Liked Songs (the same track twice in one page)", func(rb *rowsBackend, s *Shell) {
-			s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: dup}, {Track: fixtureSongs[1]}, {Track: dup}}, Total: 3})
+			s.update(func() {
+				s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: dup}, {Track: fixtureSongs[1]}, {Track: dup}}, Total: 3})
+			})
 		}, dup.Name, 2},
 		{"Liked Songs (two tracks with no URI)", func(rb *rowsBackend, s *Shell) {
 			a, b := types.Track{Name: "Local File"}, types.Track{Name: "Local File"}
-			s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: a}, {Track: b}}, Total: 2})
+			s.update(func() {
+				s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: a}, {Track: b}}, Total: 2})
+			})
 		}, "Local File", 2},
 	}
 	for _, tc := range cases {

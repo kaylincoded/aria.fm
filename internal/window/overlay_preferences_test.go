@@ -18,9 +18,27 @@ import (
 func openPrefs(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
-	s.preferencesOpen = true
+	handled(s, tt, func() { s.preferencesOpen = true })
 	settle(tt)
 	return s, tt, calls
+}
+
+// handled runs fn on the window's main thread as a handler does (s.act):
+// what it writes is seen by the revision after it. A test that changes
+// Shell state outside the UI does it through here, where v0.11's next frame
+// read the fields afresh (PORTING.md, aria.fm-gt8g).
+func handled(s *Shell, tt *ui.Tester, fn func()) {
+	s.post(s.act(fn))
+	tt.Frame()
+}
+
+// clockNow is the window's clock: v0.11's tt.Now, read on the main thread
+// at the frame it runs.
+func clockNow(s *Shell, tt *ui.Tester) time.Time {
+	var at time.Time
+	s.post(func() { at = ui.Current().Now() })
+	tt.Frame()
+	return at
 }
 
 // clickToggle presses the switch at the right end of the preference row
@@ -34,7 +52,7 @@ func clickToggle(t *testing.T, tt *ui.Tester, w float32, title string) {
 		t.Fatalf("no row named %q: %q", title, tt.Texts())
 	}
 	dialog := min(720, w*0.9)
-	tt.ClickAt((w-dialog)/2+dialog-20-18, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: (w-dialog)/2 + dialog - 20 - 18, Y: r.Y + r.H/2})
 }
 
 // labeledCount is how many elements carry s exactly: a tab shows twice
@@ -78,7 +96,7 @@ func TestPreferencesChordToggles(t *testing.T) {
 		t.Errorf("the chord didn't close it: open %v", s.preferencesOpen)
 	}
 	// And Escape closes it too.
-	s.preferencesOpen = true
+	handled(s, tt, func() { s.preferencesOpen = true })
 	settle(tt)
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
@@ -184,7 +202,7 @@ func TestCacheTabAppliesAndClears(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	p.draftGiB = 20
+	handled(s, tt, func() { p.draftGiB = 20 })
 	settle(tt)
 	if !tt.HasText("20 GiB") {
 		t.Errorf("the readout didn't follow the slider: %q", tt.Texts())
@@ -371,11 +389,15 @@ func TestNarrowPreferences(t *testing.T) {
 	if tt.HasText("PREFERENCES") {
 		t.Error("the rail caption shows below sm")
 	}
-	if n := labeledCount(tt, "Appearance"); n != 1 {
-		t.Errorf("an inactive tab is labeled below sm (%d elements say \"Appearance\")", n)
+	// MyGo 1.0's Texts leaves out a label its texts already say, so a
+	// labeled tab and a glyph-only one both read once there: the label is
+	// told by the room it takes, the glyph's 14 and the padding's 24 alone
+	// for a tab without one (aria.fm-gt8g).
+	if r := found(t, tt, "Appearance"); r.W > 40 {
+		t.Errorf("an inactive tab is labeled below sm (\"Appearance\" is %v wide)", r.W)
 	}
-	if n := labeledCount(tt, "General"); n != 2 {
-		t.Errorf("the active tab isn't labeled (%d elements say \"General\")", n)
+	if r := found(t, tt, "General"); r.W < 60 {
+		t.Errorf("the active tab isn't labeled (\"General\" is %v wide)", r.W)
 	}
 	// The header is gone too, so close lives in the strip.
 	if _, ok := tt.Find("Close preferences"); !ok {
@@ -393,22 +415,26 @@ func TestPreferencesScreenshots(t *testing.T) {
 		}
 		for _, tab := range []string{"general", "appearance", "playback", "cache", "account", "about"} {
 			s, tt, _ := openPrefs(t, w, h)
-			s.prefs().tab = tab
-			if tab == "playback" {
-				s.prefs().settings.Audio.EQ.Enabled = true
-			}
+			handled(s, tt, func() {
+				s.prefs().tab = tab
+				if tab == "playback" {
+					s.prefs().settings.Audio.EQ.Enabled = true
+				}
+			})
 			settle(tt)
 			shot(t, tt, fmt.Sprintf("prefs-%s-%d", tab, w))
 		}
 	}
 	// And the picker with a light theme selected, which the tiles label.
 	s, tt, _ := openPrefs(t, 1100, 900)
-	s.prefs().tab = "appearance"
-	s.theme().ctx.omarchy = &theme.ThemeDoc{
-		Schema: theme.SchemaVersion, Slug: "omarchy", Name: "Spirited Away", Mode: "dark", Tier: "C", Source: "omarchy",
-		Anchors: theme.ThemeAnchors{Background: "#000107", Foreground: "#cadbe1"},
-	}
-	s.chooseTheme(s.prefs(), "builtin:catppuccin-mocha")
+	handled(s, tt, func() {
+		s.prefs().tab = "appearance"
+		s.theme().ctx.omarchy = &theme.ThemeDoc{
+			Schema: theme.SchemaVersion, Slug: "omarchy", Name: "Spirited Away", Mode: "dark", Tier: "C", Source: "omarchy",
+			Anchors: theme.ThemeAnchors{Background: "#000107", Foreground: "#cadbe1"},
+		}
+		s.chooseTheme(s.prefs(), "builtin:catppuccin-mocha")
+	})
 	settle(tt)
 	shot(t, tt, "prefs-appearance-themed-1100")
 	if !strings.Contains(strings.Join(tt.Texts(), " "), "Omarchy: Spirited Away") {
@@ -481,7 +507,7 @@ func TestSessionUpRefreshesTheCacheReadout(t *testing.T) {
 func TestThemeTileSidebarRunsTheTilesHeight(t *testing.T) {
 	for _, w := range []int{1280, 420} {
 		s, tt, _ := openPrefs(t, w, 800)
-		s.prefs().tab = "appearance"
+		handled(s, tt, func() { s.prefs().tab = "appearance" })
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("prefs-appearance-tiles-%d", w))
 		img := tt.Image()
@@ -542,7 +568,7 @@ func cacheSliderBox(t *testing.T, tt *ui.Tester) ui.Rect {
 // 8 inside the box to 8 inside it, painted as a disc 15 across.
 func TestCacheSliderIsTheStockRange(t *testing.T) {
 	s, tt, _ := openPrefs(t, 1280, 800)
-	s.prefs().tab = "cache"
+	handled(s, tt, func() { s.prefs().tab = "cache" })
 	settle(tt)
 	shot(t, tt, "prefs-cache-slider-1280")
 	box := cacheSliderBox(t, tt)
@@ -598,7 +624,7 @@ func TestCacheSliderIsTheStockRange(t *testing.T) {
 		x    float32
 		want float64
 	}{{box.X + 8, 0}, {box.X + box.W - 8, 50}, {box.X + box.W/2, 25}, {box.X + 1, 0}, {box.X + box.W - 1, 50}} {
-		tt.ClickAt(c.x, cy)
+		tt.ClickAt(ui.Point{X: c.x, Y: cy})
 		settle(tt)
 		if p.draftGiB != c.want {
 			t.Errorf("a click at x=%v set %v GiB, want %v", c.x, p.draftGiB, c.want)
@@ -610,7 +636,7 @@ func TestCacheSliderIsTheStockRange(t *testing.T) {
 		x     float32
 		where string
 	}{{0, box.X + 8, "left"}, {50, box.X + box.W - 8, "right"}} {
-		p.draftGiB = end.gib
+		handled(s, tt, func() { p.draftGiB = end.gib })
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("prefs-cache-slider-%v", end.gib))
 		img = tt.Image()
@@ -677,7 +703,7 @@ func TestEQChangeIsSavedWhenPreferencesCloses(t *testing.T) {
 		do   func(s *Shell, tt *ui.Tester)
 	}{
 		{"Escape", func(s *Shell, tt *ui.Tester) { tt.Key(0, ui.KeyEscape) }},
-		{"the scrim", func(s *Shell, tt *ui.Tester) { tt.ClickAt(100, 400) }},
+		{"the scrim", func(s *Shell, tt *ui.Tester) { tt.ClickAt(ui.Point{X: 100, Y: 400}) }},
 		{"the chord", func(s *Shell, tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyComma) }},
 	} {
 		t.Run(leave.name, func(t *testing.T) {
@@ -701,7 +727,7 @@ func TestEQChangeIsSavedWhenPreferencesCloses(t *testing.T) {
 				t.Errorf("settings hold %+v, want Rock and its gains", got)
 			}
 			// Reopened, the pane reads what was saved and writes nothing.
-			s.preferencesOpen = true
+			handled(s, tt, func() { s.preferencesOpen = true })
 			settle(tt)
 			tt.Advance(time.Second)
 			settle(tt)
@@ -746,7 +772,7 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 	const confirm = "Remove all cached audio, cover art and metadata? Active playback will restart."
 	askToClear := func(s *Shell, tt *ui.Tester) {
 		t.Helper()
-		s.prefs().tab = "cache"
+		handled(s, tt, func() { s.prefs().tab = "cache" })
 		settle(tt)
 		if err := tt.Click("Clear cache"); err != nil {
 			t.Fatal(err)
@@ -763,7 +789,7 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 		if s.preferencesOpen {
 			t.Fatal("Escape left Preferences open")
 		}
-		s.preferencesOpen = true
+		handled(s, tt, func() { s.preferencesOpen = true })
 		settle(tt)
 	}
 	away := func(s *Shell, tt *ui.Tester, back string) {
@@ -795,7 +821,7 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 	// About: the inline What's New.
 	showNotes := func() {
 		t.Helper()
-		s.prefs().tab = "about"
+		handled(s, tt, func() { s.prefs().tab = "about" })
 		settle(tt)
 		if err := tt.Click("What's new in v0.5.0"); err != nil {
 			t.Fatal(err)
@@ -841,7 +867,7 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 	if s.preferencesOpen {
 		t.Fatal("the chord left Preferences open")
 	}
-	s.preferencesOpen = true
+	handled(s, tt, func() { s.preferencesOpen = true })
 	settle(tt)
 	if tt.HasText("Rock") {
 		t.Errorf("reopened, the preset list is still open")
@@ -927,14 +953,14 @@ func TestPreferenceRowKeepsItsWordsWholeWhenNarrow(t *testing.T) {
 	} {
 		s, tt, _ := openPrefs(t, 360, 480)
 		if c.zoom != 1 {
-			s.setZoom(c.zoom, tt.Now())
+			handled(s, tt, func() { s.setZoom(c.zoom, s.now) })
 			settle(tt)
 			tt.Advance(2 * zoomHold) // the readout leaves
 			settle(tt)
 		}
 		// Hotkey hints is the pane's last row: scrolled to.
 		if c.title == "Hotkey hints" {
-			tt.Scroll(180, 300, 0, 2000)
+			tt.Scroll(ui.Point{X: 180, Y: 300}, 0, 2000)
 			settle(tt)
 		}
 		shot(t, tt, fmt.Sprintf("prefs-general-360-at-%v-%s", c.zoom, strings.ReplaceAll(c.title, " ", "-")))
@@ -986,18 +1012,28 @@ func TestEQChangeIsSavedWhenTheSessionEnds(t *testing.T) {
 			if due.IsZero() {
 				t.Fatal("choosing Rock armed no save")
 			}
-			way.do(s)
+			handled(s, tt, func() { way.do(s) })
+			// Frame by frame, not settle: every frame moves 1.0's clock 16ms,
+			// and settle walks the sign-in stage's fade in on top, which
+			// would spend the debounce before the question is asked
+			// (aria.fm-gt8g).
 			for deadline := time.Now().Add(10 * time.Second); s.acct.signedIn || s.wasSignedIn; {
-				settle(tt)
+				select {
+				case fn := <-testUpdates:
+					landUpdate(fn)
+				case <-time.After(time.Millisecond):
+				}
+				tt.Frame()
 				if time.Now().After(deadline) {
 					t.Fatalf("%s didn't end the session", way.name)
 				}
 			}
+			if !clockNow(s, tt).Before(due) {
+				t.Fatal("the debounce ran out before the session ended: nothing is tested")
+			}
+			settle(tt)
 			if s.preferencesOpen || !tt.HasText(signInHeadline) {
 				t.Fatalf("%s left the session up: %q", way.name, tt.Texts())
-			}
-			if !tt.Now().Before(due) {
-				t.Fatal("the debounce ran out before the session ended: nothing is tested")
 			}
 			if got := awaitEQ(t, calls); got != "set-eq:rock" {
 				t.Fatalf("the session's end saved %q, want the Rock that was chosen", got)
@@ -1011,10 +1047,12 @@ func TestEQChangeIsSavedWhenTheSessionEnds(t *testing.T) {
 			}
 			tt.Advance(2 * time.Second)
 			settle(tt)
-			s.acct.signedIn = true // the next account
+			handled(s, tt, func() { s.acct.signedIn = true }) // the next account
 			settle(tt)
-			s.preferencesOpen = true
-			s.prefs().tab = "playback"
+			handled(s, tt, func() {
+				s.preferencesOpen = true
+				s.prefs().tab = "playback"
+			})
 			settle(tt)
 			tt.Advance(2 * time.Second)
 			settle(tt)

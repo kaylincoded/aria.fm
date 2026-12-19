@@ -18,14 +18,14 @@ func TestHeldSpaceTogglesOnce(t *testing.T) {
 	was := s.st.playing
 	flips, last := 0, was
 	for i := 0; i < 6; i++ {
-		tt.KeyDown(ui.KeySpace)
+		tt.KeyPress(0, ui.KeySpace)
 		tt.Frame()
 		if s.st.playing != last {
 			flips++
 			last = s.st.playing
 		}
 	}
-	tt.KeyUp(ui.KeySpace)
+	tt.KeyRelease(0, ui.KeySpace)
 	settle(tt)
 	got := pbQuiet(calls)
 	if flips != 1 {
@@ -56,17 +56,20 @@ func TestHeldSpaceAtAKeyboardsRepeatRate(t *testing.T) {
 				last = s.st.playing
 			}
 		}
-		tt.KeyDown(ui.KeySpace)
+		// Each press is a step of 16ms in 1.0's tester, and advance the
+		// rest of the gap, so the presses come at the keyboard's pace.
+		const step = 16 * time.Millisecond
+		tt.KeyPress(0, ui.KeySpace)
 		count()
-		tt.Advance(kb.delay)
+		advance(tt, kb.delay-step)
 		count()
 		for at := kb.delay; at < 2*time.Second; at += kb.interval {
-			tt.KeyDown(ui.KeySpace)
+			tt.KeyPress(0, ui.KeySpace)
 			count()
-			tt.Advance(kb.interval)
+			advance(tt, kb.interval-step)
 			count()
 		}
-		tt.KeyUp(ui.KeySpace)
+		tt.KeyRelease(0, ui.KeySpace)
 		tt.Advance(time.Second)
 		settle(tt)
 		count()

@@ -220,9 +220,10 @@ func newFlakyShell(t *testing.T, w, h int, idle bool, arm func(b *flaky)) (*Shel
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), idle)
+	tt, start := newTesterNow(s.view, w, h)
+	fixtureOn(s, start, idle)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, b
 }
 
@@ -248,7 +249,7 @@ func alive(tt *ui.Tester, d time.Duration) {
 	for {
 		select {
 		case fn := <-testUpdates:
-			fn()
+			landUpdate(fn)
 			tt.Frame()
 		case <-deadline:
 			tt.Frame()
@@ -265,13 +266,19 @@ func frames(tt *ui.Tester, n int) {
 	}
 }
 
-// newAskingTester is a window on s whose every frame also runs ask, after
-// the view: what a page, a row or an open menu does by being drawn.
+// newAskingTester is a window on s that also runs ask once its view is
+// made: in v0.11 it ran ask on every frame, what a page, a row or an open
+// menu did by being drawn. In 1.0 a view is made once; ask is wrapped in a
+// binding on the Shell's revision, so it runs again after every write, as
+// a page's loads do (PORTING.md, aria.fm-gt8g).
 func newAskingTester(s *Shell, ask func()) *ui.Tester {
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.view(c)
-		ask()
+	tt, start := newTesterNow(func() {
+		s.view()
+		ui.Effect(func() {
+			s.follow()
+			ask()
+		})
 	}, 1280, 800)
-	loadFixture(s, tt.Now(), true)
+	fixtureOn(s, start, true)
 	return tt
 }

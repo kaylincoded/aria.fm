@@ -20,13 +20,13 @@ import (
 // where its header then is.
 func scrolledArtist(t *testing.T, s *Shell, tt *ui.Tester) float32 {
 	t.Helper()
-	s.navigate(route{kind: "artist", id: "ar-dayseeker"})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-dayseeker"}) })
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
 	w, h := 1280, 800
 	for range 2 {
-		tt.Scroll(float32(w)*0.6, float32(h)/2, 0, 300)
+		tt.Scroll(ui.Point{X: float32(w) * 0.6, Y: float32(h) / 2}, 0, 300)
 		settle(tt)
 	}
 	tt.Advance(time.Second)
@@ -53,11 +53,11 @@ func headerY(t *testing.T, tt *ui.Tester) float32 {
 
 // artistOffset is how far the artist page is scrolled.
 func artistOffset(s *Shell) float32 {
-	return pageState(s, route{kind: "artist", id: "ar-dayseeker"}, func() *artistState { return &artistState{} }).scroll.Y
+	return pageState(s, route{kind: "artist", id: "ar-dayseeker"}, func() *artistState { return &artistState{} }).scroll.Y()
 }
 
 func resize(tt *ui.Tester, w, h int) {
-	tt.SetSize(w, h)
+	tt.Resize(float32(w), float32(h))
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
@@ -83,7 +83,7 @@ func TestResizeAcrossTheSidebarBreakpointKeepsThePage(t *testing.T) {
 	// The library filter keeps the keyboard the same way. From 600 wide,
 	// not 1280: the Library's own header is laid out differently below
 	// 640px, which is another element's identity and not this one's.
-	s.nav.reset("library")
+	onShell(s, tt, func() { s.nav.reset("library") })
 	resize(tt, 600, 800)
 	tt.Key(0, ui.KeySlash)
 	settle(tt)
@@ -104,12 +104,12 @@ func TestResizeAcrossTheSidebarBreakpointKeepsThePage(t *testing.T) {
 // once: the narrow page isn't left drawn over it while an exit runs.
 func TestResizeAcrossTheSidebarBreakpointLeavesNoGhost(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, true)
-	s.navigate(route{kind: "artist", id: "ar-dayseeker"})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-dayseeker"}) })
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
 	resize(tt, 500, 800)
-	tt.SetSize(1280, 800)
+	tt.Resize(1280, 800)
 	tt.Frame()
 	shot(t, tt, "resize-ghost-back-0ms")
 	first := tt.Image()
@@ -136,13 +136,17 @@ func TestResizeAcrossTheSidebarBreakpointLeavesNoGhost(t *testing.T) {
 func TestConnectionBannerKeepsThePage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, true)
 	y0 := scrolledArtist(t, s, tt)
-	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 12_000}
+	onShell(s, tt, func() {
+		s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: testNow(tt).UnixMilli() - 12_000}
+	})
 	settle(tt)
 	if !tt.HasText(reachBannerLabel(12_000, true)) {
 		t.Fatalf("setup: no banner: %q", tt.Texts())
 	}
 	withBanner := headerY(t, tt)
-	s.conn.reach = app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()}
+	onShell(s, tt, func() {
+		s.conn.reach = app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: testNow(tt).UnixMilli()}
+	})
 	settle(tt)
 	if y := headerY(t, tt); y != y0 {
 		t.Errorf("the banner came and went and the page's header moved %v → %v (%v under the banner)", y0, y, withBanner)
@@ -161,14 +165,14 @@ func TestDarwinTitleStripKeepsThePage(t *testing.T) {
 	darwinShell = true
 	s, tt, _ := newTestShell(t, 1280, 800, true)
 	tt.SetTitleBar(ui.TitleBar{Height: 66, Left: 88})
-	s.sidebarMode = "expanded"
+	onShell(s, tt, func() { s.sidebarMode = "expanded" })
 	settle(tt)
 	y0 := scrolledArtist(t, s, tt)
 	at := artistOffset(s)
 	if s.stripOn {
 		t.Fatal("setup: the title strip is on with the sidebar expanded")
 	}
-	s.sidebarMode = "rail"
+	onShell(s, tt, func() { s.sidebarMode = "rail" })
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
@@ -177,7 +181,7 @@ func TestDarwinTitleStripKeepsThePage(t *testing.T) {
 	}
 	// The rail widens the page, which reflows its grids: its offset holds.
 	rail := artistOffset(s)
-	s.sidebarMode = "expanded"
+	onShell(s, tt, func() { s.sidebarMode = "expanded" })
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)

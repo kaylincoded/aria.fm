@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -68,11 +69,8 @@ type heroState struct {
 	// shown is the hero up now, held while a hero-bearing route resolves its
 	// artwork so the change isn't a hard cut.
 	shown string
-	// box is the media box in window DIPs, which frostPanel lines its own
-	// copy of the hero up with.
-	box ui.Rect
-	// fade is the cross-fade between heroes and their photos' fade-ins
-	// (herofade.go).
+	// fade is the cross-fade between heroes (herofade.go): to is the hero
+	// up, from the one it replaces.
 	fade heroFade
 }
 
@@ -89,115 +87,196 @@ func (s *Shell) registerHero(key, url string) { s.hero().urls[key] = url }
 // rather than flashing its dark backing.
 func heroRouteKind(kind string) bool { return kind == "artist" || kind == "album" }
 
-// heroBackdrop is HeroBackdropLayer, drawn behind the page stack. A primary
-// route collapses it, as PageStack's visible does with no detail card in
-// front.
-func (s *Shell) heroBackdrop(c *ui.Context, r route) {
+// heroBackdrop is HeroBackdropLayer, drawn behind the page stack for the
+// route r gives. A primary route collapses it, as PageStack's visible does
+// with no detail card in front. The shell calls it once: the hero follows
+// the route and the registry, a new one cross-fading up over the one it
+// replaces, which is dropped once the fade is over (aria.fm-gt8g).
+func (s *Shell) heroBackdrop(r func() route) {
+	c := ui.Current()
 	k := &s.k
-	if r.primary() {
-		return
-	}
 	h := s.hero()
-	url := h.urls[r.key()]
-	if url == "" && heroRouteKind(r.kind) {
-		url = h.shown
-	} else {
-		h.shown = url
+	size := c.Size()
+	url := bind(s, func() string {
+		rt := r()
+		if rt.primary() {
+			return ""
+		}
+		u := h.urls[rt.key()]
+		if u == "" && heroRouteKind(rt.kind) {
+			u = h.shown
+		} else {
+			h.shown = u
+		}
+		return u
+	})
+	// A new hero starts a fade from the one up; the outgoing one is dropped
+	// once the fade and its 80ms of slack are over. Reduced motion has no
+	// transition.
+	f := &h.fade
+	// step asks the fade's schedule (herofade.go) and asks again when it
+	// says to, until the outgoing hero is dropped; a newer change makes the
+	// waits of the one before it moot.
+	var step func()
+	step = func() {
+		_, _, again := f.poses(c.Now(), reduceMotion())
+		if again <= 0 {
+			return
+		}
+		at := f.at
+		c.After(again, s.act(func() {
+			if f.at.Equal(at) {
+				step()
+			}
+		}))
 	}
-	_, wh := c.Size()
-	now, reduced := c.Now(), reduceMotion(c)
-	h.fade.want(url, now)
-	fromFade, toFade, again := h.fade.poses(now, reduced)
-	// From the same cover the photo uses (useAlbumPalette); the shader lerps
-	// toward new colors itself, so it needs no cross-fade.
-	pal := s.art.palette(url)
-	ui.Box(c.Key("hero")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().PassThrough().Children(func() {
-		// The window's height, top-anchored, so the crop depends on the
-		// window and not the stage, which shrinks when the bar appears.
-		media := ui.Box(c.Key("media")).Absolute().Top(0).Left(0).Right(0).Height(wh).Clip()
-		h.box = media.LayoutBounds()
-		media.Children(func() {
-			// The outgoing hero, full under the incoming one so only the
-			// top layer animates; with none incoming it fades out to the
-			// dark backing. Each is keyed by its URL, as the component's.
-			if h.fade.from != "" {
-				s.heroMedia(c, h.fade.from, fromFade, reduced)
-			}
-			if h.fade.to != "" {
-				s.heroMedia(c, h.fade.to, toFade, reduced)
-			}
-		})
-		// Living color: the drifting album-palette field, screened over the
-		// cover so only the bright accent pools add colored light. It
-		// holds its colors while a new cover's palette resolves.
-		ui.Box(c.Key("living")).Absolute().Top(0).Left(0).Right(0).Height(wh).Children(func() {
-			s.shaderBackdrop(c, "hero", pal, shaderScreen, shaderOpacity)
-		})
-		// Scrim for text legibility (aria.fm-6al): full mood behind the
-		// header, deepening to the page background. The upper stops are the
-		// artwork scrim, fixed black, not the page ground (aria.fm-3qjt) —
-		// over uncontrolled photography a non-black ground washes instead of
-		// darkening. The last stop is the background, so the hero dissolves
-		// into whatever color the page is with no seam.
-		ui.Box(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).LinearGradient(ui.LinearGradient{
-			Angle: 180,
-			Stops: []ui.GradientStop{
-				{Color: theme.WithAlpha(k.ScrimArtwork, 0.3), At: 0},
-				{Color: theme.WithAlpha(k.ScrimArtwork, 0.7), At: 0.55},
-				{Color: k.Background, At: 1},
-			},
+	ui.Watch(url, func(u, _ string) {
+		if u == f.to {
+			return
+		}
+		f.want(u, c.Now())
+		step()
+		s.touch()
+	})
+	layers := bind(s, func() []string {
+		var out []string
+		if f := h.fade; f.from != "" {
+			out = append(out, f.from)
+		}
+		if f := h.fade; f.to != "" && f.to != f.from {
+			out = append(out, f.to)
+		}
+		return out
+	})
+	type heroPalette struct {
+		p  palette
+		ok bool
+	}
+	// From the same cover the photo uses (useAlbumPalette); the shader
+	// lerps toward new colors itself, so it needs no cross-fade.
+	pal := bind(s, func() heroPalette {
+		if p := s.art.palette(url()); p != nil {
+			return heroPalette{*p, true}
+		}
+		return heroPalette{}
+	})
+	windowH := func() float32 { return size.Get().Height }
+	ui.Show(s.when(func() bool { return !r().primary() }), func() {
+		ui.Box().Key("hero").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
+			// The window's height, top-anchored, so the crop depends on the
+			// window and not the stage, which shrinks when the bar appears.
+			ui.Box().Key("media").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH), style.Overflow(style.Clip)).Children(func() {
+				// The outgoing hero, full under the incoming one so only the
+				// top layer animates; with none incoming it fades out to the
+				// dark backing. Each is keyed by its URL, as the
+				// component's.
+				ui.For(layers, func(src string) string { return src }, func(src string) {
+					s.heroMedia(src)
+				})
+			})
+			// Living color: the drifting album-palette field, screened over
+			// the cover so only the bright accent pools add colored light.
+			// It holds its colors while a new cover's palette resolves.
+			ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH)).Children(func() {
+				// One field follows the palette, so a new cover's colors
+				// glide in rather than the field starting over.
+				s.shaderBackdrop("hero", func() *palette {
+					if hp := pal(); hp.ok {
+						return &hp.p
+					}
+					return nil
+				}, shaderScreen, shaderOpacity)
+			})
+			// Scrim for text legibility (aria.fm-6al): full mood behind the
+			// header, deepening to the page background. The upper stops are
+			// the artwork scrim, fixed black, not the page ground
+			// (aria.fm-3qjt) — over uncontrolled photography a non-black
+			// ground washes instead of darkening. The last stop is the
+			// background, so the hero dissolves into whatever color the page
+			// is with no seam.
+			ui.Box().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), s.themed(func() style.Attr {
+				return ui.GradientFill(ui.LinearGradient{
+					Angle: 180,
+					Stops: []ui.GradientStop{
+						{Color: theme.WithAlpha(k.ScrimArtwork, 0.3), At: 0},
+						{Color: theme.WithAlpha(k.ScrimArtwork, 0.7), At: 0.55},
+						{Color: k.Background, At: 1},
+					},
+				})
+			}))
 		})
 	})
-	if again > 0 {
-		c.After(again)
-	}
 }
 
 // heroMedia is HeroMedia: one hero's opaque base, its instant palette floor
-// and its photo fading up over them as its bytes arrive, the whole posed at
-// fade (0 opaque, 1 gone) for the cross-fade.
-func (s *Shell) heroMedia(c *ui.Context, src string, fade float32, reduced bool) {
+// and its photo fading up over them as its bytes arrive, the whole faded
+// for the cross-fade: an incoming hero rises from nothing over the one it
+// replaces, and an outgoing one with nothing incoming fades out.
+func (s *Shell) heroMedia(src string) {
 	k := &s.k
-	layer := ui.Box(c.Key("hero-media:" + src)).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-	if reduced {
-		layer.Opacity(1 - fade)
-	} else {
-		layer.AnimatePose(ui.Pose{Fade: fade}, heroCrossfadeAnim)
+	f := &s.hero().fade
+	reduced := reduceMotion()
+	// 1 shown, 0 gone.
+	target := func() float32 {
+		s.follow()
+		return at(f.to != "", 1, 0)
 	}
+	start := ui.Untrack(target)
+	if src == f.to && f.from != "" && !reduced {
+		start = 0
+	}
+	shown := ui.NewAnimated(start, heroCrossfadeAnim)
+	ui.Watch(target, func(v, _ float32) {
+		if reduced {
+			shown.Jump(v)
+			return
+		}
+		shown.Animate(v, heroCrossfadeAnim)
+	})
+	s.art.onScreen(src)
+	s.art.onScreen("floor:" + src)
+	layer := ui.Box().Key("hero-media:"+src).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.LiveOpacity(shown))
 	layer.Children(func() {
 		// Opaque base: the palette floor and photo are 70%, so without it
 		// the outgoing hero would show through mid-fade (aria.fm-wmj1).
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.Background)
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(s.color(func() style.Color { return k.Background })))
 		// The instant palette floor, never faded, so the photo's fade-in
 		// has no luminance dip (aria.fm-d7z): the accent glow up top
 		// settling to the dark base.
-		if floor := s.art.floor(src, s.art.palette(src)); floor != nil {
-			ui.Image(c.Key("floor"), floor).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.FillBox).Opacity(photoOpacity)
-		}
+		floor := bind(s, func() *ui.Bitmap { return s.art.floor(src, s.art.palette(src)) })
+		ui.Show(func() bool { return floor() != nil }, func() {
+			ui.Image(func() ui.ImageSource {
+				if b := floor(); b != nil {
+					return b
+				}
+				return nil
+			}).Fit(ui.FillBox).Key("floor").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Opacity(photoOpacity))
+		})
 		// The photo's slot stands in before its bytes do, so a photo that
 		// arrives fades up; one already decoded when the slot is first
-		// built shows at once (the component's shownSrcs).
-		bmp := s.art.get(src)
-		slot := ui.Box(c.Key("photo")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-		photoFade := at(bmp != nil, 0, 1)
-		if reduced {
-			slot.Opacity(1 - photoFade)
-		} else {
-			slot.AnimatePose(ui.Pose{Fade: photoFade}, heroPhotoAnim)
-		}
-		if bmp != nil {
-			// object-cover at object-position center 20%, which ui.Cover
-			// (centered) can't say: painted, anchored as the frost is.
-			iw, ih := bmp.Size()
-			tint := ui.RGBA(255, 255, 255, photoOpacity)
-			slot.Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Clip(r, 0, func() {
-					p.ImageRegion(bmp, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), ui.ImageOptions{Tint: tint})
-				})
-			})
-			if photoBlur > 0 {
-				slot.Blur(photoBlur)
+		// made shows at once (the component's shownSrcs).
+		bmp := bind(s, func() *ui.Bitmap { return s.art.get(src) })
+		photo := animateBy(func() float32 { return at(bmp() != nil, 1, 0) }, func(float32) ui.Animation { return heroPhotoAnim })
+		slot := ui.Box().Key("photo").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.LiveOpacity(photo))
+		ui.Effect(func() {
+			bmp()
+			slot.Repaint()
+		})
+		// object-cover at object-position center 20%, which ui.Cover
+		// (centered) can't say: painted, anchored as the frost is.
+		tint := style.RGBA(255, 255, 255, photoOpacity)
+		slot.Draw(func(p *ui.Painter, r ui.Rect) {
+			b := ui.Untrack(bmp)
+			if b == nil {
+				return
 			}
+			iw, ih := b.Size()
+			p.Clip(r, 0, func() {
+				p.ImageRegion(b, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), ui.ImageOptions{Tint: tint})
+			})
+		})
+		if photoBlur > 0 {
+			slot.Blur(float32(photoBlur))
 		}
 	})
 }

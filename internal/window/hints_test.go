@@ -71,8 +71,10 @@ func TestAlbumHeroPaintsFromTheHint(t *testing.T) {
 		t.Fatalf("the fixture's album changed: %+v", a)
 	}
 	release := holdEntities(t, s)
-	s.hintAlbum(&a) // what albumCard does before it navigates
-	s.navAlbum("al-2")
+	s.update(func() {
+		s.hintAlbum(&a) // what albumCard does before it navigates
+		s.navAlbum("al-2")
+	})
 	restPage(tt)
 	shot(t, tt, "album-hint-first-paint")
 	if s.peekHintAlbum("al-2") == nil {
@@ -125,7 +127,7 @@ func TestHintPaintsTheHeader(t *testing.T) {
 		// row width cardMin makes (aria.fm-0hrx.34).
 		s, tt, _ := newTestShell(t, 1100, 1200, false)
 		holdEntities(t, s)
-		s.tab = c.tab
+		s.update(func() { s.tab = c.tab })
 		restPage(tt)
 		if err := tt.Click(c.card); err != nil {
 			t.Fatal(err)
@@ -148,7 +150,7 @@ func TestHintPaintsTheHeader(t *testing.T) {
 // behind `if (!album)`); the port keeps the error state it had.
 func TestHintGivesWayToTheError(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 1200, false)
-	s.tab = "albums"
+	s.update(func() { s.tab = "albums" })
 	restPage(tt)
 	// The fixture has no album behind this card: GetAlbum is a 404.
 	if err := tt.Click("Ohms"); err != nil {
@@ -199,7 +201,7 @@ func TestTrackRowLinksLeaveHints(t *testing.T) {
 	if !ok {
 		t.Fatalf("no %q row", track.Name)
 	}
-	tt.ClickAt(row.X+70, row.Y+16)
+	tt.ClickAt(ui.Point{X: row.X + 70, Y: row.Y + 16})
 	restPage(tt)
 	if r := s.nav.current(); r.kind != "album" || r.id != track.Album.ID {
 		t.Fatalf("the title went to %+v", r)
@@ -231,7 +233,7 @@ func TestTrackRowLinksLeaveHints(t *testing.T) {
 // artists (ArtistPage.tsx:353-395).
 func TestDetailPageLinksLeaveHints(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 2600, false)
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	s.update(func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	settle(tt)
 	if err := tt.Click("Holding Absence"); err != nil {
 		t.Fatal(err)
@@ -240,7 +242,7 @@ func TestDetailPageLinksLeaveHints(t *testing.T) {
 	if h := s.peekHintArtist("ar-holding-absence"); h == nil || h.Name != "Holding Absence" {
 		t.Errorf("a related artist's card left no hint: %+v", h)
 	}
-	s.nav.back()
+	s.update(func() { s.nav.back() })
 	settle(tt)
 	if err := tt.Click("Crash & Burn"); err != nil { // a single's card
 		t.Fatal(err)
@@ -255,7 +257,7 @@ func TestDetailPageLinksLeaveHints(t *testing.T) {
 	}
 
 	s, tt, _ = newTestShell(t, 1280, 800, true)
-	s.navigate(route{kind: "album", id: "al-1"})
+	s.update(func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	a, _ := s.b.GetAlbum("al-1")
 	if err := tt.Click(a.Artists[0].Name); err != nil {
@@ -309,7 +311,7 @@ func TestBarAlbumLinksLeaveHints(t *testing.T) {
 		if link == "the title" {
 			x, y = cover.X+cover.W+12+10, cover.Y+19
 		}
-		tt.ClickAt(x, y)
+		tt.ClickAt(ui.Point{X: x, Y: y})
 		hintedFrame(t, s, tt, "the bar's "+link[4:], "album", track.Album.ID, "ALBUM")
 		if h := s.peekHintAlbum(track.Album.ID); h == nil || h.Name != track.Album.Name {
 			t.Errorf("%s left no album hint: %+v", link, h)
@@ -347,7 +349,7 @@ func TestTrackMenuGoToEntriesLeaveHints(t *testing.T) {
 	}
 
 	// A track of several artists: the submenu's entry hints the one chosen.
-	s, _, _ := newTestShell(t, 1280, 800, true)
+	s, tt, _ := newTestShell(t, 1280, 800, true)
 	two := track
 	two.Artists = []types.Artist{track.Artists[0], {ID: "ar-guest", URI: "uri:ar-guest", Name: "A Guest"}}
 	for _, it := range s.trackMenu(&two) {
@@ -357,8 +359,9 @@ func TestTrackMenuGoToEntriesLeaveHints(t *testing.T) {
 		if len(it.submenu) != 2 {
 			t.Fatalf("Go to artist lists %d artists", len(it.submenu))
 		}
-		it.submenu[1].onSelect()
+		s.update(it.submenu[1].onSelect)
 	}
+	settle(tt)
 	if h := s.peekHintArtist("ar-guest"); h == nil || h.Name != "A Guest" {
 		t.Errorf("the submenu's artist left no hint: %+v", h)
 	}
@@ -374,7 +377,7 @@ func TestTrackMenuGoToEntriesLeaveHints(t *testing.T) {
 // that only navigates (LibraryGrids.tsx:95, ArtistPage.tsx:228,
 // NowPlayingBar.tsx:407; aria.fm-i24e.33, decided native).
 func TestAlbumMenuGoToArtistHints(t *testing.T) {
-	s, _, _ := newTestShell(t, 1280, 800, true)
+	s, tt, _ := newTestShell(t, 1280, 800, true)
 	album := func(artist string) *types.Album {
 		return &types.Album{ID: "al-of-" + artist, URI: "uri:al-of-" + artist, Name: "By " + artist,
 			Artists: []types.Artist{{ID: artist, URI: "uri:" + artist, Name: "Name of " + artist}}}
@@ -383,7 +386,7 @@ func TestAlbumMenuGoToArtistHints(t *testing.T) {
 		t.Helper()
 		for _, it := range items {
 			if it.label == "Go to artist" {
-				it.onSelect()
+				s.update(it.onSelect)
 				return
 			}
 		}
@@ -392,6 +395,7 @@ func TestAlbumMenuGoToArtistHints(t *testing.T) {
 	goTo(s.albumPageMenu(album("ar-page")))
 	goTo(s.paletteAlbumMenu(album("ar-palette")))
 	goTo(s.albumMenu(album("ar-card")))
+	settle(tt)
 	// A card's and the bar cover's hint too, where the TSX's don't
 	// (aria.fm-i24e.33, decided native).
 	for _, id := range []string{"ar-page", "ar-palette", "ar-card"} {
@@ -419,7 +423,7 @@ func TestAlbumPageMenuGoToArtistPaintsTheHeader(t *testing.T) {
 	h := &heldArtists{fixture: s.b.(*fixture), gate: make(chan struct{})}
 	s.b = h
 	t.Cleanup(func() { openGate(h.gate) })
-	s.navigate(route{kind: "album", id: "al-2"})
+	s.update(func() { s.navigate(route{kind: "album", id: "al-2"}) })
 	restPage(tt)
 	if _, done := peek[*types.Artist](s, "artist:ar-dayseeker"); done {
 		t.Fatal("the artist is already loaded: the page would paint without a hint")
@@ -440,7 +444,7 @@ func TestAlbumPageMenuGoToArtistPaintsTheHeader(t *testing.T) {
 func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	s.update(func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	restPage(tt)
 	full, err := s.b.GetAlbum("al-1")
 	if err != nil {
@@ -449,13 +453,15 @@ func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 	a := types.Album{ID: full.ID, URI: full.URI, Name: full.Name, AlbumType: full.AlbumType, Artists: full.Artists,
 		Images: full.Images, Tracks: &types.AlbumTracksPage{Total: full.Tracks.Total}}
 	release := holdEntities(t, s)
-	s.hintAlbum(&a)
-	s.navAlbum("al-1")
+	s.update(func() {
+		s.hintAlbum(&a)
+		s.navAlbum("al-1")
+	})
 	pump := func() {
 		for {
 			select {
 			case fn := <-testUpdates:
-				fn()
+				landUpdate(fn)
 				tt.Frame()
 			case <-time.After(20 * time.Millisecond):
 				return

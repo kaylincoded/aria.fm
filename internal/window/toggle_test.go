@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,12 +16,10 @@ func TestToggleKnobSlides(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		for _, start := range []bool{false, true} {
 			s, _, _ := newTestShell(t, 400, 300, false)
-			on := start
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Fill().Background(s.k.Background).Children(func() {
-					if s.toggleSwitch(c, "toggle", on, "Toggle") {
-						on = !on
-					}
+			on := ui.NewSignal(start)
+			tt := ui.NewTester(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background)).Children(func() {
+					s.toggleSwitch("toggle", on.Get, "Toggle", func() { on.Set(!on.Peek()) })
 				})
 			}, 60, 30)
 			if reduced {
@@ -49,13 +48,13 @@ func TestToggleKnobSlides(t *testing.T) {
 			if err := tt.Click("Toggle"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Frame()
-			tt.Advance(60 * time.Millisecond)
-			tt.Frame()
+			// 60ms after the click's frame in all: 1.0's steps each move
+			// the clock 16ms (aria.fm-gt8g).
+			advance(tt, 60*time.Millisecond)
 			mid, midFill := knob(), fill()
 			tt.Advance(time.Second)
 			tt.Frame()
-			if on == start {
+			if on.Peek() == start {
 				t.Fatal("the click did not toggle")
 			}
 			if !knob() {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -44,65 +45,76 @@ func historyExportName(now time.Time) string {
 	return "aria.fm-history-" + now.Format(time.DateOnly) + ".csv"
 }
 
-func (s *Shell) historyTab(c *ui.Context, p *prefs) {
-	ui.Column(c).Gap(16).Children(func() {
-		keep := !p.settings.History.Off
-		s.prefsRow(c, "keep-history", "Keep my listening history",
+func (s *Shell) historyTab(p *prefs) {
+	c := ui.Current()
+	ui.Column().Style(style.Gap(16)).Children(func() {
+		s.prefsRow("keep-history", "Keep my listening history",
 			"The history aria.fm gathers is stored on this computer only. Turning this off stops recording; what is already there stays until you delete it.", func() {
-				if s.toggleSwitch(c, "keep-history-toggle", keep, "Keep my listening history") && p.loaded {
+				s.toggleSwitch("keep-history-toggle", func() bool { return !p.settings.History.Off }, "Keep my listening history", func() {
+					if !p.loaded {
+						return
+					}
+					keep := !p.settings.History.Off
 					p.settings.History.Off = keep
 					s.prefsSave("SetKeepHistory", "Couldn't save setting",
 						func() { p.settings.History.Off = !keep },
 						func() error { return s.b.SetKeepHistory(!keep) })
-				}
+				})
 			})
 
 		if chooseSaveFile != nil {
-			s.prefsRow(c, "export-history", "Export",
+			s.prefsRow("export-history", "Export",
 				"Everything aria.fm has recorded, as one file you can open anywhere.", func() {
-					if s.prefsButton(c, "history-export", "download", "Export", p.historyBusy).Clicked() && !p.historyBusy {
-						s.exportHistory(p, historyExportName(c.Now()))
-					}
+					s.prefsButton("history-export", "download", "Export", func() bool { return p.historyBusy }).OnClick(s.act(func() {
+						if !p.historyBusy {
+							s.exportHistory(p, historyExportName(c.Now()))
+						}
+					}))
 				})
 		}
 
-		s.prefsRow(c, "delete-history", "Delete history",
+		s.prefsRow("delete-history", "Delete history",
 			"All of it or a range of dates, from aria.fm's copy. The record your music service keeps is not affected. This cannot be undone.", func() {
-				off := p.historyBusy || p.confirmingDelete
-				if s.prefsButton(c, "history-delete", "trash-2", "Delete", off).Clicked() && !off {
+				off := func() bool { return p.historyBusy || p.confirmingDelete }
+				s.prefsButton("history-delete", "trash-2", "Delete", off).OnClick(s.act(func() {
+					if off() {
+						return
+					}
 					// The question starts over each time it is put: all of
 					// it, counted afresh.
 					p.confirmingDelete = true
 					p.deleteRange, p.deleteFrom, p.deleteTo = false, time.Time{}, time.Time{}
 					s.forgetUnder("history-count")
-				}
+				}))
 			})
-		if p.confirmingDelete {
-			s.historyDelete(c, p)
-		}
+		ui.Show(s.when(func() bool { return p.confirmingDelete }), func() { s.historyDelete(p) })
 	})
 }
 
-// historyDelete is the question under the Delete row: what goes, all of it
-// or a range of dates (aria.fm-wl67.24, the Dates frame's panel D), how
-// many plays that is, and the two ways out. A range is chosen in the
-// calendar that chooses dates everywhere, both its days included, and the
-// question waits for them. The red button says how many plays go.
-func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
-	k := &s.k
-	today := dayNoon(c.Now())
-	ranged := p.deleteRange
-	chosen := ranged && !p.deleteFrom.IsZero() && !p.deleteTo.IsZero()
-	// How much goes, read when the question is put.
+// deleteQuestion is what the question under the Delete row says, as the
+// state stands: whether a range is asked about and chosen, what the range
+// button reads, the question, the red button (none while there is nothing
+// it could say) and the way out.
+type deleteQuestion struct {
+	ranged, chosen, empty bool
+	dates, ask, do, out   string
+}
+
+// deleteQuestionNow reads the question from the state, asking for the
+// count it needs: how much goes, read when the question is put.
+func (s *Shell) deleteQuestionNow(p *prefs) deleteQuestion {
+	today := dayNoon(s.now)
+	q := deleteQuestion{ranged: p.deleteRange}
+	q.chosen = q.ranged && !p.deleteFrom.IsZero() && !p.deleteTo.IsZero()
 	var (
 		n       int
 		counted bool
 		err     error
 	)
 	switch {
-	case !ranged:
+	case !q.ranged:
 		n, counted, err = load(s, "history-count", func(b Backend) (int, error) { return b.HistoryCount() })
-	case chosen:
+	case q.chosen:
 		from, to := dayStart(p.deleteFrom), dayEnd(p.deleteTo)
 		n, counted, err = load(s, fmt.Sprintf("history-count:%d:%d", from, to), func(b Backend) (int, error) {
 			return b.HistoryCountBetween(from, to)
@@ -110,7 +122,9 @@ func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
 	}
 	known := counted && err == nil
 	days := ""
-	if chosen {
+	q.dates = "Choose dates"
+	if q.chosen {
+		q.dates = periodWords(p.deleteFrom, p.deleteTo, today)
 		days = "from " + dayWords(p.deleteFrom, today) + " to " + dayWords(p.deleteTo, today)
 		if p.deleteFrom.Equal(p.deleteTo) {
 			days = "on " + dayWords(p.deleteFrom, today)
@@ -118,101 +132,127 @@ func (s *Shell) historyDelete(c *ui.Context, p *prefs) {
 	}
 	// With nothing there, there is nothing to ask: it says so, and offers
 	// only the way out.
-	empty := !ranged && known && n == 0
-	// do is the red button, and none while there is nothing it could say.
-	ask, do, out := "Delete the whole listening history?", "Delete all", "Cancel"
+	q.empty = !q.ranged && known && n == 0
+	q.ask, q.do, q.out = "Delete the whole listening history?", "Delete all", "Cancel"
 	switch {
-	case empty:
-		ask, do, out = "The listening history is empty.", "", "Close"
-	case !ranged && known:
-		ask, do = "Delete all "+plural(n, "play")+" from the listening history?", "Delete "+plural(n, "play")
-	case !ranged:
-	case !chosen:
-		ask, do = "Choose the first and the last day to delete.", ""
+	case q.empty:
+		q.ask, q.do, q.out = "The listening history is empty.", "", "Close"
+	case !q.ranged && known:
+		q.ask, q.do = "Delete all "+plural(n, "play")+" from the listening history?", "Delete "+plural(n, "play")
+	case !q.ranged:
+	case !q.chosen:
+		q.ask, q.do = "Choose the first and the last day to delete.", ""
 	case !counted:
-		ask, do = "Delete the plays "+days+" from the listening history?", ""
+		q.ask, q.do = "Delete the plays "+days+" from the listening history?", ""
 	case err != nil:
-		ask, do = formatError(err, "Couldn't read the listening history"), ""
+		q.ask, q.do = formatError(err, "Couldn't read the listening history"), ""
 	case n == 0:
-		ask, do = "Nothing was played "+days+".", ""
+		q.ask, q.do = "Nothing was played "+days+".", ""
 	default:
-		ask, do = "Delete the "+plural(n, "play")+" "+days+" from the listening history?", "Delete "+plural(n, "play")
+		q.ask, q.do = "Delete the "+plural(n, "play")+" "+days+" from the listening history?", "Delete "+plural(n, "play")
 	}
-	ui.Column(c.Key("delete-history-confirm")).Gap(8).Children(func() {
-		if !empty {
-			ui.Row(c.Key("delete-history-what")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				s.statsGroup(c, "delete-what", func() {
-					if s.statsChoice(c, bpSM, "delete-all", "All of it", !ranged) && !p.historyBusy {
-						p.deleteRange = false
-						s.forgetUnder("history-count")
-					}
-					if s.statsChoice(c, bpSM, "delete-range", "A range of dates", ranged) && !p.historyBusy {
-						p.deleteRange = true
-					}
-				})
-				if !ranged {
-					return
-				}
-				// The range, as a button that opens the calendar on it.
-				label := "Choose dates"
-				if chosen {
-					label = periodWords(p.deleteFrom, p.deleteTo, today)
-				}
-				if b := s.prefsButton(c, "history-delete-dates", "calendar", label, p.historyBusy); b.Clicked() && !p.historyBusy {
-					s.openDates(b, "history-delete", true, p.deleteFrom, p.deleteTo, func(from, to time.Time) {
-						p.deleteFrom, p.deleteTo = from, to
-						s.forgetUnder("history-count")
+	return q
+}
+
+// historyDelete is the question under the Delete row: what goes, all of it
+// or a range of dates (aria.fm-wl67.24, the Dates frame's panel D), how
+// many plays that is, and the two ways out. A range is chosen in the
+// calendar that chooses dates everywhere, both its days included, and the
+// question waits for them. The red button says how many plays go. Its
+// parts follow the question as the choice, the days and the count change.
+func (s *Shell) historyDelete(p *prefs) {
+	k := &s.k
+	q := bind(s, func() deleteQuestion { return s.deleteQuestionNow(p) })
+	busy := s.when(func() bool { return p.historyBusy })
+	ui.Column().Key("delete-history-confirm").Style(style.Gap(8)).Children(func() {
+		ui.Show(func() bool { return !q().empty }, func() {
+			ui.Row().Key("delete-history-what").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				s.statsGroup("delete-what", func() {
+					s.statsChoice(true, "delete-all", "All of it", func() bool { return !q().ranged }, func() {
+						if !p.historyBusy {
+							p.deleteRange = false
+							s.forgetUnder("history-count")
+						}
 					})
-				}
+					s.statsChoice(true, "delete-range", "A range of dates", func() bool { return q().ranged }, func() {
+						if !p.historyBusy {
+							p.deleteRange = true
+						}
+					})
+				})
+				// The range, as a button that opens the calendar on it.
+				ui.Show(func() bool { return q().ranged }, func() {
+					b := s.prefsButtonOf("history-delete-dates", "calendar", func() string { return q().dates }, busy)
+					b.OnClick(s.act(func() {
+						if p.historyBusy {
+							return
+						}
+						s.openDates(b, "history-delete", true, p.deleteFrom, p.deleteTo, func(from, to time.Time) {
+							p.deleteFrom, p.deleteTo = from, to
+							s.forgetUnder("history-count")
+						})
+					}))
+				})
 			})
-		}
+		})
 		// Two lines high whether the question takes one or two, so its
 		// buttons are where they were when the days change.
-		ui.Row(c.Key("delete-history-ask")).MinHeight(2 * textXS.line).Gap(8).AlignItems(ui.Center).Children(func() {
-			textXS.on(ui.Text(c, ask)).TextColor(theme.WithAlpha(k.Foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
-			if do != "" {
-				confirm := ui.ButtonBase(c.Key("history-delete-confirm")).Shrink(0).PaddingX(12).PaddingY(4).Radius(rounded).
-					Label(do).Disabled(p.historyBusy)
-				bg := k.Destructive
-				if confirm.Hovered() {
-					bg = theme.WithAlpha(k.Destructive, 0.9)
-				}
-				if confirm.Clicked() && !p.historyBusy {
-					s.deleteHistory(p)
-				}
-				confirm.Background(bg).Opacity(dim(p.historyBusy, 0.3)).Children(func() {
-					textXS.on(ui.Text(c, do)).FontFeatures("tnum").TextColor(k.DestructiveFg).NoWrap()
+		ui.Row().Key("delete-history-ask").Style(style.MinHeight(2*textXS.line), style.Gap(8), style.Align(style.Center)).Children(func() {
+			textXS.on(ui.Text(func() string { return q().ask })).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.Grow(1), style.Basis(0), style.MinWidth(0))
+			do := func() string { return q().do }
+			ui.Show(func() bool { return do() != "" }, func() {
+				confirm := ui.ButtonBase().Key("history-delete-confirm").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(rounded)).
+					Label(do).Disabled(busy).DimDisabled(false)
+				confirm.Style(s.themed(func() style.Attr {
+					return style.Of(style.Background(k.Destructive), style.TextColor(k.DestructiveFg),
+						style.Hover(style.Background(theme.WithAlpha(k.Destructive, 0.9))))
+				}))
+				confirm.OnClick(s.act(func() {
+					if !p.historyBusy {
+						s.deleteHistory(p)
+					}
+				}))
+				confirm.Style(ui.LiveOpacity(func() float32 { return dim(busy(), 0.3) })).Children(func() {
+					textXS.on(ui.Text(do)).Style(style.FontFeatures("tnum"), style.NoWrap(true))
 				})
-			}
-			cancel := ui.ButtonBase(c.Key("history-delete-cancel")).Shrink(0).PaddingX(12).PaddingY(4).Label(out).
-				Disabled(p.historyBusy)
-			ink := theme.WithAlpha(k.MutedForeground, 0.8)
-			if cancel.Hovered() {
-				ink = k.Foreground
-			}
-			if cancel.Clicked() {
+			})
+			out := func() string { return q().out }
+			cancel := ui.ButtonBase().Key("history-delete-cancel").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12)).Label(out).
+				Disabled(busy)
+			cancel.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
+			cancel.OnClick(s.act(func() {
 				p.confirmingDelete = false
-			}
-			cancel.Children(func() { textXS.on(ui.Text(c, out)).TextColor(ink) })
+			}))
+			cancel.Children(func() {
+				textXS.on(ui.Text(out))
+			})
 		})
 	})
 }
 
 // prefsButton is the outlined button of a Preferences row, as the Cache
-// tab's Clear cache is: a glyph and a word.
-func (s *Shell) prefsButton(c *ui.Context, key, glyph, label string, disabled bool) ui.Element {
+// tab's Clear cache is: a glyph and a word. disabled is read in bindings.
+func (s *Shell) prefsButton(key, glyph, label string, disabled func() bool) ui.Element {
+	return s.prefsButtonOf(key, glyph, func() string { return label }, disabled)
+}
+
+// prefsButtonOf is prefsButton with a word that changes, as the delete
+// range's does as days are chosen.
+func (s *Shell) prefsButtonOf(key, glyph string, label func() string, disabled func() bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).PaddingX(12).PaddingY(6).Radius(rounded).
-		BorderWidth(1).BorderColor(k.Border).Label(label).Disabled(disabled)
-	ink := theme.WithAlpha(k.MutedForeground, 0.9)
-	if b.Hovered() && !disabled {
-		ink = k.Foreground
-		b.BorderColor(theme.WithAlpha(k.Border, 0.8))
-	}
-	b.Opacity(dim(disabled, 0.3)).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon(glyph)).FontSize(12).TextColor(ink)
-			textXS.on(ui.Text(c, label)).TextColor(ink)
+	off := s.when(disabled)
+	b := ui.ButtonBase().Key(key).Style(style.Padding(6, 12, 6, 12), style.Radius(rounded), style.BorderWidth(1)).Label(label).
+		Disabled(off).DimDisabled(false)
+	b.Style(s.themed(func() style.Attr {
+		rest := theme.WithAlpha(k.MutedForeground, 0.9)
+		return style.Of(style.TextColor(rest), style.BorderColor(k.Border),
+			style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.Border, 0.8))),
+			style.Disabled(style.TextColor(rest), style.BorderColor(k.Border)))
+	}))
+	b.Style(ui.LiveOpacity(func() float32 { return dim(off(), 0.3) })).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon(glyph)).Style(style.FontSize(12))
+			textXS.on(ui.Text(label))
 		})
 	})
 	return b

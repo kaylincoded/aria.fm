@@ -19,6 +19,16 @@ type shellServices struct {
 	b      Backend
 	update func(func())
 	art    *artwork
+	// rev is the revision of the Shell's state, bumped by every write
+	// through update or act and read by every binding that shows the
+	// state (reactive.go, aria.fm-gt8g).
+	rev *ui.Signal[uint64]
+	// layerOpens counts the overlays' openings, which the shell's own
+	// layers open again over (layers.go, aria.fm-gt8g.18).
+	layerOpens *ui.Signal[layerOpens]
+	// post runs a function on the window's main thread as a handler runs
+	// (the window's Context.Post), set when the root is made.
+	post func(func())
 	// rig is the rig log's probe, nil unless $ARIA_RIG_LOG is set (rig.go).
 	rig *rigProbe
 	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
@@ -111,8 +121,6 @@ type contentView struct {
 	recorded int
 	// dates is the calendar that chooses dates (component_datepicker.go).
 	dates datePicker
-	// gutters are the scrollers gutterWhileOverflowing keeps (component_chrome.go).
-	gutters map[string]*overflowScroll
 	// focus is the album row the next album page centers once
 	// (hintFocusTrack, page_album.go).
 	focus focusTrack
@@ -122,7 +130,7 @@ type contentView struct {
 // which panels, dialogs and drawers are open.
 type chromeView struct {
 	k theme.Tokens
-	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
+	// uiTheme is MyGo's theme as the app last set it (focusTheme).
 	uiTheme ui.Theme
 	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,
 	// the default) until the user picks "rail" or "expanded", which then
@@ -189,14 +197,21 @@ type chromeView struct {
 // frameView is what the frame being built measured or read, which the
 // handlers that run inside it use; each frame sets it again.
 type frameView struct {
+	// inTouch guards touch against the writes housekeep makes.
+	inTouch bool
+	// winW is the window's width, which the root keeps from c.Size and
+	// which bindings read through the revision (aria.fm-gt8g).
+	winW float32
 	// now is the clock of the frame being built, which the handlers that
 	// run inside it anchor to.
 	now time.Time
-	// frame counts the views built and asker names who is asking load for
-	// what, which together tell a failed fetch's new askers from the ones
-	// still showing it (load.go, aria.fm-i24e.19.1).
-	frame uint64
+	// asker names who is asking load for what (load.go,
+	// aria.fm-i24e.19.1).
 	asker string
+	// presented counts the frames the window has presented (ui.AfterFrame,
+	// shell.go): what tells a failed load's holder that let go in an
+	// earlier frame, gone, from one running again in this one (load.go).
+	presented uint64
 	// lightsOn and lightsLeft are this frame's traffic lights (readLights).
 	lightsOn   bool
 	lightsLeft float32
@@ -211,6 +226,6 @@ type frameView struct {
 	spacePressed bool
 	space        spaceLatch
 	// seekBox and volumeBox are the bar's two sliders, which the keymap
-	// asks about the focus (arrow, shortcuts.go).
-	seekBox, volumeBox ui.Handle
+	// asks about the focus (arrow, shortcuts.go), kept with .Ref.
+	seekBox, volumeBox ui.Element
 }

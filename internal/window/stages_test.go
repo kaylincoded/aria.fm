@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,12 +24,16 @@ func shellOverBackend(t *testing.T, b Backend, w, h int, before func(s *Shell)) 
 	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), false)
-	if before != nil {
-		before(s)
-	}
+	settlesFor(t)
+	tt, start := newTesterNow(s.view, w, h)
+	s.post(s.act(func() {
+		loadFixture(s, start, false)
+		if before != nil {
+			before(s)
+		}
+	}))
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt
 }
 
@@ -40,7 +45,7 @@ func fixtureWithTheme(ref string) *fixture {
 	return f
 }
 
-func hexOf(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+func hexOf(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 // The stage a window can open on, and the text that says so.
 var stageCases = []struct {
@@ -172,7 +177,10 @@ func TestSignInLightFollowsThePalette(t *testing.T) {
 		return fmt.Sprintf("#%02x%02x%02x", px.R, px.G, px.B)
 	}
 	before := corner()
-	s.applyTheme("builtin:nord")
+	s.post(func() {
+		s.applyTheme("builtin:nord")
+		s.touch()
+	})
 	tt.Frame()
 	shot(t, tt, "stage-sign-in-light-after-theme-change")
 	got := corner()
@@ -261,7 +269,7 @@ func isWordByte(b byte) bool {
 func TestAccountBlockedCopyNamesTheProduct(t *testing.T) {
 	for _, state := range []string{sessionPremiumRequired, sessionNotRegistered} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
-		s.acct.session = state
+		s.update(func() { s.acct.session = state })
 		settle(tt)
 		seen := false
 		for _, text := range tt.Texts() {

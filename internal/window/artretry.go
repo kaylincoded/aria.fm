@@ -65,9 +65,9 @@ func (a *artwork) start(key string, job artJob) {
 }
 
 // fail books key's failure and its next attempt, if FadeImg's budget has
-// one left. The attempt is made only if what draws key is still asking for
-// it when the wait is over, as an unmounted FadeImg's timer is cleared;
-// either way the next mount starts over (asking).
+// one left. The attempt is made only if an element that draws key is still
+// mounted when the wait is over, as an unmounted FadeImg's timer is
+// cleared; either way the next mount starts over (take).
 func (a *artwork) fail(key string, job artJob) {
 	f := a.failed[key]
 	if f == nil {
@@ -81,7 +81,7 @@ func (a *artwork) fail(key string, job artJob) {
 	f.attempt++
 	a.after(wait, func() {
 		a.update(func() {
-			if a.failed[key] != f || a.asked[key]+1 < a.frame {
+			if a.failed[key] != f || !a.drawn(key) {
 				return
 			}
 			a.start(key, job)
@@ -89,32 +89,39 @@ func (a *artwork) fail(key string, job artJob) {
 	})
 }
 
-// asking notes that key, which isn't in hand, was asked for on this frame.
-// A failed key asked for after a frame nobody asked on is a new mount: it
-// starts over with the full budget.
-func (a *artwork) asking(key string) {
-	last, seen := a.asked[key]
-	a.asked[key] = a.frame
-	f := a.failed[key]
-	if f == nil || !seen || last+1 >= a.frame {
-		return
+// drawn reports whether a mounted element draws what key loads: the
+// cover itself for a larger decode of it (grow:) or its palette
+// (palette:), else key as it was taken (frost:, floor:, a cover).
+func (a *artwork) drawn(key string) bool {
+	if a.mounted(key) {
+		return true
 	}
-	delete(a.failed, key)
-	a.start(key, f.job)
+	for _, p := range [...]string{"grow:", "palette:"} {
+		if url, ok := strings.CutPrefix(key, p); ok {
+			return a.mounted(url)
+		}
+	}
+	return false
 }
 
-// forget drops the failures nothing has asked for since the frame before
-// last, with what was kept of them: the key asked, its nil in the map, and
-// a larger decode it was for. Each kept an entry for the session, one per
-// URL whose budget ran out (aria.fm-i24e.32). Nothing is lost by it: such a
-// key asked for again is a new mount, which starts over with the full
-// budget whether its failure was kept (asking) or not (a first load); and a
-// wait still out for it finds its failure gone and starts nothing (fail).
-// What is drawn asks on every frame, so what shows keeps its failure and
-// its place in the backoff.
+// asking notes that key, which isn't in hand, was asked for. A new mount
+// starts a spent failure over with the full budget, which take does as the
+// element mounts (art.go); asking only keeps the key's place in the books.
+func (a *artwork) asking(key string) {
+	a.asked[key] = a.frame
+}
+
+// forget drops the failures nothing mounted draws, with what was kept of
+// them: the key asked, its nil in the map, and a larger decode it was for.
+// Each kept an entry for the session, one per URL whose budget ran out
+// (aria.fm-i24e.32). Nothing is lost by it: such a key drawn again is a new
+// mount, which starts over with the full budget whether its failure was
+// kept (take) or not (a first load); and a wait still out for it finds its
+// failure gone and starts nothing (fail). What shows keeps its failure and
+// its place in the backoff. It runs as a reference is given back (take).
 func (a *artwork) forget() {
 	for key := range a.failed {
-		if a.asked[key]+1 >= a.frame {
+		if a.drawn(key) {
 			continue
 		}
 		delete(a.failed, key)

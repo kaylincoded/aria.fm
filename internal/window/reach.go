@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -189,38 +190,54 @@ func (s *Shell) parked() bool { return s.transportMode() != transportLive }
 // The duration is a button: pressed, it is the time left, and pressed again
 // the duration (aria.fm-0hrx.18). A withheld position has no time left to
 // count from, so that readout stays as it was, a text and no button.
-func (s *Shell) positionReadout(c *ui.Context, t *types.Track) {
+//
+// t is fixed for the element's life: the bar makes it anew for each track.
+// The readout follows the position as s.now moves, once a second while a
+// song plays (aria.fm-gt8g).
+func (s *Shell) positionReadout(t *types.Track) {
 	k := &s.k
-	ms, lastKnown, vouched := progressReading(s.st.positionMs(c.Now()), s.transportMode())
-	mono := func(text string, ink ui.Color) ui.Element {
-		return text10.on(ui.Text(c, text).Font(fontMono)).FontFeatures("tnum").TextColor(ink).SingleLine()
+	reading := func() (ms, lastKnown int, vouched bool) {
+		return progressReading(s.st.positionMs(s.now), s.transportMode())
 	}
-	if !vouched {
-		readout := unvouchedTime + " / " + fmtTime(t.DurationMs)
-		s.rig.readout(readout)
+	end := func(ms int) (string, string) {
+		if s.timeLeft {
+			return fmtTimeLeft(ms, t.DurationMs), "Show total time"
+		}
+		return fmtTime(t.DurationMs), "Show time left"
+	}
+	mono := func(text func() string, ink style.Attr) ui.Element {
+		return text10.on(ui.Text(text).Style(style.Font(fontMono))).Style(style.FontFeatures("tnum"), ink, style.SingleLine(true))
+	}
+	ui.Watch(bind(s, func() string {
+		ms, _, vouched := reading()
+		if !vouched {
+			return unvouchedTime + " / " + fmtTime(t.DurationMs)
+		}
+		e, _ := end(ms)
+		return fmtTime(ms) + " / " + e
+	}), func(readout, _ string) { s.rig.readout(readout) })
+	ui.Show(s.when(func() bool { _, _, v := reading(); return v }), func() {
+		ink := func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }
+		mono(s.text(func() string { ms, _, _ := reading(); return fmtTime(ms) + " /" }), style.TextColor(s.color(ink)))
+		// The space after the stroke is the button's, so the pointer has no
+		// gap to fall into between the two.
+		label := s.text(func() string { ms, _, _ := reading(); _, l := end(ms); return l })
+		ui.ButtonBase().Key("time-end").Label(label).Tooltip(label).KeepFocus().Group().
+			OnClick(s.act(func() { s.timeLeft = !s.timeLeft })).
+			Children(func() {
+				mono(s.text(func() string { ms, _, _ := reading(); e, _ := end(ms); return " " + e }),
+					s.themed(func() style.Attr {
+						return style.Of(style.TextColor(ink()), style.GroupHover(style.TextColor(k.Foreground)))
+					}))
+			})
+	}, func() {
 		// App.tsx passes no age here, so the tooltip names the position
 		// alone rather than how long it has gone unconfirmed.
-		mono(readout, theme.WithAlpha(k.MutedForeground, 0.45)).Italic().
-			Tooltip(progressTitle(lastKnown, 0, false, fmtTime))
-		return
-	}
-	end, label := fmtTime(t.DurationMs), "Show time left"
-	if s.timeLeft {
-		end, label = fmtTimeLeft(ms, t.DurationMs), "Show total time"
-	}
-	s.rig.readout(fmtTime(ms) + " / " + end)
-	ink := theme.WithAlpha(k.MutedForeground, 0.8)
-	mono(fmtTime(ms)+" /", ink)
-	// The space after the stroke is the button's, so the pointer has no
-	// gap to fall into between the two.
-	b := ui.ButtonBase(c.Key("time-end")).Label(label).Tooltip(label).KeepFocus()
-	if b.Hovered() {
-		ink = k.Foreground
-	}
-	b.Children(func() { mono(" "+end, ink) })
-	if b.Clicked() {
-		s.timeLeft = !s.timeLeft
-	}
+		mono(func() string { return unvouchedTime + " / " + fmtTime(t.DurationMs) },
+			style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.45) }))).
+			Style(style.Italic(true)).
+			Tooltip(s.text(func() string { _, last, _ := reading(); return progressTitle(last, 0, false, fmtTime) }))
+	})
 }
 
 // retryConnect asks the backend to reconnect now, under the busy flag

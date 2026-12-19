@@ -1,11 +1,13 @@
 package window
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
@@ -22,37 +24,32 @@ const (
 	artistNameTight = -0.025 // tracking-tight, as a share of the font size
 )
 
-// artistState is what ArtistPage keeps between frames: the two Show all
-// toggles, and whether a catalog fetch's failure has been toasted. The
+// artistState is what ArtistPage keeps across its remakes: the two Show
+// all toggles, and whether a catalog fetch's failure has been toasted. The
 // toasts are once each, as the TSX's catch arms are.
 type artistState struct {
 	// scroll is where the page is scrolled, kept here so it stands while
-	// the page is under another one and isn't built.
-	scroll ui.ScrollState
-	list   ui.ListState
-	view   ui.Rect // the list's box, the frame before's
-	// width and offset are the page's width and where it was scrolled to
-	// at it, and reflowed that the last frame was laid out at another
-	// width: a list keeps its place by a row, which a new width reflows,
-	// and the page keeps the offset as the scroll container it was did
-	// (aria.fm-i24e.32).
-	width, offset float32
-	reflowed      bool
-	showAllTop    bool
-	// own is the page's hold on the listener's plays of the artist, and
-	// plays this frame's count of each top track.
-	own            ownPlays
-	plays          map[string]int
+	// the page is under another one and the list goes with its remakes.
+	scroll *ui.ScrollState
+	view   ui.Rect // the list's box, as last laid out
+	// stage reads the list's box at paint, for the popular panel's frost.
+	stage func() ui.Rect
+	// showAllTop and showAllRelated are the Show all toggles.
+	showAllTop     bool
 	showAllRelated bool
-	toldTop        bool
-	toldAlbums     bool
+	// own is the page's hold on the listener's plays of the artist.
+	own        ownPlays
+	toldTop    bool
+	toldAlbums bool
 	// sectionsAt is when each section first showed: a CSS animation
 	// starts as its element mounts, so a section landing late (related
 	// artists) arrives on its own clock, not the first one's.
 	sectionsAt map[string]time.Time
 	// catalogAt is when the catalog was first in hand: the sections wait
-	// from then for the frost, up to frostHold.
+	// from then for the frost, up to frostHold, and heldAsked is whether
+	// the timer that ends the wait has been set.
 	catalogAt time.Time
+	heldAsked bool
 }
 
 // frostHold is how long the sections wait, once the catalog is in, for the
@@ -63,127 +60,166 @@ type artistState struct {
 // there is none of, isn't waited for.
 const frostHold = 400 * time.Millisecond
 
+// artistData is what the artist page shows as of a revision.
+type artistData struct {
+	artist            *types.Artist
+	artistDone        bool
+	artistErr         error
+	top               []types.Track
+	topErr, albumsErr error
+	albums            []types.Album
+	related           []types.Artist
+	listeners         int64
+	own               *history.Own
+	plays             map[string]int
+	heroURL           string
+	sections          bool
+}
+
 // artistPage is ArtistPage.tsx: the header over the hero backdrop, the
 // popular tracks in their frost panel, the discography by release group,
 // and the related artists last.
-func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
+func (s *Shell) artistPage(r route) {
 	st := pageState(s, r, func() *artistState { return &artistState{} })
+	if st.scroll == nil {
+		st.scroll = ui.NewScrollState()
+	}
 	id := r.id
-
-	// The header commits as soon as the artist lands; the sections wait on
-	// both catalog fetches, so the faster one can't render first and get
-	// shoved down (aria.fm-2ew3). Related artists are fail-soft: empty means
-	// the section doesn't render, and they never hold the catalog up.
-	artist, artistDone, artistErr := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
-	// peekArtist(id) ?? peekArtistHint(id): while the fetch is out, the
-	// hint the previous page stashed paints the header (aria.fm-i24e.19.24).
-	if artist == nil && !artistDone {
-		artist = s.peekHintArtist(id)
-	}
-	top, topDone, topErr := load(s, "artist:top:"+id, func(b Backend) ([]types.Track, error) { return b.GetArtistTopTracks(id) })
-	albums, albumsDone, albumsErr := load(s, "artist:albums:"+id, artistAlbums(id))
-	related, _, _ := load(s, "artist:related:"+id, func(b Backend) ([]types.Artist, error) { return b.GetArtistRelated(id), nil })
-	// Monthly listeners (never followers) come from the pathfinder GraphQL,
-	// which needs a live librespot session; on failure the genres stand
-	// alone, and the count stays hidden until a real value arrives.
-	listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
-	// The listener's own plays of the artist and of each top track
-	// (aria.fm-wl67.8), read once the artist is known by its ref.
-	var own *history.Own
-	if artist != nil {
-		own, st.plays = s.ownOf(&st.own, c.Now(), artist.URI, "", top)
-	}
+	// What the page shows, read once a revision (aria.fm-gt8g).
+	dm := ui.NewMemoFunc(bind(s, func() *artistData { return s.artistData(r, st) }), func(a, b *artistData) bool { return false })
+	data := dm.Get
 	// With the artist itself not shown the page says why, once: a toast for
 	// each of its parts would say it again (aria.fm-0hrx.11).
-	if artist != nil && topDone && topErr != nil && !st.toldTop {
-		st.toldTop = true
-		s.toast(formatError(topErr, "Top tracks"), toastError, "")
-	}
-	if artist != nil && albumsDone && albumsErr != nil && !st.toldAlbums {
-		st.toldAlbums = true
-		s.toast(formatError(albumsErr, "Albums"), toastError, "")
-	}
-
+	type told struct{ top, albums bool }
+	ui.Watch(func() told {
+		d := data()
+		return told{top: d.artist != nil && d.topErr != nil, albums: d.artist != nil && d.albumsErr != nil}
+	}, func(t, _ told) {
+		d := dm.Peek()
+		if t.top && !st.toldTop {
+			st.toldTop = true
+			s.toast(formatError(d.topErr, "Top tracks"), toastError, "")
+			s.touch()
+		}
+		if t.albums && !st.toldAlbums {
+			st.toldAlbums = true
+			s.toast(formatError(d.albumsErr, "Albums"), toastError, "")
+			s.touch()
+		}
+	})
 	// Feed this artist's photo to the shared backdrop behind the detail
-	// stack, before the early returns: the layer holds the previous hero
+	// stack, whatever the page shows: the layer holds the previous hero
 	// until this one resolves.
-	heroURL := ""
-	if artist != nil {
-		heroURL = artURL(artist.Images, "large")
-	}
-	s.registerHero(r.key(), heroURL)
+	ui.Watch(func() string { return data().heroURL }, func(url, _ string) {
+		s.registerHero(r.key(), url)
+		s.touch()
+	})
 
 	// The page is one windowed list (aria.fm-i24e.32): the header, the
 	// popular tracks, and each release group and "Fans also like" as a row
 	// for its title and a row for each row of its grid, so a frame builds
 	// the cards in view and not the 70 of a large catalog. Sections were
 	// children of a ui.Scroll, every card built on every frame. As the
-	// track pages do (component_tracklist.go), the list is the scroller itself.
-	var rows []artistRow
-	head := func() {
-		if artist == nil {
-			if !artistDone {
-				s.artistHeaderSkeleton(c, w)
-				return
-			}
-			ui.Column(c).PaddingX(24).PaddingY(24).Children(func() {
-				s.pageFault(c, artistErr, func() {
-					for _, part := range []string{"", "top:", "albums:", "related:", "listeners:"} {
-						s.forget("artist:" + part + id)
-					}
-				})
-			})
-			return
+	// track pages do (component_tracklist.go), the list is the scroller
+	// itself. Each row is made once, and again when its ver changes.
+	builds := map[string]func(){}
+	rows := bind(s, func() []detailRow {
+		d := data()
+		var out []artistRow
+		out = append(out, s.artistHeadRow(d, id))
+		if d.sections {
+			out = s.artistSections(st, out, d)
 		}
-		s.artistHeader(c, artist, listeners, own, w)
-	}
-	rows = append(rows, artistRow{key: "head", build: head})
-	// Asked for as soon as the hero is known, so the blur runs while the
-	// catalog is fetched rather than after it.
-	frost := s.art.frost(heroURL)
-	if artist != nil && topDone && albumsDone {
-		now := c.Now()
-		if st.catalogAt.IsZero() {
-			st.catalogAt = now
+		items := make([]detailRow, len(out))
+		clear(builds)
+		for i, row := range out {
+			items[i] = detailRow{key: row.key, i: -1, ver: row.ver}
+			builds[row.key] = row.build
 		}
-		wait := time.Duration(0)
-		if len(top) > 0 && frost == nil && s.art.frostComing(heroURL) {
-			wait = frostHold - now.Sub(st.catalogAt)
+		return items
+	})
+	list := s.detailList(st.scroll, rows, func(row detailRow) {
+		if build := builds[row.key]; build != nil {
+			build()
 		}
-		if wait > 0 {
-			c.After(wait)
-		} else {
-			rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
+	})
+	list.Style(style.Grow(1), style.MinHeight(0), style.Padding(0, scrollGutter, 0, 0))
+	// The list's box, which the popular panel's frost is placed by, read
+	// as it paints. The frost keeps the last box known: a list not laid
+	// out yet, as under another page, has none, and the popular panel lost
+	// its frost to a dark flash (aria.fm-6hos).
+	st.stage = func() ui.Rect {
+		if b := list.Bounds(); b.W > 0 {
+			st.view = b
 		}
+		return st.view
 	}
 	// Another width reflows the grids, and a list holds the row at its
 	// top where it was: the rows above come back other heights, and a
 	// window narrowed past 520 and widened again came back 20 DIPs off.
 	// The page keeps its offset instead, as the scroll container it was
-	// did: the frame laid out at the new width moves the list, and the
-	// one after puts the offset back.
-	switch {
-	case st.width != 0 && st.width != w:
-		st.reflowed = true
-		c.AnimationFrame()
-	case st.reflowed:
-		st.reflowed = false
-		st.scroll.Y = st.offset
-	default:
-		st.offset = st.scroll.Y
+	// did: what it was scrolled to as the width changed, once the new
+	// width is laid out (aria.fm-i24e.32).
+	ui.Watch(bind(s, func() float32 { return s.winW }), func(w, was float32) {
+		if was != 0 && w != was {
+			st.scroll.ScrollTo(0, st.scroll.Y())
+		}
+	})
+}
+
+// artistData reads what the artist page shows. The header commits as soon
+// as the artist lands; the sections wait on both catalog fetches, so the
+// faster one can't render first and get shoved down (aria.fm-2ew3).
+// Related artists are fail-soft: empty means the section doesn't render,
+// and they never hold the catalog up.
+func (s *Shell) artistData(r route, st *artistState) *artistData {
+	defer s.asking(r.slot())()
+	id := r.id
+	d := &artistData{}
+	d.artist, d.artistDone, d.artistErr = load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	// peekArtist(id) ?? peekArtistHint(id): while the fetch is out, the
+	// hint the previous page stashed paints the header (aria.fm-i24e.19.24).
+	if d.artist == nil && !d.artistDone {
+		d.artist = s.peekHintArtist(id)
 	}
-	st.width = w
-	// The rows of a first frame ask for no cover (firstRows).
-	st.list.Key = func(i int) any { return rows[i].key }
-	list := ui.List(c, &st.list, len(rows), s.art.firstRows(&st.list, func(i int) {
-		rows[i].build()
-	})).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
-	// The frost keeps the last box known: a page built again after a frame
-	// without its list (covered under another page) has none for a frame,
-	// and the popular panel lost its frost to a dark flash (aria.fm-6hos).
-	if b := list.Bounds(); b.W > 0 {
-		st.view = b
+	top, topDone, topErr := load(s, "artist:top:"+id, func(b Backend) ([]types.Track, error) { return b.GetArtistTopTracks(id) })
+	albums, albumsDone, albumsErr := load(s, "artist:albums:"+id, artistAlbums(id))
+	d.top, d.albums, d.topErr, d.albumsErr = top, albums, topErr, albumsErr
+	d.related, _, _ = load(s, "artist:related:"+id, func(b Backend) ([]types.Artist, error) { return b.GetArtistRelated(id), nil })
+	// Monthly listeners (never followers) come from the pathfinder GraphQL,
+	// which needs a live librespot session; on failure the genres stand
+	// alone, and the count stays hidden until a real value arrives.
+	d.listeners, _, _ = load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
+	// The listener's own plays of the artist and of each top track
+	// (aria.fm-wl67.8), read once the artist is known by its ref.
+	if d.artist != nil {
+		d.own, d.plays = s.ownOf(&st.own, s.now, d.artist.URI, "", top)
+		d.heroURL = artURL(d.artist.Images, "large")
 	}
+	// Asked for as soon as the hero is known, so the blur runs while the
+	// catalog is fetched rather than after it.
+	frost := s.art.frost(d.heroURL)
+	if d.artist != nil && topDone && albumsDone {
+		now := ui.Current().Now()
+		if st.catalogAt.IsZero() {
+			st.catalogAt = now
+		}
+		wait := time.Duration(0)
+		if len(top) > 0 && frost == nil && s.art.frostComing(d.heroURL) {
+			wait = frostHold - now.Sub(st.catalogAt)
+		}
+		if wait > 0 {
+			// The frost landing is a revision of its own; the hold's end
+			// is this timer's.
+			if !st.heldAsked {
+				st.heldAsked = true
+				ui.Current().After(wait, s.act(func() {}))
+			}
+		} else {
+			d.sections = true
+		}
+	}
+	return d
 }
 
 // artistAlbums reads an artist's releases of every group, the duplicates
@@ -200,47 +236,103 @@ func artistAlbums(id string) func(b Backend) ([]types.Album, error) {
 }
 
 // artistRow is one row of the artist page's list: its key, which keeps its
-// place and its state as rows come and go above it, and what builds it.
+// place and its state as rows come and go above it, what it shows that can
+// change under the key (detailRow's ver), and what builds it.
 type artistRow struct {
 	key   string
+	ver   any
 	build func()
+}
+
+// artistHeadVer is the header row's ver.
+type artistHeadVer struct {
+	artist    *types.Artist
+	done      bool
+	err       error
+	listeners int64
+	own       *history.Own
+	sm        bool
+	room      int
+}
+
+// artistHeadRow is the header's row: its skeleton while the artist is
+// fetched, the fault if the fetch failed, or the header.
+func (s *Shell) artistHeadRow(d *artistData, id string) artistRow {
+	artist, done, err := d.artist, d.artistDone, d.artistErr
+	listeners, own := d.listeners, d.own
+	ver := artistHeadVer{artist: artist, done: done, listeners: listeners, own: own, sm: s.winW >= bpSM, room: int(s.pageWidth())}
+	if artist == nil && done {
+		ver.err = err
+	}
+	return artistRow{key: "head", ver: ver, build: func() {
+		if artist == nil {
+			if !done {
+				s.artistHeaderSkeleton()
+				return
+			}
+			ui.Column().Style(style.Padding(24, 24, 24, 24)).Children(func() {
+				s.pageFault(err, s.act(func() {
+					for _, part := range []string{"", "top:", "albums:", "related:", "listeners:"} {
+						s.forget("artist:" + part + id)
+					}
+				}))
+			})
+			return
+		}
+		s.artistHeader(artist, listeners, own)
+	}}
+}
+
+// artistPartVer is a section row's ver: where the row sits and what it
+// shows. what names the content (the ids of a grid row, the state of the
+// popular tracks), and the rest are its padding and its columns.
+type artistPartVer struct {
+	what               string
+	px, padTop, bottom float32
+	cols               int
 }
 
 // artistSections appends the page's sections to rows, each section's rows
 // with the gaps and the padding the column of sections had: px either side,
 // 24 above the first and under the last, 40 between sections, 16 under a
 // title and between a grid's rows. Each row of a section arrives on that
-// section's beat (sectionIn), as the section did.
-func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow, a *types.Artist, top []types.Track, albums []types.Album, related []types.Artist, heroURL string, w float32) []artistRow {
-	px := float32(16)
-	if w >= bpSM {
-		px = 24
-	}
+// section's beat (sectionFade), as the section did.
+func (s *Shell) artistSections(st *artistState, rows []artistRow, d *artistData) []artistRow {
+	now := ui.Current().Now()
+	a, top, albums, related := d.artist, d.top, d.albums, d.related
+	px := libraryPadX(s.winW)
 	if st.sectionsAt == nil {
 		st.sectionsAt = map[string]time.Time{}
 	}
 	type section struct {
 		key   string
 		parts []func()
+		whats []string
 		gaps  []float32 // under each part, inside the section
 	}
 	var secs []section
 	if len(top) > 0 {
-		secs = append(secs, section{key: "popular", parts: []func(){func() { s.popularSection(c, st, a, top, heroURL, w) }}, gaps: []float32{0}})
+		secs = append(secs, section{key: "popular", parts: []func(){func() { s.popularSection(st, a, top, d.plays, d.heroURL) }},
+			whats: []string{s.popularVer(st, top, d.plays, d.heroURL)}, gaps: []float32{0}})
 	}
-	cols := s.pageColumns(w)
-	grid := func(sec *section, n int, card func(i int)) {
+	cols := s.pageColumns()
+	grid := func(sec *section, n int, id func(i int) string, card func(i int)) {
 		for r := range (n + cols - 1) / cols {
 			if r > 0 {
 				sec.gaps[len(sec.gaps)-1] = cardGap
 			}
+			var ids []string
+			for i := r * cols; i < min(n, (r+1)*cols); i++ {
+				ids = append(ids, id(i))
+			}
 			sec.parts = append(sec.parts, func() {
-				ui.Grid(c).Columns(cols).Gap(cardGap).Children(func() {
+				ui.Box().Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(cardGap)).Children(func() {
 					for i := r * cols; i < min(n, (r+1)*cols); i++ {
 						card(i)
 					}
 				})
 			})
+			sec.whats = append(sec.whats, strings.Join(ids, ","))
 			sec.gaps = append(sec.gaps, 0)
 		}
 	}
@@ -253,22 +345,23 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 			continue
 		}
 		title, al := grp.title, grp.albums
-		sec := section{key: title, parts: []func(){func() { textLG.on(ui.Text(c, title)).FontWeight(300) }}, gaps: []float32{16}}
-		grid(&sec, len(al), func(i int) { s.artistAlbumCard(c, "album-"+itoa(i)+"-"+al[i].ID, &al[i]) })
+		sec := section{key: title, parts: []func(){func() { textLG.on(ui.Text(title)).Style(style.FontWeight(300)) }}, whats: []string{title}, gaps: []float32{16}}
+		grid(&sec, len(al), func(i int) string { return al[i].ID }, func(i int) { s.artistAlbumCard("album-"+itoa(i)+"-"+al[i].ID, &al[i]) })
 		secs = append(secs, sec)
 	}
 	// Discovery trailhead — deliberately the LAST section: the "where
 	// next?" beat lands after the catalog.
 	if len(related) > 0 {
-		shown := s.relatedShown(st, related, w)
-		sec := section{key: "related", parts: []func(){func() { s.relatedArtistsTitle(c, st, related, w) }}, gaps: []float32{16}}
-		grid(&sec, len(shown), func(i int) { s.relatedArtistCard(c, "related-"+itoa(i)+"-"+shown[i].ID, &shown[i]) })
+		shown := s.relatedShown(st, related)
+		showAll := strconv.FormatBool(st.showAllRelated) + strconv.FormatBool(wholeRows(len(related), cols, 4) > wholeRows(len(related), cols, 2))
+		sec := section{key: "related", parts: []func(){func() { s.relatedArtistsTitle(st, related) }}, whats: []string{showAll}, gaps: []float32{16}}
+		grid(&sec, len(shown), func(i int) string { return shown[i].ID }, func(i int) { s.relatedArtistCard("related-"+itoa(i)+"-"+shown[i].ID, &shown[i]) })
 		secs = append(secs, sec)
 	}
 	for n, sec := range secs {
 		since, ok := st.sectionsAt[sec.key]
 		if !ok {
-			since = c.Now()
+			since = now
 			st.sectionsAt[sec.key] = since
 		}
 		for j, part := range sec.parts {
@@ -282,12 +375,20 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 					bottom = 24
 				}
 			}
-			rows = append(rows, artistRow{key: sec.key + "#" + itoa(j), build: func() {
-				// Faded in where they rest, without the rise: fading and
-				// rising at once, each section painted in a layer the GPU
-				// drew 12 DIPs off at some widths (aria.fm-ya9g, aria.fm-tt8o).
-				sectionFade(c, ui.Column(c.Key(sec.key)), since, n).Padding(padTop, px, bottom, px).Children(part)
-			}})
+			rows = append(rows, artistRow{key: sec.key + "#" + itoa(j),
+				ver: artistPartVer{what: sec.whats[j], px: px, padTop: padTop, bottom: bottom, cols: cols},
+				build: func() {
+					// Faded in where they rest, without the rise: fading and
+					// rising at once, each section painted in a layer the GPU
+					// drew 12 DIPs off at some widths (aria.fm-ya9g,
+					// aria.fm-tt8o). A row made after its section's beat has
+					// played, as one scrolled into view, is simply there.
+					fade := style.Of()
+					if ui.Current().Now().Sub(since) < sectionInDur+time.Duration(min(n, 4))*60*time.Millisecond {
+						fade = sectionFade(n)
+					}
+					ui.Column().Key(sec.key).Style(fade, style.Padding(padTop, px, bottom, px)).Children(part)
+				}})
 		}
 	}
 	return rows
@@ -297,48 +398,48 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 // top/bottom padding, so the gap above the title equals the gap below it
 // and a two-line name stays balanced. Under the name is the strip of
 // figures (aria.fm-0hrx.30): the monthly listeners and the listener's own.
-func (s *Shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, own *history.Own, w float32) {
-	hdr := ui.Column(c.Key("header")).Padding(44, 24, 20, 24)
-	if hdr.RightClicked() {
-		s.openArtistMenu(hdr, a)
-	}
+// It is made for the window's width and the values as they stand; the list
+// makes it again when they change.
+func (s *Shell) artistHeader(a *types.Artist, listeners int64, own *history.Own) {
+	hdr := ui.Column().Key("header").Style(style.Padding(44, 24, 20, 24))
+	s.onRightClick(hdr, func(at ui.Point) { s.openArtistMenu(at, a) })
 	// The header's padding either side, and the gutter the list keeps for
 	// its scrollbar.
-	room := s.pageWidth(w) - 48 - scrollGutter
+	room := s.pageWidth() - 48 - scrollGutter
+	sm := s.winW >= bpSM
 	hdr.Children(func() {
-		s.artistKicker(c, a.Genres, room)
+		s.artistKicker(a.Genres, room)
 		size := text4XL
-		if w >= bpSM {
+		if sm {
 			size = text6XL
 		}
-		size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).
-			LetterSpacing(artistNameTight*size.px).Margin(4, 0, 0, 0)
+		size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.LetterSpacing(artistNameTight*size.px), style.Margin(4, 0, 0, 0))
 		var lead *stat
 		if listeners > 0 {
 			lead = &stat{fmtFollowers(listeners), "monthly listeners"}
 		}
-		s.artistStrip(c, lead, ownStats(own, c.Now().Location()), a.Name, room, w)
+		s.artistStrip(lead, ownStats(own, s.now.Location()), a.Name, room, sm)
 	})
 }
 
 // artistKicker is the line over the name: ARTIST, and after it the first
 // three of the artist's genres, quieter (aria.fm-0hrx.30). The genres
 // that do not fit the room are left off from the last, never cut.
-func (s *Shell) artistKicker(c *ui.Context, genres []string, room float32) {
+func (s *Shell) artistKicker(genres []string, room float32) {
 	k := &s.k
 	const kicker, gap = "ARTIST", 8
 	tracking := 0.1 * textXS.px
-	ui.Row(c).Height(textXS.line).Gap(gap).AlignItems(ui.Center).Children(func() {
-		textXS.on(ui.Text(c, kicker)).LetterSpacing(tracking).TextColor(theme.WithAlpha(k.Foreground, 0.7)).NoWrap()
+	ui.Row().Style(style.Height(textXS.line), style.Gap(gap), style.Align(style.Center)).Children(func() {
+		textXS.on(ui.Text(kicker)).Style(style.LetterSpacing(tracking), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.7) })), style.NoWrap(true))
 		genres = genres[:min(3, len(genres))]
-		left := room - stripWide(c, kicker, textXS.px, tracking) - 2*gap - stripWide(c, "·", textXS.px, 0)
-		line := ownFit(genres, left, func(text string) float32 { return stripWide(c, text, textXS.px, 0) }, ", ")
-		if line == "" || stripWide(c, line, textXS.px, 0) > left {
+		left := room - stripWide(kicker, textXS.px, tracking) - 2*gap - stripWide("·", textXS.px, 0)
+		line := ownFit(genres, left, func(text string) float32 { return stripWide(text, textXS.px, 0) }, ", ")
+		if line == "" || stripWide(line, textXS.px, 0) > left {
 			return
 		}
-		ink := theme.WithAlpha(k.Foreground, 0.55)
-		textXS.on(ui.Text(c, "·")).TextColor(ink).NoWrap()
-		textXS.on(ui.Text(c, line)).TextColor(ink).NoWrap()
+		ink := s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.55) })
+		textXS.on(ui.Text("·")).Style(style.TextColor(ink), style.NoWrap(true))
+		textXS.on(ui.Text(line)).Style(style.TextColor(ink), style.NoWrap(true))
 	})
 }
 
@@ -366,8 +467,8 @@ const (
 	seeInStats = "See in Stats →"
 )
 
-// stripGap is the gap between the name and the strip: the board's 14
-// under the large name, 12 under the small one.
+// stripGap is the gap between the name and the strip at the window's
+// width w: the board's 14 under the large name, 12 under the small one.
 func stripGap(w float32) float32 {
 	if w >= bpSM {
 		return 14
@@ -377,14 +478,14 @@ func stripGap(w float32) float32 {
 
 // stripWide is how wide text is set at px, rounded up with a DIP to spare,
 // as the strip measures what fits.
-func stripWide(c *ui.Context, text string, px, tracking float32) float32 {
-	wd, _ := c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: px, LetterSpacing: bodyTracking + tracking})
+func stripWide(text string, px, tracking float32) float32 {
+	wd := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(px), style.LetterSpacing(bodyTracking+tracking)), 0).Width
 	return float32(math.Ceil(float64(wd))) + 1
 }
 
 // statWide is how wide a figure's words are, the number's or the label's.
-func statWide(c *ui.Context, st stat) float32 {
-	return max(stripWide(c, st.value, statValue.px, 0), stripWide(c, st.label, statLabel.px, 0))
+func statWide(st stat) float32 {
+	return max(stripWide(st.value, statValue.px, 0), stripWide(st.label, statLabel.px, 0))
 }
 
 // stripForm is how the strip lays out at the room it has.
@@ -402,19 +503,19 @@ const (
 // stripFormFor is the strip's form for its figures in room, from their
 // measured words rather than the window's width, so long numbers fold the
 // strip sooner instead of being cut.
-func stripFormFor(c *ui.Context, lead *stat, own []stat, room float32) stripForm {
+func stripFormFor(lead *stat, own []stat, room float32) stripForm {
 	if len(own) == 0 {
 		return stripOneRow
 	}
 	row := float32(4) // the strip's padding after its last figure
 	if lead != nil {
-		row += statWide(c, *lead) + 2*statPadX + 1
+		row += statWide(*lead) + 2*statPadX + 1
 	}
 	for _, st := range own {
-		row += statWide(c, st) + 2*statPadX
+		row += statWide(st) + 2*statPadX
 	}
 	switch {
-	case row+2+pillWide(c)+6 <= room:
+	case row+2+pillWide()+6 <= room:
 		return stripOneRow
 	case row <= room:
 		return stripPillUnder
@@ -423,79 +524,79 @@ func stripFormFor(c *ui.Context, lead *stat, own []stat, room float32) stripForm
 }
 
 // pillWide is the See in Stats pill's width.
-func pillWide(c *ui.Context) float32 { return stripWide(c, seeInStats, text13.px, 0) + 2*pillPadX }
+func pillWide() float32 { return stripWide(seeInStats, text13.px, 0) + 2*pillPadX }
 
 // artistStrip is the band of figures under the artist's name: the monthly
 // listeners, a divider, and the listener's own, then the way to Stats. It
 // is statStripH tall whatever it holds, nothing at all included, so the header
 // stays as tall as its skeleton while the figures are read
-// (aria.fm-2ew3). name is what Stats is asked to show.
-func (s *Shell) artistStrip(c *ui.Context, lead *stat, own []stat, name string, room, w float32) {
+// (aria.fm-2ew3). name is what Stats is asked to show; sm is whether the
+// window is past the sm breakpoint. The header it is in is made again when
+// its figures or the room change.
+func (s *Shell) artistStrip(lead *stat, own []stat, name string, room float32, sm bool) {
 	k := &s.k
-	ui.Column(c.Key("strip-room")).Margin(stripGap(w), 0, 0, 0).Children(func() {
+	gap := stripGap(bpSM - 1)
+	if sm {
+		gap = stripGap(bpSM)
+	}
+	ui.Column().Key("strip-room").Style(style.Margin(gap, 0, 0, 0)).Children(func() {
 		if lead == nil && len(own) == 0 {
-			ui.Box(c).Height(statStripH)
+			ui.Box().Style(style.Height(statStripH))
 			return
 		}
-		form := stripFormFor(c, lead, own, room)
+		form := stripFormFor(lead, own, room)
 		if form == stripFolded {
-			s.foldedStrip(c, lead, own, name, room)
+			s.foldedStrip(lead, own, name, room)
 			return
 		}
-		ui.Row(c.Key("strip")).AlignSelf(ui.Start).AlignItems(ui.Center).Padding(statStripPadY, 4, statStripPadY, 0).
-			Radius(statStripRadius).Background(k.StatStrip).Role(ui.RoleGroup).Label("Artist stats").Children(func() {
+		ui.Row().Key("strip").Style(style.AlignSelf(style.Start), style.Align(style.Center), style.Padding(statStripPadY, 4, statStripPadY, 0), style.Radius(statStripRadius),
+			style.Background(s.color(func() style.Color { return k.StatStrip }))).Role(ui.RoleGroup).Label("Artist stats").Children(func() {
 			if lead != nil {
-				s.statColumn(c, *lead, 0)
+				s.statColumn(*lead, 0)
 				if len(own) > 0 {
-					s.stripDivider(c)
+					s.stripDivider()
 				}
 			}
 			for _, st := range own {
-				s.statColumn(c, st, 0)
+				s.statColumn(st, 0)
 			}
 			if form == stripOneRow && len(own) > 0 {
-				s.seeInStatsPill(c, name).Margin(0, 6, 0, 2)
+				s.seeInStatsPill(name).Style(style.Margin(0, 6, 0, 2))
 			}
 		})
 		if form == stripPillUnder {
-			s.seeInStatsPill(c, name).Margin(12, 0, 0, 0)
+			s.seeInStatsPill(name).Style(style.Margin(12, 0, 0, 0))
 		}
 	})
 }
 
 // statColumn is one figure: its number over its label, 16 in from either
 // side, and padY over and under.
-func (s *Shell) statColumn(c *ui.Context, st stat, padY float32) ui.Element {
+func (s *Shell) statColumn(st stat, padY float32) ui.Element {
 	k := &s.k
-	return ui.Column(c).Gap(1).Padding(padY, statPadX, padY, statPadX).AlignItems(ui.Start).Shrink(0).Children(func() {
-		statValue.on(ui.Text(c, st.value)).FontWeight(400).FontFeatures("tnum").NoWrap().
-			TextColor(theme.WithAlpha(k.Foreground, 0.95))
-		statLabel.on(ui.Text(c, st.label)).NoWrap().TextColor(theme.WithAlpha(k.Foreground, 0.7))
+	return ui.Column().Style(style.Gap(1), style.Padding(padY, statPadX, padY, statPadX), style.Align(style.Start), style.NoShrink(true)).Children(func() {
+		statValue.on(ui.Text(st.value)).Style(style.FontWeight(400), style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.95) })))
+		statLabel.on(ui.Text(st.label)).Style(style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.7) })))
 	})
 }
 
 // stripDivider parts the provider's figure from the listener's own.
-func (s *Shell) stripDivider(c *ui.Context) {
-	ui.Box(c).Size(1, 30).Shrink(0).Background(theme.WithAlpha(s.k.Foreground, 0.12))
+func (s *Shell) stripDivider() {
+	k := &s.k
+	ui.Box().Style(style.Width(1), style.Height(30), style.NoShrink(true), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.12) })))
 }
 
 // seeInStatsPill is the way from the strip to the listener's plays of the
 // artist in Stats: the brand at a tint, its words in the brand's light ink.
-func (s *Shell) seeInStatsPill(c *ui.Context, name string) ui.Element {
+func (s *Shell) seeInStatsPill(name string) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("see-in-stats")).Height(pillH).PaddingX(pillPadX).Radius(roundFull).
-		AlignSelf(ui.Start).AlignItems(ui.Center).Shrink(0).Label("See in Stats").Cursor(ui.CursorPointer)
-	bg := theme.WithAlpha(k.Primary, 0.18)
-	if b.Hovered() {
-		bg = theme.WithAlpha(k.Primary, 0.26)
-	}
-	if b.Clicked() {
-		s.navigate(route{kind: "stats", id: name})
-	}
-	b.Background(bg).Children(func() {
-		text13.on(ui.Text(c, seeInStats)).TextColor(k.PrimaryInk).NoWrap()
-	})
-	return b
+	return ui.ButtonBase().Key("see-in-stats").Style(style.Height(pillH), style.Padding(0, pillPadX, 0, pillPadX), style.Radius(roundFull), style.AlignSelf(style.Start), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+		s.libFill(func() style.Color { return theme.WithAlpha(k.Primary, 0.18) }, func() style.Color { return theme.WithAlpha(k.Primary, 0.26) })).
+		Label("See in Stats").
+		OnClick(s.act(func() { s.navigate(route{kind: "stats", id: name}) })).
+		Children(func() {
+			text13.on(ui.Text(seeInStats)).Style(style.TextColor(s.color(func() style.Color { return k.PrimaryInk })), style.NoWrap(true))
+		})
 }
 
 // foldedStrip is the strip where the figures do not fit one row: the
@@ -503,66 +604,68 @@ func (s *Shell) seeInStatsPill(c *ui.Context, name string) ui.Element {
 // opens the listener's figures two by two under a rule, and the way to
 // Stats under them. Open or shut is the listener's to keep, for every
 // artist and the next launch.
-func (s *Shell) foldedStrip(c *ui.Context, lead *stat, own []stat, name string, room float32) {
+func (s *Shell) foldedStrip(lead *stat, own []stat, name string, room float32) {
 	k := &s.k
 	const label, gap, chevron = "Your listening", 20, 16
-	open := s.artistOwnOpen
+	open := s.when(func() bool { return s.artistOwnOpen })
 	// The figures' cells are as wide as the widest of them, and two of
 	// them as wide as the button at least; one to a row where two would
 	// not fit the room.
 	cell := float32(0)
 	for _, st := range own {
-		cell = max(cell, statWide(c, st)+2*statPadX)
+		cell = max(cell, statWide(st)+2*statPadX)
 	}
-	button := float32(16+14) + stripWide(c, label, text13.px, 0) + 6 + chevron
+	button := float32(16+14) + stripWide(label, text13.px, 0) + 6 + chevron
 	if lead != nil {
-		button += statWide(c, *lead) + 2*gap + 1
+		button += statWide(*lead) + 2*gap + 1
 	}
 	cols := 2
 	if 2*cell > room {
 		cols = 1
 	}
 	cell = max(cell, float32(math.Ceil(float64(button)/float64(cols))))
-	ui.Column(c.Key("strip")).AlignSelf(ui.Start).Radius(statStripRadius).Background(k.StatStrip).
+	ui.Column().Key("strip").Style(style.AlignSelf(style.Start), style.Radius(statStripRadius), style.Background(s.color(func() style.Color { return k.StatStrip }))).
 		Role(ui.RoleGroup).Label("Artist stats").Children(func() {
-		b := ui.ButtonBase(c.Key("your-listening")).Padding(statStripPadY, 14, statStripPadY, 16).AlignItems(ui.Center).Justify(ui.Start).
-			Radius(statStripRadius).Label(label).Expanded(open).Cursor(ui.CursorPointer)
-		ink := theme.WithAlpha(k.Foreground, 0.8)
-		if b.Hovered() {
-			ink = k.Foreground
-		}
-		if b.Clicked() {
-			s.artistOwnOpen = !open
+		b := ui.ButtonBase().Key("your-listening").Group().Style(style.Padding(statStripPadY, 14, statStripPadY, 16), style.Align(style.Center), style.Justify(style.Start), style.Radius(statStripRadius), style.Cursor(style.CursorPointer)).Label(label).Expanded(open)
+		b.OnClick(s.act(func() {
+			s.artistOwnOpen = !s.artistOwnOpen
 			s.saveUIPrefs()
-		}
+		}))
+		// The ink under the pointer is a state of the label's style,
+		// following the button as its group.
+		ink := style.Dynamic(bind(s, func() style.Attr {
+			return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.8)), style.GroupHover(style.TextColor(k.Foreground)))
+		}))
 		b.Children(func() {
-			ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(gap), style.Align(style.Center)).Children(func() {
 				if lead != nil {
-					s.statColumn(c, *lead, 0).Padding(0, 0, 0, 0)
-					s.stripDivider(c)
+					s.statColumn(*lead, 0).Style(style.Padding(0, 0, 0, 0))
+					s.stripDivider()
 				}
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-					text13.on(ui.Text(c, label)).TextColor(ink).NoWrap()
-					g := ui.Icon(c, icon("chevron-down")).FontSize(chevron).Shrink(0).TextColor(ink)
-					if open {
-						g.Rotate(180)
-					}
+				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+					text13.on(ui.Text(label)).Style(ink, style.NoWrap(true))
+					ui.Icon(icon("chevron-down")).Style(style.FontSize(chevron), style.NoShrink(true), ink,
+						style.Rotate(func() float32 {
+							if open() {
+								return 180
+							}
+							return 0
+						}))
 				})
 			})
 		})
-		if !open {
-			return
-		}
-		ui.Box(c).Height(1).Background(theme.WithAlpha(k.Foreground, 0.12))
-		ui.Column(c).Padding(4, 0, 14, 0).Children(func() {
-			for r := 0; r < len(own); r += cols {
-				ui.Row(c).Children(func() {
-					for _, st := range own[r:min(len(own), r+cols)] {
-						s.statColumn(c, st, statStripPadY).Width(cell)
-					}
-				})
-			}
-			ui.Row(c).Padding(6, 16, 0, 16).Children(func() { s.seeInStatsPill(c, name) })
+		ui.Show(open, func() {
+			ui.Box().Style(style.Height(1), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.12) })))
+			ui.Column().Style(style.Padding(4, 0, 14, 0)).Children(func() {
+				for r := 0; r < len(own); r += cols {
+					ui.Row().Children(func() {
+						for _, st := range own[r:min(len(own), r+cols)] {
+							s.statColumn(st, statStripPadY).Style(style.Width(cell))
+						}
+					})
+				}
+				ui.Row().Style(style.Padding(6, 16, 0, 16)).Children(func() { s.seeInStatsPill(name) })
+			})
 		})
 	})
 }
@@ -572,88 +675,108 @@ func (s *Shell) foldedStrip(c *ui.Context, lead *stat, own []stat, name string, 
 // Each bar sits in a box the height of the real text line, and the strip's
 // stand-in is the strip's height, so the block is as tall as the loaded
 // header and nothing below it shifts when the name lands (aria.fm-2ew3).
-func (s *Shell) artistHeaderSkeleton(c *ui.Context, w float32) {
+// It is made for the window's breakpoint; the list makes it again when
+// that changes.
+func (s *Shell) artistHeaderSkeleton() {
 	k := &s.k
 	nameH, barH, barW, stripW := float32(45), float32(28), float32(192), float32(220)
-	if w >= bpSM {
+	if s.winW >= bpSM {
 		nameH, barH, barW, stripW = 75, 44, 256, 320
 	}
-	ui.Column(c.Key("artist-skeleton")).Padding(44, 24, 20, 24).Children(func() {
-		ui.Row(c).Height(textXS.line).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(56, 10).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.5))
+	bar := s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.5) })
+	ui.Column().Key("artist-skeleton").Style(style.Padding(44, 24, 20, 24)).Children(func() {
+		ui.Row().Style(style.Height(textXS.line), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(56), style.Height(10), style.Radius(rounded), style.Background(bar))
 		})
-		ui.Row(c).Height(nameH).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
-			ui.Box(c).Size(barW, barH).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.5))
+		ui.Row().Style(style.Height(nameH), style.Align(style.Center), style.Margin(4, 0, 0, 0)).Children(func() {
+			ui.Box().Style(style.Width(barW), style.Height(barH), style.Radius(rounded), style.Background(bar))
 		})
-		ui.Box(c).Size(stripW, statStripH).Margin(stripGap(w), 0, 0, 0).Radius(statStripRadius).
-			Background(theme.WithAlpha(k.Secondary, 0.3))
+		ui.Box().Style(style.Width(stripW), style.Height(statStripH), style.Margin(stripGap(s.winW), 0, 0, 0), style.Radius(statStripRadius),
+			style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.3) })))
 	})
+}
+
+// popularVer is what the popular section shows that can change: the top
+// tracks, the toggle, the playback and the listener's plays of the tracks
+// shown, and the hero its frost comes from.
+func (s *Shell) popularVer(st *artistState, top []types.Track, plays map[string]int, heroURL string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%d|%v|%s|", top[0].URI, len(top), st.showAllTop, heroURL)
+	for _, t := range s.topShown(st, top) {
+		v := s.trackVer(&t, playsOf(plays, t.URI))
+		fmt.Fprintf(&b, "%v%v%v%s,", v.current, v.playing, v.pending, v.plays)
+	}
+	return b.String()
+}
+
+// topShown is the top tracks the section shows: five, or every one.
+func (s *Shell) topShown(st *artistState, top []types.Track) []types.Track {
+	if !st.showAllTop && len(top) > topTracksShown {
+		return top[:topTracksShown]
+	}
+	return top
 }
 
 // popularSection is the artist's top tracks. The Play pill plays the artist,
 // as the service's own clients do: the player refuses the top tracks as a
 // bare list (aria.fm-4n0l). A row sends the list starting at itself: the
 // player loads it here (aria.fm-4n0l.2), and where it cannot, App.Play
-// replays a refusal in that track's album.
-func (s *Shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, w float32) {
+// replays a refusal in that track's album. It is made for the tracks and
+// the playback as they stand; the list makes it again when they change.
+func (s *Shell) popularSection(st *artistState, a *types.Artist, top []types.Track, plays map[string]int, heroURL string) {
 	k := &s.k
 	uris := make([]string, 0, len(top))
 	for i := range top {
 		uris = append(uris, top[i].URI)
 	}
-	ui.Column(c.Key("popular")).Children(func() {
-		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textLG.on(ui.Text(c, "Popular")).FontWeight(300)
-			b := ui.ButtonBase(c.Key("play-top")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Play")
-			bg := k.Primary
-			if b.Hovered() {
-				bg = theme.WithAlpha(k.Primary, 0.9)
-			}
-			if b.Clicked() {
-				if a.URI != "" {
-					s.playInContext(a.URI, "")
-				} else {
-					s.playTrackList(uris, "")
-				}
-			}
-			b.Background(bg).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					// playInContext keys pending on the context with no
-					// offset: match that here.
-					if p := s.pendingPlayURI; p != "" && (p == a.URI || (a.URI == "" && p == uris[0])) {
-						loaderSpin(c, 12, k.PrimaryFg)
+	ui.Column().Key("popular").Children(func() {
+		ui.Row().Style(style.Margin(0, 0, 16, 0), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			textLG.on(ui.Text("Popular")).Style(style.FontWeight(300))
+			ui.ButtonBase().Key("play-top").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull),
+				s.libFill(func() style.Color { return k.Primary }, func() style.Color { return theme.WithAlpha(k.Primary, 0.9) })).
+				Label("Play").
+				OnClick(s.act(func() {
+					if a.URI != "" {
+						s.playInContext(a.URI, "")
 					} else {
-						ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.PrimaryFg)
+						s.playTrackList(uris, "")
 					}
-					textXS.on(ui.Text(c, "Play")).TextColor(k.PrimaryFg)
+				})).
+				Children(func() {
+					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						// playInContext keys pending on the context with no
+						// offset: match that here.
+						ui.Show(s.when(func() bool {
+							p := s.pendingPlayURI
+							return p != "" && (p == a.URI || (a.URI == "" && p == uris[0]))
+						}), func() {
+							loaderSpin(12, k.PrimaryFg)
+						}, func() {
+							ui.Icon(solidIcon("play")).Style(style.FontSize(12), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+						})
+						textXS.on(ui.Text("Play")).Style(style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+					})
 				})
-			})
 		})
-		shown := top
-		if !st.showAllTop && len(shown) > topTracksShown {
-			shown = shown[:topTracksShown]
-		}
-		cur := ""
-		if s.st.track != nil {
-			cur = s.st.track.URI
-		}
-		room := playsRoom(c)
-		s.frostPanel(c, "popular-panel", heroURL, st.view, 8, func() {
-			ui.Column(c).Gap(2).Children(func() {
+		shown := s.topShown(st, top)
+		room := playsRoom()
+		s.frostPanel("popular-panel", heroURL, st.stage, 8, func() {
+			ui.Column().Style(style.Gap(2)).Children(func() {
 				for i := range shown {
 					t := &shown[i]
-					s.trackRow(c, "top-"+itoa(i)+"-"+t.URI, t, trackRowOpts{
+					v := s.trackVer(t, playsOf(plays, t.URI))
+					s.trackRow("top-"+itoa(i)+"-"+t.URI, t, trackRowOpts{
 						wrapTitle:    true,
 						trackNumber:  i + 1,
 						hideArtists:  true,
-						current:      cur == t.URI,
-						playing:      cur == t.URI && s.st.playing,
-						pending:      s.pendingPlayURI == t.URI,
+						current:      fixed(v.current),
+						playing:      fixed(v.playing),
+						pending:      fixed(v.pending),
 						onPlay:       func(uri string) { s.playTrackList(uris, uri) },
 						onAddToQueue: s.addToQueue,
 						playsRoom:    room,
-						plays:        playsOf(st.plays, t.URI),
-					}, w)
+						plays:        fixed(v.plays),
+					})
 				}
 			})
 		})
@@ -666,74 +789,90 @@ func (s *Shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 			// like one, not bare text (aria.fm-6al). Filled like the track
 			// panel so the border doesn't vanish when scroll carries it into
 			// the bright zone of the hero backdrop.
-			if s.outlinePill(c, "show-all-top", label).Margin(12, 0, 0, 0).Clicked() {
+			s.outlinePill("show-all-top", label).Style(style.Margin(12, 0, 0, 0)).OnClick(s.act(func() {
 				st.showAllTop = !st.showAllTop
-			}
+			}))
 		}
 	})
 }
 
 // outlinePill is the outline sibling of the primary Play pill: the Show
 // all / Show less control on this page.
-func (s *Shell) outlinePill(c *ui.Context, key, label string) ui.Element {
+func (s *Shell) outlinePill(key, label string) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).PaddingX(16).PaddingY(6).Radius(roundFull).
-		BorderWidth(1).Background(theme.WithAlpha(k.Card, 0.25)).Label(label)
-	ink, edge := k.MutedForeground, k.Border
-	if b.Hovered() {
-		ink, edge = k.Foreground, theme.WithAlpha(k.MutedForeground, 0.6)
-	}
-	b.BorderColor(edge).Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink) })
+	b := ui.ButtonBase().Key(key).Group().Style(style.AlignSelf(style.Start), style.Padding(6, 16, 6, 16), style.Radius(roundFull), style.BorderWidth(1),
+		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.25) })),
+		style.Dynamic(bind(s, func() style.Attr {
+			return style.Of(style.BorderColor(k.Border), style.Hover(style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6))))
+		}))).Label(label)
+	b.Children(func() {
+		textXS.on(ui.Text(label)).Style(style.Dynamic(bind(s, func() style.Attr {
+			return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)))
+		})))
+	})
 	return b
+}
+
+// cardArtSide is the side of a card's artwork in an artist page's grid,
+// the room a column leaves inside the card's p-2: what v0.11 read off the
+// cover's own box each frame.
+func (s *Shell) cardArtSide() float32 {
+	cols := float32(s.pageColumns())
+	room := s.pageWidth() - 2*libraryPadX(s.winW) - scrollGutter
+	return max(0, (room-(cols-1)*cardGap)/cols-16)
 }
 
 // artistAlbumCard is ArtistPage.tsx's own AlbumCard, not EntityCards'; it ArtistPage's AlbumCard: the cover with a Play button that
 // appears under the pointer, the name, and the year with the release type.
 // Hover is a panel behind the tile, not a cover zoom (aria.fm-x8xt).
-func (s *Shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
+func (s *Shell) artistAlbumCard(key string, a *types.Album) {
 	k := &s.k
-	card := ui.Column(c.Key(key)).Padding(8).Radius(rounded).Cursor(ui.CursorPointer)
-	hover := card.Hovered()
-	if hover {
-		card.Background(theme.WithAlpha(k.Secondary, 0.4))
-		// Warm the entity and the high-res hero so the album page lands with
-		// them cached. Not on mount: a 50-card grid of fetches starves the
-		// visible thumbnails on cold navigations.
+	card := ui.Column().Key(key).Group().Style(style.Padding(8), style.Radius(rounded), style.Cursor(style.CursorPointer),
+		style.Dynamic(bind(s, func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4))) })))
+	// Warm the entity and the high-res hero under the pointer so the album
+	// page lands with them cached. Not on mount: a 50-card grid of fetches
+	// starves the visible thumbnails on cold navigations.
+	card.OnHover(func(in bool) {
+		if !in {
+			return
+		}
 		id := a.ID
 		_, _, _ = load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
 		s.art.get(artURL(a.Images, "large"))
-	}
-	if card.Clicked() {
+	})
+	card.OnClick(s.act(func() {
 		s.hintAlbum(a)
 		s.navAlbum(a.ID)
-	}
-	if card.RightClicked() {
-		s.openAlbumMenu(card, a)
-	}
-	pending := s.pendingPlayURI != "" && s.pendingPlayURI == a.URI
+	}))
+	s.onRightClick(card, func(at ui.Point) { s.openAlbumMenu(at, a) })
+	pending := s.when(func() bool { return s.pendingPlayURI != "" && s.pendingPlayURI == a.URI })
 	card.Children(func() {
-		cover := ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.Secondary).
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Margin(0, 0, 8, 0)
+		cover := ui.Box().Key("cover").Style(style.AspectRatio(1), style.Radius(rounded), style.Overflow(style.Clip),
+			style.Background(s.color(func() style.Color { return k.Secondary })),
+			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}, style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: style.RGBA(0, 0, 0, 0.1)}), style.Margin(0, 0, 8, 0))
 		cover.Children(func() {
-			if bmp := s.art.sized(midArt(a.Images), cover.LayoutBounds().W); bmp != nil {
-				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
-			}
-			b := ui.ButtonBase(c.Key("play")).Absolute().Right(8).Bottom(8).Size(36, 36).Radius(roundFull).
-				Background(k.Primary).Justify(ui.Center).AlignItems(ui.Center).
-				Label("Play " + a.Name).Opacity(dim(!hover && !pending, 0))
-			if b.Clicked() {
-				s.playInContext(a.URI, "")
-			}
-			b.Children(func() {
-				if pending {
-					loaderSpin(c, 14, k.PrimaryFg)
-				} else {
-					ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.PrimaryFg)
-				}
-			})
+			s.pageArt(midArt(a.Images), bind(s, s.cardArtSide), style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)))
+			// The Play button shows under the pointer, and while its play
+			// lands: the card's hover is a state of its style, following
+			// the card as its group.
+			ui.ButtonBase().Key("play").Style(style.Position(style.Absolute), style.Right(8), style.Bottom(8), style.Width(36), style.Height(36), style.Radius(roundFull),
+				style.Background(s.color(func() style.Color { return k.Primary })), style.Justify(style.Center), style.Align(style.Center),
+				style.Dynamic(func() style.Attr {
+					if pending() {
+						return style.Opacity(1)
+					}
+					return cardPlayHidden
+				})).Label("Play " + a.Name).
+				OnClick(s.act(func() { s.playInContext(a.URI, "") })).
+				Children(func() {
+					ui.Show(pending, func() {
+						loaderSpin(14, k.PrimaryFg)
+					}, func() {
+						ui.Icon(solidIcon("play")).Style(style.FontSize(14), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+					})
+				})
 		})
-		textSM.on(ui.Text(c, a.Name)).SingleLine()
+		textSM.on(ui.Text(a.Name)).Style(style.SingleLine(true))
 		sub := releaseYear(a.ReleaseDate)
 		switch a.AlbumType {
 		case "single":
@@ -741,21 +880,25 @@ func (s *Shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		case "compilation":
 			sub += " · Compilation"
 		}
-		textXS.on(ui.Text(c, sub)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).SingleLine()
+		textXS.on(ui.Text(sub)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.SingleLine(true))
 	})
 }
+
+// cardPlayHidden is a card's Play button away from the pointer: hidden,
+// and shown while the card is hovered.
+var cardPlayHidden = style.Of(style.Opacity(0), style.GroupHover(style.Opacity(1)))
 
 // relatedShown is what "Fans also like" shows: collapsed to two complete
 // rows, Show all revealing up to four, so no row is ever ragged at any
 // width. A row holds as many as the width makes (aria.fm-0hrx.34), so
 // what is past the last whole row is left out. Fail-soft — an empty list
 // renders nothing.
-func (s *Shell) relatedShown(st *artistState, artists []types.Artist, w float32) []types.Artist {
+func (s *Shell) relatedShown(st *artistState, artists []types.Artist) []types.Artist {
 	rows := 2
 	if st.showAllRelated {
 		rows = 4
 	}
-	return artists[:wholeRows(len(artists), s.pageColumns(w), rows)]
+	return artists[:wholeRows(len(artists), s.pageColumns(), rows)]
 }
 
 // wholeRows is how many of n cards stand in at most rows rows of cols:
@@ -770,17 +913,17 @@ func wholeRows(n, cols, rows int) int {
 
 // relatedArtistsTitle is the title row of "Fans also like", with its Show
 // all when four rows show more than two.
-func (s *Shell) relatedArtistsTitle(c *ui.Context, st *artistState, artists []types.Artist, w float32) {
-	ui.Row(c.Key("related")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		textLG.on(ui.Text(c, "Fans also like")).FontWeight(300)
-		if cols := s.pageColumns(w); wholeRows(len(artists), cols, 4) > wholeRows(len(artists), cols, 2) {
+func (s *Shell) relatedArtistsTitle(st *artistState, artists []types.Artist) {
+	ui.Row().Key("related").Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		textLG.on(ui.Text("Fans also like")).Style(style.FontWeight(300))
+		if cols := s.pageColumns(); wholeRows(len(artists), cols, 4) > wholeRows(len(artists), cols, 2) {
 			label := "Show all"
 			if st.showAllRelated {
 				label = "Show less"
 			}
-			if s.outlinePill(c, "show-all-related", label).Clicked() {
+			s.outlinePill("show-all-related", label).OnClick(s.act(func() {
 				st.showAllRelated = !st.showAllRelated
-			}
+			}))
 		}
 	})
 }
@@ -788,46 +931,43 @@ func (s *Shell) relatedArtistsTitle(c *ui.Context, st *artistState, artists []ty
 // relatedArtistCard is one circle in "Fans also like". Hover is wash and
 // shadow only — deliberately no lift or scale (DESIGN.md: restraint on the
 // hot path).
-func (s *Shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
+func (s *Shell) relatedArtistCard(key string, a *types.Artist) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).MinWidth(0).Padding(8).Radius(roundXL).Label(a.Name)
-	hover := b.Hovered()
-	if hover {
-		b.Background(theme.WithAlpha(k.Secondary, 0.4))
-		// Warm the entity and the hero during hover so the destination
-		// artist page paints instantly, as the album cards do.
+	b := ui.ButtonBase().Key(key).Group().Style(style.MinWidth(0), style.Padding(8), style.Radius(roundXL),
+		style.Dynamic(bind(s, func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4))) }))).Label(a.Name)
+	// Warm the entity and the hero during hover so the destination
+	// artist page paints instantly, as the album cards do.
+	b.OnHover(func(in bool) {
+		if !in {
+			return
+		}
 		id := a.ID
 		_, _, _ = load(s, "artist:"+id, func(bk Backend) (*types.Artist, error) { return bk.GetArtist(id) })
 		s.art.get(artURL(a.Images, "large"))
-	}
-	if b.Clicked() {
+	})
+	b.OnClick(s.act(func() {
 		s.hintArtist(a)
 		s.navArtist(a.ID)
-	}
-	if b.RightClicked() {
-		s.openArtistMenu(b, a)
-	}
+	}))
+	s.onRightClick(b, func(at ui.Point) { s.openArtistMenu(at, a) })
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-			shadow := func(e ui.Element) ui.Element {
-				if hover {
-					return e.Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, 0.1))
-				}
-				return e.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
-			}
-			avatar := shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.Secondary))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+			avatar := ui.Box().Key("avatar").Style(style.AspectRatio(1), style.Radius(roundFull), style.Overflow(style.Clip),
+				style.Background(s.color(func() style.Color { return k.Secondary })), relatedShadow)
 			avatar.Children(func() {
-				if bmp := s.art.sized(midArt(a.Images), avatar.LayoutBounds().W); bmp != nil {
-					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
-				}
+				s.pageArt(midArt(a.Images), bind(s, s.cardArtSide), style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)))
 			})
-			name := textSM.on(ui.Text(c, a.Name)).TextAlign(ui.Center).SingleLine().MinWidth(0).Margin(12, 0, 0, 0)
-			if hover {
-				name.Underline()
-			}
+			textSM.on(ui.Text(a.Name)).Style(style.TextAlign(style.Center), style.SingleLine(true), style.MinWidth(0), style.Margin(12, 0, 0, 0), style.GroupHover(style.Underline(true)))
 		})
 	})
 }
+
+// relatedShadow is a related artist's avatar's shadow, deeper while the
+// card is hovered.
+var relatedShadow = style.Of(
+	style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.1)}, style.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: style.RGBA(0, 0, 0, 0.1)}),
+	style.GroupHover(style.Shadow(style.BoxShadow{X: 0, Y: 20, Blur: 25, Spread: -5, Color: style.RGBA(0, 0, 0, 0.1)}, style.BoxShadow{X: 0, Y: 8, Blur: 10, Spread: -6, Color: style.RGBA(0, 0, 0, 0.1)})),
+)
 
 // midArt is the medium image a card shows: images[1], the medium avatar or
 // cover, falling back to images[0]. The backend sorts its sources

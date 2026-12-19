@@ -14,6 +14,7 @@ import (
 func TestEscapeClosesTheMoreSheetOnly(t *testing.T) {
 	s, tt, _ := newTestShell(t, 700, 800, false)
 	s.navAlbum("al-1")
+	retouch(s)
 	settle(tt)
 	if err := tt.Click("More controls"); err != nil {
 		t.Fatal(err)
@@ -44,7 +45,9 @@ func TestEscapeClosesTheMoreSheetOnly(t *testing.T) {
 func TestEscapeClosesTheMoreSheetOverLyrics(t *testing.T) {
 	s, tt, _ := newTestShell(t, 700, 800, false)
 	s.lyricsOpen = true
+	retouch(s)
 	s.moreOpen = true
+	retouch(s)
 	settle(tt)
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)

@@ -204,8 +204,10 @@ func coverAlbums(n int) []types.Album {
 
 // onScreen is what the cache counts for the bitmaps the last frames used.
 func onScreen(a *artwork) (cost int64, n int) {
-	for _, h := range a.held {
-		if !h.pinned && h.frame+1 >= a.frame {
+	// On screen is what a mounted element holds a reference to (take),
+	// where v0.11 went by the frame a bitmap was last used on (aria.fm-gt8g).
+	for key, h := range a.held {
+		if !h.pinned && a.refs[key] > 0 {
 			cost += h.cost
 			n++
 		}
@@ -248,7 +250,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	src := serveCovers(s.art, 640)
 	s.art.limit = 4 * coverCost(171) // a row's worth: less than the window shows
 	before := heapMiB()
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	coversIn(t, tt, s.art)
 	shown, cards := onScreen(s.art)
 	if cards < 8 || shown <= s.art.limit {
@@ -272,7 +274,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 
 	// To the end of the grid: all of it fetched, little of it kept.
 	for range 60 {
-		tt.Scroll(640, 500, 0, 600)
+		tt.Scroll(ui.Point{X: 640, Y: 500}, 0, 600)
 		alive(tt, 30*time.Millisecond)
 	}
 	coversIn(t, tt, s.art)
@@ -295,7 +297,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	if s.art.m[first] != nil {
 		t.Fatal("the first cover is still decoded at the end of the grid")
 	}
-	s.tabList("albums").ScrollTo(0, ui.Start)
+	s.tabList("albums").ScrollTo(0, 0)
 	coversIn(t, tt, s.art)
 	shot(t, tt, "artcache-grid-back-at-the-top")
 	if s.art.m[first] == nil || src.fetches(first) != 2 {
@@ -322,9 +324,9 @@ func TestArtCacheHoldsHoverWarmsToTheLimit(t *testing.T) {
 	const n = 60
 	for i := range n {
 		id := fmt.Sprintf("hover-%d", i)
-		s.warmAlbum(id) // the hovered frame
+		onShell(s, tt, func() { s.warmAlbum(id) }) // the hovered frame
 		settle(tt)
-		s.warmAlbum(id) // the frame after the album landed
+		onShell(s, tt, func() { s.warmAlbum(id) }) // the frame after the album landed
 		settle(tt)
 	}
 	if got := len(s.cache); got < n {
@@ -346,11 +348,11 @@ const gridOverscan = 2
 // one the albums grid shows hold, and how many with the overscan after it.
 func gridCovers(t *testing.T, s *Shell, src *coverSource, n int) (fetched, shown, built int) {
 	t.Helper()
-	first, last := s.tabList("albums").Visible()
+	first, last := visibleRows(s.tabList("albums"))
 	if last < first {
 		t.Fatal("the grid shows no row")
 	}
-	cols := s.pageColumns(1280)
+	cols := s.pageColumns()
 	src.mu.Lock()
 	defer src.mu.Unlock()
 	return len(src.n), min(n, (last+1)*cols), min(n, (last+1+gridOverscan)*cols)
@@ -365,7 +367,7 @@ func TestGridAsksOnlyForTheCoversOfTheRowsItShows(t *testing.T) {
 	const n = 120
 	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
 	src := serveCovers(s.art, 64)
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	coversIn(t, tt, s.art)
 	fetched, shown, built := gridCovers(t, s, src, n)
 	if fetched < shown || fetched > built {
@@ -378,7 +380,7 @@ func TestGridAsksOnlyForTheCoversOfTheRowsItShows(t *testing.T) {
 	}
 
 	// A notch of the wheel: the rows that came into the overscan, no more.
-	tt.Scroll(640, 500, 0, 300)
+	tt.Scroll(ui.Point{X: 640, Y: 500}, 0, 300)
 	coversIn(t, tt, s.art)
 	before := built
 	fetched, shown, built = gridCovers(t, s, src, n)
@@ -399,15 +401,15 @@ func TestGridOpenedBeforeItsAlbumsLandAsksOnlyForItsRows(t *testing.T) {
 		b.down["GetSavedAlbumsAll"] = true
 	})
 	src := serveCovers(s.art, 64)
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	settle(tt)
 	if all, loaded := s.savedAlbums(); loaded || len(all) > 0 {
 		t.Fatal("the albums loaded with their call down")
 	}
 	b.fail(false, "GetSavedAlbumsAll")
-	s.selectTab("songs")
+	onShell(s, tt, func() { s.selectTab("songs") })
 	settle(tt)
-	s.selectTab("albums") // a new mount asks again
+	onShell(s, tt, func() { s.selectTab("albums") }) // a new mount asks again
 	coversIn(t, tt, s.art)
 	fetched, shown, built := gridCovers(t, s, src, n)
 	if fetched < shown || fetched > built {
@@ -499,13 +501,15 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 		}
 	}
 
-	// A window: every frame draws a hero with a's palette, and a cover is
-	// warmed under it in each.
-	a.begin(6)
+	// A window: a hero draws a's cover, and covers are warmed under it.
+	// What tells the hero's palette is the reference its element takes on
+	// the cover (take), as it keeps the cover's bitmap; v0.11 told it by
+	// the frame it was last asked on, a count MyGo 1.0 does not keep
+	// (aria.fm-gt8g). It is not asked for again meanwhile: the reference
+	// alone keeps it.
+	release := a.take("a")
 	a.palette("a")
-	for i, url := range []string{"e", "f", "g", "h", "i"} {
-		a.begin(uint64(7 + i))
-		a.palette("a")
+	for _, url := range []string{"e", "f", "g", "h", "i"} {
 		load(url)
 	}
 	if a.palettes["a"].p == nil {
@@ -514,8 +518,8 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 	if got := len(a.palettes); got != 3 {
 		t.Errorf("%d palettes kept with a limit of 3", got)
 	}
-	// Two frames on, nothing draws it: it goes in its turn.
-	a.begin(13)
+	// The hero goes, and nothing draws the cover: it goes in its turn.
+	release()
 	load("j")
 	load("k")
 	if _, held := a.palettes["a"]; held {
@@ -528,7 +532,7 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 func TestHeroPaletteStaysWhileOthersAreWalked(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	serveCovers(s.art, 16)
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	hero := s.hero().shown
 	if hero == "" || s.art.palettes[hero].p == nil {
@@ -558,8 +562,33 @@ func TestHeroPaletteStaysWhileOthersAreWalked(t *testing.T) {
 	}
 }
 
-// ARIA_ART_LOG's line: what the last frame drew, what is kept, what the
-// limit took and what had to be loaded a second time.
+// A cover kept in the cache that no mounted element draws is not on
+// screen in ARIA_ART_LOG's line. v0.11 told on screen by the frame it was
+// last used on; MyGo 1.0 counts no frames, so that read every cached cover
+// as on screen (aria.fm-gt8g).
+func TestArtLogDoesNotCountACachedCoverOffScreen(t *testing.T) {
+	updates := make(chan func(), 64)
+	a := newArtwork(func(fn func()) { updates <- fn })
+	serveCovers(a, 512)
+	var lines []string
+	a.log.on, a.log.now, a.log.say = true, func() time.Time { return time.Unix(1000, 0) }, func(s string) { lines = append(lines, s) }
+	release := a.take("shown")
+	defer release()
+	for _, url := range []string{"shown", "kept"} {
+		a.get(url)
+		await(t, updates, func() bool { return a.m[url] != nil })
+	}
+	a.report()
+	want := "native: art: 1 on screen (1.3 MiB, peak 1.3), 2 kept"
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], want) {
+		t.Fatalf("with one of two cached covers drawn the log said %q, want it to start %q", lines, want)
+	}
+}
+
+// ARIA_ART_LOG's line: what mounted elements draw, what is kept, what the
+// limit took and what had to be loaded a second time. The shell reports
+// after each presented frame (ui.AfterFrame); on screen is what is
+// referenced (take), since MyGo 1.0 counts no frames (aria.fm-gt8g).
 func TestArtLogCountsWhatTheLimitCosts(t *testing.T) {
 	updates := make(chan func(), 64)
 	a := newArtwork(func(fn func()) { updates <- fn })
@@ -582,35 +611,45 @@ func TestArtLogCountsWhatTheLimitCosts(t *testing.T) {
 			t.Fatalf("the log said\n%q, want\n%q", lines, want)
 		}
 	}
-	a.begin(1) // nothing held: nothing to say
+	a.report() // nothing held: nothing to say
+	// a and b on screen: elements draw them.
+	relA, relB := a.take("a"), a.take("b")
 	load("a")
 	load("b")
 	clock = clock.Add(2 * time.Second)
-	a.begin(2)
+	a.report()
 	first := "native: art: 2 on screen (2.7 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 0 dropped, 0 loaded again"
 	said(first)
-	a.begin(3) // a and b have left the window
-	load("c")  // takes a
-	load("a")  // takes b, and is a load again
+	relA() // a and b have left the window
+	relB()
+	relC := a.take("c")
+	load("c") // takes a
+	relA = a.take("a")
+	load("a") // takes b, and is a load again
 	clock = clock.Add(2 * time.Second)
-	a.begin(4)
+	a.report()
 	second := "native: art: 2 on screen (2.7 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 2 dropped, 1 loaded again"
 	said(first, second)
 	// Nothing new: nothing said.
 	clock = clock.Add(2 * time.Second)
-	a.begin(5)
+	a.report()
 	said(first, second)
-	load("d") // takes c
-	a.begin(6)
+	// c and a leave; d comes on screen and takes c.
+	relC()
+	relA()
+	relD := a.take("d")
+	load("d")
+	a.report()
 	third := "native: art: 1 on screen (1.3 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 3 dropped, 1 loaded again"
 	said(first, second, third)
 	// Something new within the second: not yet.
+	relD()
 	load("e")
 	clock = clock.Add(100 * time.Millisecond)
-	a.begin(7)
+	a.report()
 	said(first, second, third)
 	clock = clock.Add(time.Second)
-	a.begin(8)
+	a.report()
 	if len(lines) != 4 {
 		t.Fatalf("a second on, the log didn't say what changed: %q", lines)
 	}

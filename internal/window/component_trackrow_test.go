@@ -3,6 +3,7 @@ package window
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -15,7 +16,7 @@ func popularRows(t *testing.T, w, h int, tracks ...types.Track) (*Shell, *ui.Tes
 	t.Helper()
 	s, tt, calls, rb := rowsShell(t, w, h, false)
 	rb.top = tracks
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	settle(tt)
 	return s, tt, calls
 }
@@ -102,7 +103,7 @@ func TestUnbreakableTitleBreaksAndClampsInAWrappingRow(t *testing.T) {
 		// The album page: the title is plain text.
 		s, tt, _, rb := rowsShell(t, w, 800, false)
 		rb.albumTitle = unbreakable
-		s.navigate(route{kind: "album", id: "al-2"})
+		onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 		settle(tt)
 		shot(t, tt, "row-unbreakable-plain-"+itoa(w))
 		checkWrappedTitle(t, tt, "album", w, "3:44")
@@ -195,7 +196,7 @@ func TestAlbumHeroArtistsWrap(t *testing.T) {
 	for _, w := range []int{1100, 622, 420} {
 		s, tt, _, rb := rowsShell(t, w, 800, false)
 		rb.albumArtists = artists
-		s.navigate(route{kind: "album", id: "al-2"})
+		onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 		settle(tt)
 		shot(t, tt, "album-hero-artists-"+itoa(w))
 		lines := map[float32]bool{}
@@ -232,11 +233,7 @@ func TestAlbumHeroArtistsWrap(t *testing.T) {
 // in the body's tracking, as the app draws it.
 func measureSans(text string, size float32) float32 {
 	RegisterFonts()
-	var w float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size, LetterSpacing: bodyTracking})
-	}, 100, 100)
-	tt.Frame()
+	w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking)), 0).Width
 	return w
 }
 
@@ -253,7 +250,7 @@ func TestTitleClickOpensTheAlbumOnThatTrack(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Sleeptalk among %q", tt.Texts())
 	}
-	tt.ClickAt(row.X+8+40+12+10, row.Y+16)
+	tt.ClickAt(ui.Point{X: row.X + 8 + 40 + 12 + 10, Y: row.Y + 16})
 	settle(tt)
 	cur := s.nav.current()
 	if cur.kind != "album" || cur.id != "al-0" {
@@ -265,7 +262,7 @@ func TestTitleClickOpensTheAlbumOnThatTrack(t *testing.T) {
 	}
 
 	// The album column of another album's row: no hint.
-	s.nav.back()
+	onShell(s, tt, func() { s.nav.back() })
 	settle(tt)
 	if err := tt.Click("Dark Sun"); err != nil {
 		t.Fatal(err)
@@ -286,7 +283,7 @@ func TestTitleClickOpensTheAlbumOnThatTrack(t *testing.T) {
 // it reaches the header's and opens the page's (aria.fm-i24e.19.48).
 func TestRightClickOnARowsControlsOpensTheRowMenu(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, true)
-	s.navigate(route{kind: "album", id: "al-2"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 	settle(tt)
 	row, ok := tt.Find("Neon Grave")
 	if !ok {
@@ -310,9 +307,9 @@ func TestRightClickOnARowsControlsOpensTheRowMenu(t *testing.T) {
 		{"empty row space", row.X + row.W/2},
 	}
 	for _, sp := range spots {
-		s.closeMenu()
+		onShell(s, tt, func() { s.closeMenu() })
 		settle(tt)
-		tt.RightClickAt(sp.x, y)
+		tt.RightClickAt(ui.Point{X: sp.x, Y: y})
 		settle(tt)
 		if !s.menu.open {
 			t.Errorf("a right-click on %s opened no menu", sp.name)
@@ -322,7 +319,7 @@ func TestRightClickOnARowsControlsOpensTheRowMenu(t *testing.T) {
 			t.Errorf("a right-click on %s opened %q, not the track's menu", sp.name, rowsLabels(s.menu.items))
 		}
 	}
-	s.closeMenu()
+	onShell(s, tt, func() { s.closeMenu() })
 	settle(tt)
 	heroMenu := func(page, label, want string) {
 		t.Helper()
@@ -337,13 +334,13 @@ func TestRightClickOnARowsControlsOpensTheRowMenu(t *testing.T) {
 		case rowsItem(s.menu.items, want) == nil:
 			t.Errorf("a right-click on the %s hero's %q opened %q, not the %s's menu", page, label, rowsLabels(s.menu.items), page)
 		}
-		s.closeMenu()
+		onShell(s, tt, func() { s.closeMenu() })
 		settle(tt)
 	}
 	for _, label := range []string{"Dayseeker", "Play", "SINGLE"} {
 		heroMenu("album", label, "Copy link to album")
 	}
-	s.navigate(route{kind: "playlist", id: "pl-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "playlist", id: "pl-1"}) })
 	settle(tt)
 	heroMenu("playlist", "Play", "Copy link to playlist")
 }
@@ -431,7 +428,7 @@ func TestRightToLeftTitleStaysAtTheLeft(t *testing.T) {
 	// The album page: a plain title, as wide as its cell.
 	s, tt, _, rb := rowsShell(t, w, 800, false)
 	rb.albumTitle = rtlTitle
-	s.navigate(route{kind: "album", id: "al-2"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 	settle(tt)
 	shot(t, tt, "row-rtl-plain")
 	row, ok := tt.Find(rtlTitle)
@@ -472,7 +469,7 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	track.Artists = []types.Artist{{ID: "ar-a", Name: first}, {ID: "ar-b", Name: second}, {ID: "ar-c", Name: third}}
 	open := func(w int) (*Shell, *ui.Tester) {
 		s, tt, _ := newTestShell(t, w, 800, true)
-		s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: track}}, Total: 1})
+		onShell(s, tt, func() { s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: track}}, Total: 1}) })
 		settle(tt)
 		return s, tt
 	}
@@ -511,22 +508,26 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	// cell holds the first two names, while the Library's row has room
 	// for all three.
 	s, tt := open(622)
-	s.st.apply(&types.PlaybackState{Item: &track, IsPlaying: true, RepeatState: "off"}, tt.Now())
+	onShell(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: &track, IsPlaying: true, RepeatState: "off"}, testNow(tt))
+	})
 	settle(tt)
 	shot(t, tt, "bar-artists-ellipsis-622")
 	seen := map[string]int{}
 	for _, x := range tt.Texts() {
 		seen[x]++
 	}
-	// A link's name is on screen twice, as its label and as its text.
-	if seen[second] != 4 || seen[third] != 2 || seen["…"] != 1 {
+	// A link's name is on screen once: v0.11's Texts listed it twice, as
+	// its label and as its text, where 1.0's lists a label naming an
+	// element by what it shows as its text alone (aria.fm-gt8g).
+	if seen[second] != 2 || seen[third] != 1 || seen["…"] != 1 {
 		t.Errorf("622 wide: the row should show all three artists and the bar cut after the second: %q ×%d, %q ×%d, ellipsis ×%d",
 			second, seen[second], third, seen[third], seen["…"])
 	}
 
 	// The window widens under a cut line: the names come back.
 	_, tt = open(420)
-	tt.SetSize(1280, 800)
+	tt.Resize(1280, 800)
 	settle(tt)
 	if !has(tt, second) || !has(tt, third) || tt.HasText("…") {
 		t.Errorf("after widening from 420 to 1280 the line is still cut: %q", tt.Texts())
@@ -611,7 +612,7 @@ func TestANarrowRowKeepsItsTitleReadable(t *testing.T) {
 		marked.Explicit = true
 		s, tt, _ := popularRows(t, tc.w, 900, marked, rowTrack(2, "Short", ""))
 		if tc.mode != "" {
-			s.sidebarMode = tc.mode
+			onShell(s, tt, func() { s.sidebarMode = tc.mode })
 			settle(tt)
 		}
 		shot(t, tt, "row-narrow-"+itoa(tc.w)+tc.mode)

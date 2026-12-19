@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -94,7 +95,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 
 	t.Run("palette", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
-		s.openPalette()
+		onShell(s, tt, func() { s.openPalette() })
 		settleMotion(tt)
 		panel := found(t, tt, "Command palette")
 		check("a command row (py-2.5 text-sm), was 38:", found(t, tt, "Go to Library").H, 40)
@@ -115,7 +116,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 
 	t.Run("album", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
-		s.navigate(route{kind: "album", id: "al-1"})
+		onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 		settleMotion(tt)
 		check("the hero's Play (py-2 text-sm), was 34:", found(t, tt, "Play").H, 36)
 	})
@@ -127,11 +128,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 // wide, aria.fm-i24e.19.38).
 func TestTextIsTrackedAsTheBody(t *testing.T) {
 	plain := func(text string, size float32) float32 {
-		var w float32
-		tt := ui.NewTester(func(c *ui.Context) {
-			w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size})
-		}, 100, 100)
-		tt.Frame()
+		w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(size)), 0).Width
 		return w
 	}
 	_, tt, _ := newTestShell(t, 1100, 800, false)
@@ -146,7 +143,7 @@ func TestTextIsTrackedAsTheBody(t *testing.T) {
 	// (aria.fm-0hrx.34): two at 360 wide are about as wide as the 0.8.x
 	// app's five at 1100, which cut the name.
 	s, tt, _ := newTestShell(t, 360, 1200, false)
-	s.tab = "albums"
+	onShell(s, tt, func() { s.tab = "albums" })
 	settleMotion(tt)
 	const name = "Nothing Lasts Forever"
 	// The card, less its p-2, is the room the name has.
@@ -188,13 +185,94 @@ func TestTextIsSizedThroughTextSize(t *testing.T) {
 			t.Fatal(err)
 		}
 		parsed = append(parsed, f)
-		for _, d := range f.Decls {
-			if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && calls(fn.Body, map[string]bool{"body": true}) {
-				bodied[fn.Name.Name] = true
+	}
+	// Through as many calls as it takes: the 1.0 menu's overlay calls
+	// menuOverlay, which calls menuPanel, which calls body (aria.fm-gt8g).
+	for grew := true; grew; {
+		grew = false
+		for _, f := range parsed {
+			for _, d := range f.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && !bodied[fn.Name.Name] && calls(fn.Body, bodied) {
+					bodied[fn.Name.Name], grew = true, true
+				}
 			}
 		}
 	}
 	for _, f := range parsed {
+		// In MyGo 1.0 a size is style.FontSize(…), an argument of the
+		// element's Style(…), where v0.11 chained .FontSize(…) on the
+		// element: the FontSize calls inside the Style of an element that
+		// starts at ui.Icon are the icon's (aria.fm-gt8g).
+		onIcon := map[*ast.CallExpr]bool{}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Style" && startsAtIcon(sel.X) {
+				for _, arg := range call.Args {
+					ast.Inspect(arg, func(n ast.Node) bool {
+						if c, ok := n.(*ast.CallExpr); ok {
+							onIcon[c] = true
+						}
+						return true
+					})
+				}
+			}
+			return true
+		})
+		// And 1.0 measures with ui.ShapeText(text, style, …) where v0.11 had
+		// c.MeasureText(text, font, size): a size in a style that a function
+		// only measures with, and never puts on an element (no Style(…) call
+		// takes it), sizes nothing (aria.fm-gt8g).
+		measuring := map[*ast.CallExpr]bool{}
+		measures := map[string]bool{"ShapeText": true, "ShapeRichText": true, "measureWidth": true, "balancedWidth": true}
+		var funcs []ast.Node
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch fn := n.(type) {
+			case *ast.FuncDecl:
+				if fn.Body != nil {
+					funcs = append(funcs, fn.Body)
+				}
+			case *ast.FuncLit:
+				funcs = append(funcs, fn.Body)
+			}
+			return true
+		})
+		callsMeasure := func(body ast.Node) bool {
+			hit := false
+			ast.Inspect(body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					switch fn := c.Fun.(type) {
+					case *ast.SelectorExpr:
+						hit = hit || measures[fn.Sel.Name]
+					case *ast.Ident:
+						hit = hit || measures[fn.Name]
+					}
+				}
+				return !hit
+			})
+			return hit
+		}
+		for _, body := range funcs {
+			if !callsMeasure(body) {
+				continue
+			}
+			ast.Inspect(body, func(n ast.Node) bool {
+				if _, ok := n.(*ast.FuncLit); ok && n != body {
+					return false // its own body is judged on its own
+				}
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Style" {
+					return false // put on an element
+				}
+				measuring[c] = true
+				return true
+			})
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -205,7 +283,7 @@ func TestTextIsSizedThroughTextSize(t *testing.T) {
 				return true
 			}
 			switch {
-			case sel.Sel.Name == "FontSize" && !startsAtIcon(sel.X):
+			case sel.Sel.Name == "FontSize" && !startsAtIcon(sel.X) && !onIcon[call] && !measuring[call]:
 				t.Errorf("%s: FontSize on something that is not an icon: a text size goes on with textSize.on (textXS.on(…), textPx(11).on(…)), which carries its line height",
 					fset.Position(call.Pos()))
 			case isUI(sel, "Overlay", "DialogBase") && !callsAny(call, bodied):
@@ -364,14 +442,10 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 					t.Errorf("the headline is %.2f tall: %d lines of %.2f are %.2f", box.H, len(lines), z.line, want)
 				}
 				width := func(text string) float32 {
-					var w float32
-					m := ui.NewTester(func(c *ui.Context) {
-						w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: css.px, Weight: st.weight, LetterSpacing: st.tracking * css.px})
-					}, 100, 100)
-					m.Frame()
+					w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(css.px), style.FontWeight(style.Weight(st.weight)), style.LetterSpacing(st.tracking*css.px)), 0).Width
 					return w * win.zoom
 				}
-				lum := func(c ui.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }
+				lum := func(c style.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }
 				ground := lum(s.k.Background)
 				ink := (lum(s.k.Foreground) - ground) / 2
 				img := tt.Image()
@@ -389,7 +463,7 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 					for y := int(top * win.scale); y < int((top+z.line)*win.scale)+4 && y < img.Bounds().Dy(); y++ {
 						for x := int(x0) + 1; x < int(x1); x++ {
 							px := img.RGBAAt(x, y)
-							if lum(ui.Color{R: px.R, G: px.G, B: px.B})-ground > ink {
+							if lum(style.Color{R: px.R, G: px.G, B: px.B})-ground > ink {
 								foot = y
 								break
 							}

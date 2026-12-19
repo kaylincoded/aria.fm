@@ -36,9 +36,8 @@ type nowPlaying struct {
 	seeking  float64 // ms the seek slider holds while dragged
 	dragging bool
 	// keyScrub is a hold that the arrows on the focused seek line began
-	// rather than the pointer, and keyUp that a key went up on it since the
-	// last frame: the change commits then (seekLine).
-	keyScrub, keyUp bool
+	// rather than the pointer (seekLine).
+	keyScrub bool
 }
 
 func (s *nowPlaying) durationMs() int {
@@ -204,11 +203,12 @@ type likedSongs struct {
 
 	// filterQ is the debounced, normalized query the pools run on — empty
 	// is not filtering; pending is the query the pause is counting out and
-	// filterAt when it ends. box focuses the input for "/".
+	// filterAt when it ends. box is the input, kept with .Ref, which "/"
+	// focuses.
 	filterQ  string
 	pending  string
 	filterAt time.Time
-	box      ui.Handle
+	box      ui.Element
 	// matches is the Songs match pool and picks the indices each grid
 	// tab matched, with the pools they were built from.
 	matches   []*types.Track
@@ -220,10 +220,12 @@ type likedSongs struct {
 	// shuffling disables the header button while a shuffle play lands.
 	shuffling bool
 
-	// list, filtered and grids keep each tab's scroll and its rows' state.
-	list     ui.ListState
-	filtered ui.ListState
-	grids    map[string]*ui.ListState
+	// list, filtered and grids keep each tab's scroll across remounts
+	// (TrackScroll); nil until the list that keeps it is first made, on
+	// the main thread (aria.fm-gt8g).
+	list     *ui.ScrollState
+	filtered *ui.ScrollState
+	grids    map[string]*ui.ScrollState
 }
 
 // endMark is the Liked Songs list as it stood when its end came into view:

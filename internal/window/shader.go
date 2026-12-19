@@ -3,6 +3,7 @@ package window
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -173,31 +174,43 @@ type shaderField struct {
 
 // shaderBackdrop is ShaderBackdrop.tsx. key tells one backdrop's field from
 // another's, as the component's refs belong to its instance; colors is the
-// target palette, nil while a cover's palette is still resolving (the field
-// then holds its current colors rather than snapping to the default);
-// screen is blendMode "screen" rather than "normal", and opacity the
-// canvas's.
-func (s *Shell) shaderBackdrop(c *ui.Context, key string, colors *palette, screen bool, opacity float32) {
+// target palette, followed as it changes, nil while a cover's palette is
+// still resolving (the field then holds its current colors rather than
+// snapping to the default); screen is blendMode "screen" rather than
+// "normal", and opacity the canvas's.
+func (s *Shell) shaderBackdrop(key string, colors func() *palette, screen bool, opacity float32) {
 	st := featureState(s, "shader:"+key, func() *shaderField {
 		return &shaderField{cur: defaultPalette, target: defaultPalette}
 	})
-	if colors != nil {
-		st.target = *colors
-	}
-	reduced := c.Preferences().ReduceMotion
-	// "rAF paused on document.hidden and window blur": MyGo already holds
-	// the frames of a window nothing of which shows, and the blur is the
-	// shell's to tell (watchWindowFocus). Unfocused, the field is painted
-	// as it stood and asks for nothing, where it used to run the GPU at the
-	// display's rate behind whatever the listener was doing instead
-	// (aria.fm-i24e.19.43).
-	blurred := s.windowBlurred
 	// pointer-events-none: the field is behind the page and takes nothing.
-	ui.Box(c.Key("shader-" + key)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	field := ui.Box().Key("shader-"+key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+	// A new palette, or the window's focus changing, paints the field
+	// again: a field at rest asks for no frames, so the change has to wake
+	// it, as the component's wake does.
+	ui.Watch(bind(s, func() shaderWake {
+		w := shaderWake{blurred: s.windowBlurred}
+		if p := colors(); p != nil {
+			w.target, w.known = *p, true
+		}
+		return w
+	}), func(w, _ shaderWake) {
+		if w.known {
+			st.target = w.target
+		}
+		field.Repaint()
+	})
+	field.Draw(func(p *ui.Painter, r ui.Rect) {
 		if !fieldAccelerated(p) {
 			return // the static photo/scrim fallback, as without WebGL
 		}
-		if blurred {
+		reduced := p.ReduceMotion()
+		// "rAF paused on document.hidden and window blur": MyGo already
+		// holds the frames of a window nothing of which shows, and the blur
+		// is the shell's to tell (watchWindowFocus). Unfocused, the field is
+		// painted as it stood and asks for nothing, where it used to run the
+		// GPU at the display's rate behind whatever the listener was doing
+		// instead (aria.fm-i24e.19.43).
+		if s.windowBlurred {
 			// No tick: the clock and the colors hold, and the delta starts
 			// over when the loop does, as onFocus's `last = 0`, so the
 			// field doesn't jump on the way back.
@@ -223,12 +236,20 @@ func (s *Shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 		settled := st.lerp(k)
 		st.draw(p, r, screen, opacity)
 		// Reduced motion: stop once the colors have settled — a new palette
-		// starts the frames again, as the component's wake does.
+		// starts the frames again (the Watch above repaints it).
 		if reduced && settled {
 			return
 		}
 		p.AnimationFrame()
 	})
+}
+
+// shaderWake is what repaints a field at rest: the palette it chases, if
+// one is known, and whether the window is blurred.
+type shaderWake struct {
+	target  palette
+	known   bool
+	blurred bool
 }
 
 // draw paints the field as it stands: the part of its box r that shows.
@@ -294,8 +315,8 @@ type windowFocusEvents interface {
 }
 
 // watchWindowFocus is ShaderBackdrop.tsx's window blur and focus listeners:
-// it keeps shell.windowBlurred, through update so the frame that follows is
-// built with it. The listeners run on the main thread.
+// it keeps shell.windowBlurred, through update so what follows it (the
+// field's repaint) sees the change. The listeners run on the main thread.
 func watchWindowFocus(w windowFocusEvents, s *Shell, update func(func())) {
 	w.OnBlur(func() { update(func() { s.windowBlurred = true }) })
 	w.OnFocus(func() { update(func() { s.windowBlurred = false }) })

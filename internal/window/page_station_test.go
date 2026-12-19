@@ -22,6 +22,7 @@ func openStation(t *testing.T, seed string, w, h int) (*Shell, *testerShell) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
 	s.navigate(route{kind: "station", id: seed})
+	retouch(s)
 	settle(tt)
 	return s, &testerShell{tt: tt, calls: calls}
 }
@@ -71,7 +72,7 @@ func TestStationRowKeepsTheStation(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Hollow Hymn row: %q", h.tt.Texts())
 	}
-	h.tt.ClickAt(dur.X+dur.W/2, dur.Y+dur.H/2)
+	h.tt.ClickAt(ui.Point{X: dur.X + dur.W/2, Y: dur.Y + dur.H/2})
 	if got := next(t, h.calls); got != "play-station" {
 		t.Errorf("a row called %q", got)
 	}
@@ -154,6 +155,7 @@ func TestStationCentersThePlayingRow(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
 	r := route{kind: "station", id: fixtureStationSeed}
 	s.navigate(r)
+	retouch(s)
 	restPage(tt)
 	// The page is 680 high under the 40px back bar: its middle is y=380.
 	if mid := rowMiddle(t, tt, "Pale Moonlight"); mid < 330 || mid > 430 {
@@ -167,8 +169,8 @@ func TestStationCentersThePlayingRow(t *testing.T) {
 	st := pageState(s, r, func() *stationState { return nil })
 	playing(s, tt, &fixtureTopTracks[9], 1000)
 	restPage(tt)
-	if mid := rowMiddle(t, tt, "Hollow Hymn"); st.scroll.Y != st.scroll.MaxY || mid > 720 {
-		t.Errorf("the list did not go to its end for a playing row near it: Y %.0f of %.0f, row at y=%.0f", st.scroll.Y, st.scroll.MaxY, mid)
+	if mid := rowMiddle(t, tt, "Hollow Hymn"); st.scroll.Y() != st.scroll.MaxY() || mid > 720 {
+		t.Errorf("the list did not go to its end for a playing row near it: Y %.0f of %.0f, row at y=%.0f", st.scroll.Y(), st.scroll.MaxY(), mid)
 	}
 	shot(t, tt, "station-after-track-change-1100")
 
@@ -176,6 +178,7 @@ func TestStationCentersThePlayingRow(t *testing.T) {
 	// high under the back bar, middle y=190.
 	s, tt, _ = newTestShell(t, 1100, 420, false)
 	s.navigate(r)
+	retouch(s)
 	restPage(tt)
 	if mid := rowMiddle(t, tt, "Pale Moonlight"); mid < 180 || mid > 200 {
 		t.Errorf("playing row not centered on arrival in a short page: y=%.0f, the page's middle is 190", mid)
@@ -224,30 +227,31 @@ func TestStationAimsOnlyWhenTheTrackChanges(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 500, false)
 	r := route{kind: "station", id: fixtureStationSeed}
 	s.navigate(r)
+	retouch(s)
 	restPage(tt)
 	st := pageState(s, r, func() *stationState { return nil })
-	aimed := st.scroll.Y
+	aimed := st.scroll.Y()
 	if aimed <= 0 {
-		t.Fatalf("the station did not scroll to the playing row: Y %v of %v", aimed, st.scroll.MaxY)
+		t.Fatalf("the station did not scroll to the playing row: Y %v of %v", aimed, st.scroll.MaxY())
 	}
-	tt.Wheel(700, 300, 0, -400)
+	tt.Wheel(ui.Point{X: 700, Y: 300}, 0, -400, false, 0)
 	restPage(tt)
-	if st.scroll.Y >= aimed {
-		t.Fatalf("the wheel did not move the list: Y %v", st.scroll.Y)
+	if st.scroll.Y() >= aimed {
+		t.Fatalf("the wheel did not move the list: Y %v", st.scroll.Y())
 	}
 	// The clock ticks, the listener pauses: the track is the same one.
-	s.st.playerEvent(false, tt.Now())
+	onWindow(s, func(now time.Time) { s.st.playerEvent(false, now) })
 	restPage(tt)
-	if st.scroll.Y >= aimed {
-		t.Errorf("the list went back to the playing row with no change of track: Y %v", st.scroll.Y)
+	if st.scroll.Y() >= aimed {
+		t.Errorf("the list went back to the playing row with no change of track: Y %v", st.scroll.Y())
 	}
 	// A track that isn't in the snapshot moves nothing.
-	away := st.scroll.Y
+	away := st.scroll.Y()
 	elsewhere := fixtureTrack("Elsewhere", "Dark Sun", 200_000, 2)
 	playing(s, tt, &elsewhere, 0)
 	restPage(tt)
-	if st.scroll.Y != away {
-		t.Errorf("a track outside the station moved the list: Y %v, was %v", st.scroll.Y, away)
+	if st.scroll.Y() != away {
+		t.Errorf("a track outside the station moved the list: Y %v, was %v", st.scroll.Y(), away)
 	}
 }
 
@@ -266,20 +270,27 @@ func TestStationAimIsTheLastCurrentRow(t *testing.T) {
 // to center has no box there, and the window is left at rest. Back in
 // front, the list is on the new row.
 func TestBuriedStationWaitsToCenter(t *testing.T) {
-	s, tt, builds := newCountingShell(t, 1100, 420)
+	s, tt, _ := newTestShell(t, 1100, 420, false)
 	r := route{kind: "station", id: fixtureStationSeed}
 	s.navigate(r)
+	retouch(s)
 	restPage(tt)
 	s.navigate(route{kind: "artist", id: "ar-holding-absence"})
+	retouch(s)
 	restPage(tt)
-	s.st.apply(&types.PlaybackState{Item: &fixtureTopTracks[9], IsPlaying: false, RepeatState: "off"}, tt.Now())
+	onWindow(s, func(now time.Time) {
+		s.st.apply(&types.PlaybackState{Item: &fixtureTopTracks[9], IsPlaying: false, RepeatState: "off"}, now)
+	})
 	restPage(tt)
-	before := *builds
+	// The frames that did work: v0.11 counted the views built, one a
+	// frame (aria.fm-gt8g).
+	before := tt.Stats().Frames
 	tt.Advance(5 * time.Second)
-	if n := *builds - before; n > 10 {
+	if n := tt.Stats().Frames - before; n > 10 {
 		t.Errorf("the view was built %d times in 5 idle, paused seconds with a station waiting to center under another page", n)
 	}
 	s.nav.back()
+	retouch(s)
 	restPage(tt)
 	if mid := rowMiddle(t, tt, "Hollow Hymn"); mid < 180 || mid > 200 {
 		t.Errorf("back on the station, the playing row is at y=%.0f; the page's middle is 190", mid)

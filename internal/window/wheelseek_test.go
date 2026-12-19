@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"testing"
 	"time"
 )
@@ -16,12 +18,12 @@ func TestWheelSeek(t *testing.T) {
 		t.Fatal("no seek line")
 	}
 	drain(calls)
-	at := s.st.positionMs(tt.Now())
-	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -100) // up: forward
+	at := s.st.positionMs(ttNow(tt))
+	tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, -100) // up: forward
 	tt.Frame()
-	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -100)
+	tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, -100)
 	tt.Frame()
-	if pos := s.st.positionMs(tt.Now()); pos < at+10_000 || pos > at+10_500 {
+	if pos := s.st.positionMs(ttNow(tt)); pos < at+10_000 || pos > at+10_500 {
 		t.Errorf("two notches up moved %d → %d, want +10s at once", at, pos)
 	}
 	if len(calls) != 0 {

@@ -27,31 +27,40 @@ func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
+	settlesFor(t)
 	var fetches atomic.Int32
-	// mounted are the askers that ask on every frame, as a page drawn on
-	// every frame does; got is what each was last told.
+	// mounted are the askers showing, each asking again after every
+	// write as a page's binding does (v0.11: on every frame, as a page
+	// drawn on every frame did); got is what each was last told. A test
+	// write of mounted lands with the next settle's revision
+	// (aria.fm-gt8g).
 	mounted := map[string]bool{}
 	type answer struct {
 		done bool
 		err  error
 	}
 	got := map[string]answer{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.view(c)
-		for _, who := range []string{"page", "menu"} {
-			if !mounted[who] {
-				continue
+	tt, start := newTesterNow(func() {
+		s.view()
+		ui.Effect(func() {
+			s.follow()
+			for _, who := range []string{"page", "menu"} {
+				if !mounted[who] {
+					continue
+				}
+				back := s.asking(who)
+				_, done, err := load(s, "probe", func(Backend) (int, error) {
+					fetches.Add(1)
+					return 0, errUpstream
+				})
+				back()
+				got[who] = answer{done, err}
 			}
-			back := s.asking(who)
-			_, done, err := load(s, "probe", func(Backend) (int, error) {
-				fetches.Add(1)
-				return 0, errUpstream
-			})
-			back()
-			got[who] = answer{done, err}
-		}
+		})
 	}, 1280, 800)
-	loadFixture(s, tt.Now(), true)
+	fixtureOn(s, start, true)
+	settle(tt)
+	checksReactivity(t, tt)
 
 	mounted["page"] = true
 	frames(tt, 10)
@@ -63,6 +72,7 @@ func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 	}
 	// A second asker mounts: one more fetch, and the first asker rides it.
 	mounted["menu"] = true
+	poke(s, func() {})
 	tt.Frame()
 	if a := got["menu"]; a.done {
 		t.Fatalf("a new asker was served the earlier asker's failure: %+v", a)
@@ -75,6 +85,7 @@ func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 	mounted["page"] = false
 	frames(tt, 3)
 	mounted["page"] = true
+	poke(s, func() {})
 	tt.Frame()
 	if a := got["page"]; a.done {
 		t.Fatalf("a page that came back was served its old failure: %+v", a)
@@ -151,23 +162,23 @@ func TestFailedHoverWarmIsNotServedToThePage(t *testing.T) {
 	if !ok {
 		t.Fatal("no album link in the bar")
 	}
-	tt.Move(link.X+link.W/2, link.Y+link.H/2)
+	tt.MoveTo(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	settle(tt)
 	frames(tt, 10)
 	if n := b.count("GetAlbum") - base; n != 1 {
 		t.Fatalf("a pointer resting on the link warmed the album %d times, want 1", n)
 	}
 	// Away and back: the next mouseenter warms again.
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	frames(tt, 3)
-	tt.Move(link.X+link.W/2, link.Y+link.H/2)
+	tt.MoveTo(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	settle(tt)
 	if n := b.count("GetAlbum") - base; n != 2 {
 		t.Fatalf("hovering the link again warmed %d times in all, want 2", n)
 	}
 	// Still hovering, the backend recovers and the link is clicked.
 	b.fail(false, "GetAlbum")
-	tt.ClickAt(link.X+link.W/2, link.Y+link.H/2)
+	tt.ClickAt(ui.Point{X: link.X + link.W/2, Y: link.Y + link.H/2})
 	settle(tt)
 	if got := s.nav.current(); got.kind != "album" || got.id != al.ID {
 		t.Fatalf("the link opened %+v", got)

@@ -3,9 +3,11 @@ package window
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -25,13 +27,16 @@ import (
 // why it would not count, the feed lists the plays that count, thirty
 // seconds or more, so a day's rows are the plays its heading counts.
 
-// statsFeed is what the Recents tab keeps between frames.
+// statsFeed is what the Recents tab keeps for as long as the page does.
 type statsFeed struct {
-	// text is the filter field, typedAt when it last changed, and sent the
-	// text the feed in hand was asked for.
-	text    string
-	typedAt time.Time
-	sent    string
+	// text is the filter field, and sent the text the feed in hand was
+	// asked for. immediate is that the next change of text is the page's
+	// own, or a clearing, which is read at once; wait cancels the pause
+	// that waits out the typing.
+	text      string
+	immediate bool
+	wait      func()
+	sent      string
 	// until is where the feed begins: the plays before this instant, unix
 	// milliseconds. Zero is now.
 	until int64
@@ -39,10 +44,29 @@ type statsFeed struct {
 	// nears its end.
 	pages int
 	// rows are the last rows built, which stay up while the feed is read
-	// again from its top.
+	// again from its top, and seen the pages they were built from.
 	rows []statsRow
-	list ui.ListState
-	box  ui.Handle
+	seen []*history.RecentsPage
+	// scroll is where the list is scrolled, kept across the tab's mounts
+	// (TrackScroll); box is the filter's input, kept with .Ref.
+	scroll *ui.ScrollState
+	box    ui.Element
+}
+
+// mount makes the feed's signals, on the main thread, once.
+func (f *statsFeed) mount() {
+	if f.scroll == nil {
+		f.scroll = ui.NewScrollState()
+	}
+}
+
+// setText puts text in the filter as the page's own change, which the
+// feed reads at once.
+func (f *statsFeed) setText(text string) {
+	if f.text != text {
+		f.immediate = true
+		f.text = text
+	}
 }
 
 // statsRow is one row of the feed: a day's heading, or a play.
@@ -50,6 +74,32 @@ type statsRow struct {
 	day  string        // YYYY-MM-DD, on a heading
 	sum  history.Stat  // the day's counted plays
 	play *history.Play // nil on a heading
+}
+
+// statsFeedItem is one item of a feed's list: a row, or the list's tail.
+type statsFeedItem struct {
+	row  statsRow
+	tail bool
+}
+
+// key names a feed item in its list.
+func (it statsFeedItem) key() string {
+	switch {
+	case it.tail:
+		return "tail"
+	case it.row.play != nil:
+		return "play-" + itoa(int(it.row.play.ID))
+	}
+	return "day-" + it.row.day
+}
+
+// statsFeedItems are rows and the tail after them, as a list shows them.
+func statsFeedItems(rows []statsRow) []statsFeedItem {
+	items := make([]statsFeedItem, 0, len(rows)+1)
+	for _, r := range rows {
+		items = append(items, statsFeedItem{row: r})
+	}
+	return append(items, statsFeedItem{tail: true})
 }
 
 const (
@@ -66,41 +116,38 @@ const (
 func (st *statsState) openRecents(s *Shell, until int64) {
 	st.tab = statsTabRecents
 	f := &st.recents
-	f.text, f.sent, f.until, f.pages = "", "", until, 1
-	f.rows = nil
-	f.list.ScrollTo(0, ui.Start)
-	_ = s
+	f.mount()
+	f.setText("")
+	f.sent, f.until, f.pages = "", until, 1
+	f.rows, f.seen = nil, nil
+	f.scroll.ScrollTo(0, 0)
 }
 
-func (s *Shell) statsRecents(c *ui.Context, st *statsState, w float32) {
-	f := &st.recents
-	px := libraryPadX(w)
-	now := c.Now()
-	loc := now.Location()
-	if f.pages < 1 {
-		f.pages = 1
-	}
-	// The search waits out the typing, as Search does.
-	if text := strings.TrimSpace(f.text); text != f.sent {
-		if wait := searchDebounce - now.Sub(f.typedAt); wait > 0 {
-			c.After(wait)
-		} else {
-			f.sent, f.pages = text, 1
-			f.list.ScrollTo(0, ui.Start)
-		}
-	}
+// statsFeedRead is the feed as far as it has been read: its rows, whether
+// there is more of it, whether a page is on its way, and whether it failed.
+type statsFeedRead struct {
+	rows    []statsRow
+	more    bool
+	loading bool
+	failed  error
+}
 
+// feed reads the feed's pages, beside the main thread the first time each
+// is asked for. It reads the Shell, so it is called in a binding or a
+// handler.
+func (st *statsState) feed(s *Shell) statsFeedRead {
+	f := &st.recents
+	loc := s.now.Location()
 	// The pages in hand, in order: each is asked for where the one before
 	// it ended.
 	var (
-		plays   []history.Play
-		days    = map[string]history.Stat{}
-		at      history.Cursor
-		more    bool
-		loading bool
-		failed  error
+		rd    statsFeedRead
+		plays []history.Play
+		got   []*history.RecentsPage
+		days  = map[string]history.Stat{}
+		at    history.Cursor
 	)
-	for range f.pages {
+	for range max(f.pages, 1) {
 		q := history.Query{
 			Filter: history.Filter{ToMs: f.until, MinMsPlayed: history.CountedMs},
 			Text:   f.sent, Limit: statsFeedPage, After: at,
@@ -108,81 +155,158 @@ func (s *Shell) statsRecents(c *ui.Context, st *statsState, w float32) {
 		key := st.asks(fmt.Sprintf("stats:recents:%d:%d:%d:%s", f.until, at.Ms, at.ID, f.sent))
 		page, done, err := load(s, key, func(b Backend) (*history.RecentsPage, error) { return b.StatsRecents(q, loc) })
 		if !done {
-			loading = true
+			rd.loading = true
 			break
 		}
 		if err != nil || page == nil {
-			failed = err
+			rd.failed = err
 			break
 		}
+		got = append(got, page)
 		plays = append(plays, page.Plays...)
 		for day, sum := range page.Days {
 			days[day] = sum
 		}
-		if more = page.More; !more {
+		if rd.more = page.More; !rd.more {
 			break
 		}
 		at = page.Next
 	}
-	// While the first page is on its way the rows before it stay up.
-	if !loading || len(plays) > 0 {
-		f.rows = statsRows(plays, days, loc)
+	// While the first page is on its way the rows before it stay up. The
+	// rows are built again only from pages they were not built from, so a
+	// row stays the row it was.
+	if (!rd.loading || len(plays) > 0) && !slices.Equal(got, f.seen) {
+		f.seen, f.rows = got, statsRows(plays, days, loc)
 	}
-	rows := f.rows
-	if _, last := f.list.Visible(); more && !loading && failed == nil && last >= len(rows)-statsFeedAhead {
-		f.pages++
-		c.Invalidate()
-	}
+	rd.rows = f.rows
+	return rd
+}
 
-	// The header is the page's, above the list; the list's own first row
-	// is nothing.
-	head := func() { ui.Box(c.Key("stats-recents-head")) }
-	tail := func() {
-		ui.Column(c.Key("stats-recents-tail")).Padding(24, 0, 0, 0).Children(func() {
-			switch {
-			case failed != nil:
-				s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Couldn't read your listening history", formatError(failed, "Could not read the history"), nil)
-			case loading && len(rows) == 0:
-				s.skeletonRows(c, 8)
-			case loading || more:
-				s.skeletonRows(c, 2)
-			case len(rows) == 0 && f.sent != "":
-				s.emptyState(c, "stats-no-match", thinIcon("search-x", 1.25), 40, "Nothing matches "+quoted(f.sent)+".", "", nil)
-			case len(rows) == 0:
-				s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Nothing here yet.", "Play a song and it appears when it ends.", nil)
-			default:
-				textXS.on(ui.Text(c, "Right-click any row to remove it from your history.")).TextColor(s.k.MutedForeground)
-			}
-		})
-	}
-	key := func(i int) string {
-		if r := rows[i]; r.play != nil {
-			return "play-" + itoa(int(r.play.ID))
+// statsRecentsControls are the Recents tab's controls: its filter and its
+// way to a date.
+func (s *Shell) statsRecentsControls(st *statsState) {
+	s.statsFilter(&st.recents)
+	s.statsJump(&st.recents)
+}
+
+func (s *Shell) statsRecents(st *statsState) {
+	f := &st.recents
+	f.mount()
+	// The search waits out the typing, as Search does; the page's own
+	// change and a cleared field are read at once.
+	first := true
+	ui.Watch(bind(s, func() string { return strings.TrimSpace(f.text) }), func(text, _ string) {
+		defer func() { first = false }()
+		if f.wait != nil {
+			f.wait()
+			f.wait = nil
 		}
-		return "day-" + rows[i].day
+		send := func() {
+			f.sent, f.pages = text, 1
+			f.scroll.ScrollTo(0, 0)
+		}
+		switch {
+		case text == f.sent:
+			f.immediate = false
+		case f.immediate:
+			f.immediate = false
+			send()
+			if !first {
+				s.touch()
+			}
+		default:
+			f.wait = ui.Current().After(searchDebounce, s.act(func() {
+				f.wait = nil
+				if strings.TrimSpace(f.text) == text {
+					send()
+				}
+			}))
+		}
+	})
+	ui.OnCleanup(func() {
+		if f.wait != nil {
+			f.wait()
+			f.wait = nil
+		}
+	})
+	k := &s.k
+	now := ui.Untrack(func() time.Time { return s.now })
+	items := bind(s, func() []statsFeedItem { return statsFeedItems(st.feed(s).rows) })
+	const (
+		tailNone = iota
+		tailFailed
+		tailLoading
+		tailMore
+		tailNoMatch
+		tailEmpty
+		tailHint
+	)
+	type tail struct {
+		phase int
+		words string
 	}
+	tailKey := bind(s, func() tail {
+		rd := st.feed(s)
+		switch {
+		case rd.failed != nil:
+			return tail{tailFailed, formatError(rd.failed, "Could not read the history")}
+		case rd.loading && len(rd.rows) == 0:
+			return tail{phase: tailLoading}
+		case rd.loading || rd.more:
+			return tail{phase: tailMore}
+		case len(rd.rows) == 0 && f.sent != "":
+			return tail{tailNoMatch, f.sent}
+		case len(rd.rows) == 0:
+			return tail{phase: tailEmpty}
+		}
+		return tail{phase: tailHint}
+	})
 	remove := func(id int64) {
 		s.removeFromHistory(id, func() {
-			pages := st.recents.pages
+			pages := f.pages
 			st.refresh(s)
 			// The feed is read again as far as it had been read.
-			st.recents.pages = pages
+			f.pages = pages
 		})
 	}
-	s.statsFrame(c, st, w, nil, func() {
-		s.statsFilter(c, f, w)
-		s.statsJump(c, f, now)
-	}, func() {
-		s.headedList(c, &f.list, len(rows), key, head, func(i int) {
-			if r := rows[i]; r.play != nil {
-				s.statsPlayRow(c, rows, i, now, w, remove)
-			} else {
-				s.statsDayRow(c, r, i > 0, now)
-			}
-		}, tail).Grow(1).MinHeight(0).Padding(statsBodyTop-listGap, px+scrollGutter, 48, px).Gap(listGap)
+	rows := func() []statsRow { return f.rows }
+	list := ui.List(items, statsFeedItem.key, func(it statsFeedItem, lr ui.ListRow) {
+		switch {
+		case it.tail:
+			ui.Column().Key("stats-recents-tail").Style(style.Padding(24, 0, 0, 0)).Children(func() {
+				ui.DynamicOn(tailKey, func(t tail) {
+					switch t.phase {
+					case tailFailed:
+						s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+							"Couldn't read your listening history", t.words, nil)
+					case tailLoading:
+						s.skeletonRows(8)
+					case tailMore:
+						s.skeletonRows(2)
+					case tailNoMatch:
+						s.emptyState("stats-no-match", thinIcon("search-x", 1.25), 40, "Nothing matches "+quoted(t.words)+".", "", nil)
+					case tailEmpty:
+						s.emptyState("stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
+							"Nothing here yet.", "Play a song and it appears when it ends.", nil)
+					case tailHint:
+						textXS.on(ui.Text("Right-click any row to remove it from your history.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					}
+				})
+			})
+		case it.row.play != nil:
+			s.statsPlayRow(rows, lr, it.row.play, now, remove)
+		default:
+			s.statsDayRow(it.row, func() bool { return lr.Index() > 0 }, now)
+		}
 	})
+	statsReadOn(s, list, f.scroll, statsFeedAhead, func() bool {
+		rd := st.feed(s)
+		return rd.more && !rd.loading && rd.failed == nil
+	}, func() { f.pages++ })
+	// The header is the page's, above the list.
+	list.Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48)), style.Gap(listGap))
+	list.KeepOffset(statsAtTop(f.scroll))
+	list.TrackScroll(f.scroll)
 }
 
 // statsRows lays plays, newest first, under a heading for each day they
@@ -203,25 +327,32 @@ func statsRows(plays []history.Play, days map[string]history.Stat, loc *time.Loc
 // statsFilter is the tab's filter: the Library's field, asking the
 // history for a song, artist or album (aria.fm-wl67.21). The feed waits
 // out the typing; a cleared field is read at once.
-func (s *Shell) statsFilter(c *ui.Context, f *statsFeed, w float32) {
-	before := f.text
-	var cleared bool
+func (s *Shell) statsFilter(f *statsFeed) {
+	cleared := s.act(func() {
+		if f.wait != nil {
+			f.wait()
+			f.wait = nil
+		}
+		// The field has cleared the text by now: the change the feed
+		// reads next is the clearing, at once.
+		f.immediate = true
+		if f.sent != "" {
+			f.sent, f.pages = "", 1
+			f.scroll.ScrollTo(0, 0)
+		}
+	})
 	field := func() {
-		cleared, _ = s.filterField(c, w, "stats-filter", "history-filter", "Filter history", &f.text, &f.box)
+		s.filterField("stats-filter", "history-filter", "Filter history", &f.text, &f.box, cleared, nil)
 	}
-	if w < bpSM {
-		// Under the tabs the field is as wide as the page, as the
-		// Library's is.
-		ui.Column(c.Key("stats-filter-wide")).Grow(1).MinWidth(0).Children(field)
-	} else {
+	ui.DynamicOn(s.statsSM(), func(sm bool) {
+		if !sm {
+			// Under the tabs the field is as wide as the page, as the
+			// Library's is.
+			ui.Column().Key("stats-filter-wide").Style(style.Grow(1), style.MinWidth(0)).Children(field)
+			return
+		}
 		field()
-	}
-	switch {
-	case cleared:
-		f.typedAt = time.Time{}
-	case f.text != before:
-		f.typedAt = c.Now()
-	}
+	})
 }
 
 // jump makes the feed begin with day's newest play and read back from it;
@@ -232,64 +363,73 @@ func (f *statsFeed) jump(day time.Time) {
 		f.until = dayEnd(day)
 	}
 	f.pages = 1
-	f.list.ScrollTo(0, ui.Start)
+	f.scroll.ScrollTo(0, 0)
 }
 
 // statsJump is the feed's way to a date (aria.fm-wl67.18): "Jump to a
 // date" opens the calendar, and a day chosen there is where the list
 // begins. The button then says where, "From Dec 5", and has beside it the
 // way back to now.
-func (s *Shell) statsJump(c *ui.Context, f *statsFeed, now time.Time) {
+func (s *Shell) statsJump(f *statsFeed) {
 	k := &s.k
-	open := s.datesOpenFor("stats-jump")
-	var day time.Time
-	label := "Jump to a date"
-	if f.until != 0 {
-		// The day that ends where the feed begins.
-		day = dayNoon(time.UnixMilli(f.until - 1).In(now.Location()))
-		label = "From " + dayWords(day, now)
+	// The day that ends where the feed begins.
+	day := func() time.Time {
+		if f.until == 0 {
+			return time.Time{}
+		}
+		return dayNoon(time.UnixMilli(f.until - 1).In(s.now.Location()))
 	}
-	ui.Row(c.Key("stats-jump")).Shrink(0).Height(statsControl).Radius(roundFull).BorderWidth(1).BorderColor(k.Border).
-		AlignItems(ui.Stretch).Children(func() {
-		b := ui.ButtonBase(c.Key("stats-jump-open")).Shrink(0).Padding(0, 14, 0, 14).Radius(roundFull).
-			Justify(ui.Center).AlignItems(ui.Center).Label(label)
-		ink := k.MutedForeground
-		if b.Hovered() || open || !day.IsZero() {
-			ink = k.Foreground
+	label := s.text(func() string {
+		if d := day(); !d.IsZero() {
+			return "From " + dayWords(d, s.now)
 		}
-		b.Children(func() { textXS.on(ui.Text(c, label)).FontFeatures("tnum").TextColor(ink).NoWrap() })
-		if b.Clicked() {
-			s.openDates(b, "stats-jump", false, day, day, func(day, _ time.Time) { f.jump(day) })
-		}
-		if day.IsZero() {
-			return
-		}
+		return "Jump to a date"
+	})
+	muted := s.color(func() style.Color { return k.MutedForeground })
+	ui.Row().Key("stats-jump").Style(style.NoShrink(true), style.Height(statsControl), style.Radius(roundFull), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })), style.Align(style.Stretch)).Children(func() {
+		var b ui.Element
+		b = ui.ButtonBase().Key("stats-jump-open").Group().Style(style.NoShrink(true), style.Padding(0, 14, 0, 14), style.Radius(roundFull), style.Justify(style.Center), style.Align(style.Center)).Label(label).
+			OnClick(s.act(func() {
+				d := day()
+				s.openDates(b, "stats-jump", false, d, d, func(day, _ time.Time) { s.act(func() { f.jump(day) })() })
+			}))
+		b.Children(func() {
+			textXS.on(ui.Text(label)).Style(style.FontFeatures("tnum"), style.NoWrap(true),
+				style.TextColor(s.color(func() style.Color {
+					if s.datesOpenFor("stats-jump") || !day().IsZero() {
+						return k.Foreground
+					}
+					return k.MutedForeground
+				})),
+				s.statsHover(func(k *theme.Tokens) style.Attr { return style.GroupHover(style.TextColor(k.Foreground)) }))
+		})
 		// Back to now, a button of its own beside the date.
-		x := ui.ButtonBase(c.Key("stats-jump-now")).Shrink(0).Width(statsControl - 4).Radius(roundFull).
-			Justify(ui.Center).AlignItems(ui.Center).Label("Back to now").Tooltip("Back to now")
-		ink = k.MutedForeground
-		if x.Hovered() {
-			ink = k.Foreground
-		}
-		x.Children(func() { ui.Icon(c, icon("x")).FontSize(14).TextColor(ink) })
-		if x.Clicked() {
-			f.jump(time.Time{})
-		}
+		ui.Show(s.when(func() bool { return !day().IsZero() }), func() {
+			ui.ButtonBase().Key("stats-jump-now").Style(style.NoShrink(true), style.Width(statsControl-4), style.Radius(roundFull), style.Justify(style.Center), style.Align(style.Center),
+				style.TextColor(muted), s.statsHover(func(k *theme.Tokens) style.Attr { return style.Hover(style.TextColor(k.Foreground)) })).
+				Label("Back to now").Tooltip("Back to now").
+				OnClick(s.act(func() { f.jump(time.Time{}) })).
+				Children(func() {
+					ui.Icon(icon("x")).Style(style.FontSize(14))
+				})
+		})
 	})
 }
 
-// statsDayRow is a day's heading: its name, and what it came to.
-func (s *Shell) statsDayRow(c *ui.Context, r statsRow, spaced bool, now time.Time) {
+// statsDayRow is a day's heading: its name, and what it came to. spaced,
+// a binding, is that a row stands above it.
+func (s *Shell) statsDayRow(r statsRow, spaced func() bool, now time.Time) {
 	k := &s.k
-	top := float32(0)
-	if spaced {
-		top = 30
-	}
-	ui.Row(c).Margin(top, 0, 6-listGap, 0).Padding(0, 8, 8, 8).Gap(14).AlignItems(ui.Baseline).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
-		textLG.on(ui.Text(c, statsDayName(r.day, now)))
-		text10.on(ui.Text(c, strings.ToUpper(plural(r.sum.Count, "play")+" · "+statsListened(r.sum.Ms)))).
-			LetterSpacing(0.1 * text10.px).Font(fontMono).FontFeatures("tnum").TextColor(k.MutedForeground)
+	ui.Row().Style(style.Margin(func() style.Edges {
+		top := float32(0)
+		if spaced() {
+			top = 30
+		}
+		return style.Pad(top, 0, 6-listGap, 0)
+	}), style.Padding(0, 8, 8, 8), style.Gap(14), style.Align(style.Baseline), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		textLG.on(ui.Text(statsDayName(r.day, now)))
+		text10.on(ui.Text(strings.ToUpper(plural(r.sum.Count, "play")+" · "+statsListened(r.sum.Ms)))).
+			Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 	})
 }
 
@@ -312,82 +452,95 @@ func statsDayName(day string, now time.Time) string {
 	return d.Format("Jan 2, 2006")
 }
 
-// statsPlayRow is one play: when it began, the track, and where it was
-// played from. A click plays it and what the feed shows after it, as a
-// click on any track row does; its title and artists are links of their
-// own; a right-click offers to remove it.
-func (s *Shell) statsPlayRow(c *ui.Context, rows []statsRow, i int, now time.Time, w float32, remove func(id int64)) {
+// statsPlayRow is one play, p, the row lr of a list of rows: when it
+// began, the track, and where it was played from. A click plays it and
+// what the feed shows after it, as a click on any track row does; its
+// title and artists are links of their own; a right-click offers to
+// remove it.
+func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.Play, now time.Time, remove func(id int64)) {
 	k := &s.k
-	p := rows[i].play
-	t := playTrack(s, p)
-	row := ui.ButtonBase(c.Key("row")).Padding(8).Radius(roundSM).Label(p.TrackName).Cursor(ui.CursorPointer)
-	if row.Hovered() {
-		row.Background(theme.WithAlpha(k.Secondary, 0.4))
-	}
-	if row.Clicked() {
-		s.playTrackList(statsFeedURIs(rows, i), p.TrackRef)
-	}
+	muted := s.color(func() style.Color { return k.MutedForeground })
+	track := func() *types.Track { return playTrack(s, p) }
 	// The row's menu, at the row or at one of its links.
-	menu := func(el ui.Element) {
-		id, tc := p.ID, *t
-		s.openMenu(el, func() []menuItem {
+	menu := func(at ui.Point) {
+		id, tc := p.ID, *track()
+		s.openMenu(at, func() []menuItem {
 			return append(s.trackMenu(&tc), menuSep(), menuItem{
 				label: "Remove from history", icon: "trash-2", danger: true,
 				onSelect: func() { remove(id) },
 			})
 		})
 	}
-	if row.RightClicked() {
-		menu(row)
-	}
+	row := ui.ButtonBase().Key("row").Style(style.Padding(8), style.Radius(roundSM), style.Cursor(style.CursorPointer),
+		s.statsHover(func(k *theme.Tokens) style.Attr {
+			return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))
+		})).
+		Label(p.TrackName).
+		OnClick(s.act(func() {
+			s.playTrackList(statsFeedURIs(rows(), lr.Index()), p.TrackRef)
+		}))
+	s.onRightClick(row, menu)
+	albumID := track().Album.ID
 	row.Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
-			text11.on(ui.Text(c, time.UnixMilli(p.PlayedAtMs).In(now.Location()).Format("3:04 PM"))).Width(64).Shrink(0).
-				Font(fontMono).FontFeatures("tnum").TextColor(k.MutedForeground)
-			lead := ui.Box(c).Size(36, 36).Shrink(0)
-			lead.Children(func() {
-				bmp := s.art.get(artURL(t.Album.Images, "small"))
-				fade := imgFade(c, lead, bmp != nil)
-				if bmp != nil {
-					ui.Image(c, bmp).Size(36, 36).Fit(ui.Cover).Radius(roundSM).Opacity(fade)
-				} else {
-					ui.Box(c).Size(36, 36).Radius(roundSM).Background(k.Secondary)
-				}
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(14), style.Align(style.Center)).Children(func() {
+			text11.on(ui.Text(time.UnixMilli(p.PlayedAtMs).In(now.Location()).Format("3:04 PM"))).Style(style.Width(64), style.NoShrink(true), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(muted))
+			ui.Box().Style(style.Width(36), style.Height(36), style.NoShrink(true)).Children(func() {
+				cover := s.text(func() string { return artURL(track().Album.Images, "small") })
+				s.art.onScreenAt(cover)
+				bmp := bind(s, func() *ui.Bitmap { return s.art.get(cover()) })
+				ready := func() bool { return bmp() != nil }
+				fade := imgFade(ready)
+				ui.Show(ready, func() {
+					ui.Image(func() ui.ImageSource {
+						if b := bmp(); b != nil {
+							return b
+						}
+						return nil
+					}).Fit(ui.Cover).Style(style.Width(36), style.Height(36), style.Radius(roundSM), ui.LiveOpacity(fade))
+				}, func() {
+					ui.Box().Style(style.Width(36), style.Height(36), style.Radius(roundSM), style.Background(s.color(func() style.Color { return k.Secondary })))
+				})
 			})
 			// The title and each artist are links of their own, as on every
 			// other track row: the title to its album, on the track, and
 			// each artist to theirs. The row around them plays
 			// (aria.fm-0hrx.31).
-			ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(2).Children(func() {
-				if t.Album.ID == "" {
-					s.rowTitle(c, p.TrackName, trackRowOpts{}, k.Foreground, false)
+			ui.Column().Style(style.Grow(3), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
+				if albumID == "" {
+					s.rowTitle(p.TrackName, trackRowOpts{}, s.tokenOf(&k.Foreground), false)
 				} else {
 					// Sized to its text, so the space beside a short title
 					// still plays the row; a button keeps its size by
 					// default, and this one shrinks with its cell.
-					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).Shrink(1).
-						MaxWidthPercent(100).Label(p.TrackName).Tooltip(p.TrackName)
-					if b.Clicked() {
-						s.hintAlbum(&t.Album)
-						s.hintFocusTrack(t.Album.ID, t.URI)
-						s.navAlbum(t.Album.ID)
-					}
-					if b.RightClicked() {
-						menu(b)
-					}
-					if b.Hovered() {
-						s.warmAlbum(t.Album.ID)
-					}
-					b.Children(func() { s.rowTitle(c, p.TrackName, trackRowOpts{}, k.Foreground, b.Hovered()) })
+					hovered := ui.NewSignal(false)
+					b := ui.ButtonBase().Key("title").Style(style.AlignSelf(style.Start), style.Justify(style.Start), style.MinWidth(0), style.NoShrink(false), style.Shrink(1), style.MaxWidth(style.Percent(
+						100))).Label(p.TrackName).Tooltip(p.TrackName).
+						OnClick(s.act(func() {
+							t := track()
+							s.hintAlbum(&t.Album)
+							s.hintFocusTrack(t.Album.ID, t.URI)
+							s.navAlbum(t.Album.ID)
+						})).
+						OnHover(func(in bool) {
+							hovered.Set(in)
+							if in {
+								s.act(func() { s.warmAlbum(albumID) })()
+							}
+						})
+					s.onRightClick(b, menu)
+					b.Children(func() {
+						ui.DynamicOn(hovered.Get, func(hover bool) {
+							s.rowTitle(p.TrackName, trackRowOpts{}, s.tokenOf(&k.Foreground), hover)
+						})
+					})
 				}
-				s.artistLinks(c, "artists", t.Artists, k.MutedForeground, "",
-					func(el ui.Element, _ *types.Artist) { menu(el) })
+				s.artistLinks("artists", track().Artists, s.tokenOf(&k.MutedForeground), "",
+					func(at ui.Point, _ *types.Artist) { menu(at) })
 			})
 			// Where it was played from ends the row, from sm.
-			if w >= bpSM {
-				textXS.on(ui.Text(c, s.statsFrom(p))).Grow(2).Basis(0).MinWidth(0).SingleLine().
-					TextAlign(ui.End).TextColor(k.MutedForeground)
-			}
+			ui.Show(s.statsSM(), func() {
+				textXS.on(ui.Text(s.text(func() string { return s.statsFrom(p) }))).Style(style.Grow(2), style.Basis(0), style.MinWidth(0), style.SingleLine(true), style.TextAlign(style.End), style.TextColor(muted))
+			})
 		})
 	})
 }

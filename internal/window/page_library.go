@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
@@ -13,74 +14,126 @@ import (
 func init() { registerPage("library", (*Shell).libraryPage) }
 
 // libraryTabs draw the Library's tabs past Songs: albums, artists and
-// playlists, which their track registers (aria.fm-epux.5).
-var libraryTabs = map[string]func(s *Shell, c *ui.Context, w float32, q string){}
+// playlists, which their track registers (aria.fm-epux.5). q is the
+// filter's query, read in a binding.
+var libraryTabs = map[string]func(s *Shell, q func() string){}
+
+// libraryWatch is what the Library's bookkeeping follows: whether it is
+// the page in front, the session, the library set, and the pager's state
+// (libraryPage).
+type libraryWatch struct {
+	shown, connected bool
+	lib              int
+	loaded, failed   bool
+}
+
+// libraryView is what the Library's content is made for: the tab, and
+// whether the filter is live. Only a change of either remakes it; each
+// tab's list keeps its scroll in a ScrollState across that (aria.fm-gt8g).
+type libraryView struct {
+	tab       string
+	filtering bool
+	// list is the Songs list's ScrollState: a session's end replaces
+	// Liked Songs and its places with it (resetSession), and the tab is
+	// made again on the new one (aria.fm-gt8g).
+	list *ui.ScrollState
+}
 
 // libraryPage is LibraryPage.tsx: the header and tab strip stay put; only
 // the content below scrolls.
-func (s *Shell) libraryPage(c *ui.Context, _ route, w float32) {
+func (s *Shell) libraryPage(r route) {
 	k := &s.k
-	px := libraryPadX(w)
-	s.libraryShown()
-	s.retrySavedTracksOnConnect()
-	s.sweepUnsaved()
-	if s.songs.loaded {
-		// Warm the other tabs' caches only after the first Songs page
-		// settles, so their fan-out doesn't share a rate window with the
-		// visible request.
-		s.warmLibraryTabs()
-	}
-	q := s.filterQuery(c)
-	s.matchPools(q)
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.Background).Children(func() {
-			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
-				ui.Column(c).Gap(4).Children(func() {
-					text2XL.on(ui.Text(c, "Library")).FontWeight(300)
-					caption := s.tabCaption()
-					if q != "" {
-						caption = s.filterCaption()
-					}
-					textXS.on(ui.Text(c, caption)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).FontFeatures("tnum")
+	p := &s.songs
+	// What the v0.11 page ran on every frame, run as what it follows
+	// changes (aria.fm-gt8g): the visible effect, the connect retry, the
+	// unsaved sweep, and, once the first Songs page settles, warming the
+	// other tabs' caches, so their fan-out doesn't share a rate window with
+	// the visible request.
+	ui.Watch(bind(s, func() libraryWatch {
+		return libraryWatch{
+			shown:     len(s.nav.stack) > 0 && s.nav.current().kind == "library",
+			connected: s.acct.session == "connected",
+			lib:       s.lib.rev, loaded: p.loaded, failed: p.failed,
+		}
+	}), func(libraryWatch, libraryWatch) {
+		defer s.asking(r.slot())()
+		s.libraryShown()
+		s.retrySavedTracksOnConnect()
+		s.sweepUnsaved()
+		if s.songs.loaded {
+			s.warmLibraryTabs()
+		}
+		s.touch()
+	})
+	// The filter's query, and the pools it matches, as of this revision:
+	// every binding that reads the matches reads q first.
+	q := bind(s, func() string {
+		defer s.asking(r.slot())()
+		q := s.filterQuery()
+		s.matchPools(q)
+		return q
+	})
+	px := func() float32 { return libraryPadX(s.winW) }
+	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.NoShrink(true),
+			style.Padding(bind(s, func() style.Edges { return style.Pad(24, px()+scrollGutter, 16, px()) })),
+			style.Background(s.color(func() style.Color { return k.Background }))).Children(func() {
+			ui.Row().Style(style.Margin(0, 0, 24, 0), style.Align(style.End), style.Justify(style.SpaceBetween), style.Gap(16)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					text2XL.on(ui.Text("Library")).Style(style.FontWeight(300))
+					caption := s.text(func() string {
+						if q() != "" {
+							return s.filterCaption()
+						}
+						return s.tabCaption()
+					})
+					textXS.on(ui.Text(caption)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.FontFeatures("tnum"))
 				})
-				s.shuffleButton(c, q)
+				s.shuffleButton(q)
 			})
 			// One keyed element at every width, a row from sm and a column
 			// below it, and the filter keyed inside it: the 0.8.x app
 			// restacked the same elements with CSS, so the filter keeps the
 			// keyboard when the window crosses 640px. By position the filter was
 			// child 2 of a row above sm and child 1 of a column below, and
-			// MyGo dropped its focus on the way (aria.fm-i24e.19.41).
-			var tabsRow ui.Element
-			if w < bpSM {
-				tabsRow = ui.Column(c.Key("library-tabs")).Gap(8)
-			} else {
-				tabsRow = ui.Row(c.Key("library-tabs")).Gap(4).AlignItems(ui.Center)
-			}
-			tabsRow.Children(func() {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			// MyGo dropped its focus on the way (aria.fm-i24e.19.41). In 1.0
+			// the one element changes its direction, so nothing remakes.
+			narrow := s.when(func() bool { return s.winW < bpSM })
+			ui.Row().Key("library-tabs").Style(style.Dynamic(func() style.Attr {
+				if narrow() {
+					return libraryTabsNarrow
+				}
+				return libraryTabsWide
+			})).Children(func() {
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					for _, t := range [][2]string{{"songs", "Songs"}, {"albums", "Albums"}, {"artists", "Artists"}, {"playlists", "Playlists"}} {
-						s.tabButton(c, t[0], t[1], w, q)
+						s.tabButton(t[0], t[1], q)
 					}
 				})
-				if w >= bpSM {
-					ui.Spacer(c)
-				}
-				s.libraryFilter(c, w)
+				ui.Spacer().Hidden(narrow)
+				s.libraryFilter()
 			})
 		})
-		if s.tab == "songs" {
-			s.songsTab(c, w, q)
-		} else if fn := libraryTabs[s.tab]; fn != nil {
-			fn(s, c, w, q)
-		}
-		// After the content: a list takes the focus only once it is built.
-		s.takeListFocus(c)
+		ui.DynamicOn(bind(s, func() libraryView {
+			return libraryView{tab: s.tab, filtering: q() != "", list: s.songsScroll()}
+		}), func(v libraryView) {
+			if v.tab == "songs" {
+				s.songsTab(v.filtering, q)
+			} else if fn := libraryTabs[v.tab]; fn != nil {
+				fn(s, q)
+			}
+		})
 	})
 }
 
+// The tab strip's two layouts: a column below sm, a row from it.
+var (
+	libraryTabsNarrow = style.Of(style.Direction(style.Vertical), style.Gap(8), style.Align(style.Stretch))
+	libraryTabsWide   = style.Of(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center))
+)
+
 // libraryPadX is the page's px-4 sm:px-6, which the header and every tab's
-// content share.
+// content share, at the window's width w.
 func libraryPadX(w float32) float32 {
 	if w >= bpSM {
 		return 24
@@ -88,40 +141,55 @@ func libraryPadX(w float32) float32 {
 	return 16
 }
 
+// libFill is a fill that follows the theme, and another under the pointer
+// (the hover polls of v0.11 as a style state, aria.fm-gt8g).
+func (s *Shell) libFill(rest, hover func() style.Color) style.Attr {
+	return style.Dynamic(bind(s, func() style.Attr {
+		return style.Of(style.Background(rest()), style.Hover(style.Background(hover())))
+	}))
+}
+
 // shuffleButton shuffles Liked Songs, or, while the filter is live, the
 // matches — which have no context URI, so the list itself becomes the
 // context.
-func (s *Shell) shuffleButton(c *ui.Context, q string) {
+func (s *Shell) shuffleButton(q func() string) {
 	k := &s.k
 	p := &s.songs
-	if s.tab != "songs" {
-		return
-	}
-	if q != "" && len(p.matches) == 0 || q == "" && len(p.tracks) == 0 {
-		return
-	}
-	label := "Shuffle"
-	if q != "" {
-		label = "Shuffle matches"
-	}
-	b := ui.ButtonBase(c.Key("shuffle-library")).Shrink(0).PaddingX(16).PaddingY(8).Radius(roundFull).
-		Label(label).Disabled(p.shuffling)
-	bg := k.Primary
-	if b.Hovered() {
-		bg = theme.WithAlpha(k.Primary, 0.9)
-	}
-	if b.Clicked() {
-		s.shuffleLibrary(q)
-	}
-	b.Background(bg).Opacity(dim(p.shuffling, 0.6)).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if p.shuffling {
-				loaderSpin(c, 14, k.PrimaryFg)
-			} else {
-				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.PrimaryFg)
-			}
-			textSM.on(ui.Text(c, label)).TextColor(k.PrimaryFg)
-		})
+	shown := s.when(func() bool {
+		if s.tab != "songs" {
+			return false
+		}
+		f := q()
+		return (f == "" || len(p.matches) != 0) && (f != "" || len(p.tracks) != 0)
+	})
+	label := s.text(func() string {
+		if q() != "" {
+			return "Shuffle matches"
+		}
+		return "Shuffle"
+	})
+	ui.Show(shown, func() {
+		shuffling := s.when(func() bool { return p.shuffling })
+		ui.ButtonBase().Key("shuffle-library").Style(style.NoShrink(true), style.Padding(8, 16, 8, 16), style.Radius(roundFull),
+			s.libFill(func() style.Color { return k.Primary }, func() style.Color { return theme.WithAlpha(k.Primary, 0.9) }),
+			ui.LiveOpacity(func() float32 {
+				if shuffling() {
+					return 0.6
+				}
+				return 1
+			})).
+			Label(label).Disabled(shuffling).DimDisabled(false).
+			OnClick(s.act(func() { s.shuffleLibrary(q()) })).
+			Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Show(shuffling, func() {
+						loaderSpin(14, k.PrimaryFg)
+					}, func() {
+						ui.Icon(icon("shuffle")).Style(style.FontSize(14), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+					})
+					textSM.on(ui.Text(label)).Style(style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+				})
+			})
 	})
 }
 
@@ -161,38 +229,61 @@ func (s *Shell) shuffleLibrary(q string) {
 // tabButton is one of the four tab labels. A tab the filter matches
 // nothing in dims — the non-numeric cross-section cue; the only count
 // shown is the header's, scoped to the active tab.
-func (s *Shell) tabButton(c *ui.Context, id, label string, w float32, q string) {
-	b := s.tabPill(c, "tab-"+id, label, s.tab == id, w)
-	if q != "" && s.matchCount(id) == 0 {
-		b.Opacity(0.4)
-	}
-	if b.Clicked() {
-		s.selectTab(id)
-	}
+func (s *Shell) tabButton(id, label string, q func() string) {
+	s.tabPill("tab-"+id, label, s.when(func() bool { return s.tab == id })).
+		Style(ui.LiveOpacity(bind(s, func() float32 {
+			if q() != "" && s.matchCount(id) == 0 {
+				return 0.4
+			}
+			return 1
+		}))).
+		OnClick(s.act(func() { s.selectTab(id) }))
 }
 
 // tabPill is a tab's label as a page's header draws it: small capitals,
 // and a ground behind the tab in front. The Library's tabs and the Stats
-// page's are the same part (aria.fm-wl67.21).
-func (s *Shell) tabPill(c *ui.Context, key, label string, on bool, w float32) ui.Element {
+// page's are the same part (aria.fm-wl67.21). on says whether it is the
+// tab in front, read in a binding. width, when given, is the width the
+// pill is sized for, read in a binding: a dialog's rather than the
+// window's (the report dialog's categories); without it, the window's
+// (aria.fm-gt8g).
+func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float32) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).Shrink(0).PaddingY(4).Radius(rounded).Label(label)
-	spacing := float32(0.3) // tracking-wide
-	if w >= bpSM {
-		b.PaddingX(12)
-		spacing = 1.2 // tracking-widest
-	} else {
-		b.PaddingX(8)
+	w := func() float32 { return s.winW }
+	if len(width) > 0 && width[0] != nil {
+		w = width[0]
 	}
-	ink := theme.WithAlpha(k.MutedForeground, 0.8)
-	switch {
-	case on:
-		b.Background(k.Secondary)
-		ink = k.Foreground
-	case b.Hovered():
-		ink = theme.WithAlpha(k.Foreground, 0.9)
-	}
-	b.Children(func() { textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(spacing).TextColor(ink) })
+	sm := s.when(func() bool { return w() >= bpSM })
+	b := ui.ButtonBase().Key(key).Group().Style(style.NoShrink(true), style.Radius(rounded),
+		style.Padding(func() style.Edges {
+			if sm() {
+				return style.Pad(4, 12, 4, 12)
+			}
+			return style.Pad(4, 8, 4, 8)
+		}),
+		style.Background(s.color(func() style.Color {
+			if on() {
+				return k.Secondary
+			}
+			return style.Transparent
+		}))).Label(label)
+	b.Children(func() {
+		// The ink under the pointer is a state of the label's style,
+		// following the button as its group (aria.fm-gt8g.1).
+		textXS.on(ui.Text(strings.ToUpper(label))).Style(
+			style.LetterSpacing(func() float32 {
+				if sm() {
+					return 1.2 // tracking-widest
+				}
+				return 0.3 // tracking-wide
+			}),
+			style.Dynamic(bind(s, func() style.Attr {
+				if on() {
+					return style.TextColor(k.Foreground)
+				}
+				return style.Of(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
+			})))
+	})
 	return b
 }
 
@@ -207,86 +298,117 @@ func (s *Shell) selectTab(next string) {
 	s.tab = next
 	switch next {
 	case "songs":
-		s.songs.list.ScrollTo(0, ui.Start)
-		s.songs.filtered.ScrollTo(0, ui.Start)
+		s.songsScroll().ScrollTo(0, 0)
+		s.filteredScroll().ScrollTo(0, 0)
 	default:
-		s.tabList(next).ScrollTo(0, ui.Start)
+		s.tabList(next).ScrollTo(0, 0)
 	}
 }
 
 // libraryFilter is the Library's quiet pill input, scoping the tabs.
 // Search (the sidebar's) asks the catalog; this asks your shelves.
-func (s *Shell) libraryFilter(c *ui.Context, w float32) {
+func (s *Shell) libraryFilter() {
 	p := &s.songs
-	cleared, left := s.filterField(c, w, "library-filter", "filter", "Filter library", &p.filter, &p.box)
-	if cleared {
-		s.clearFilter()
-	}
-	// Escape with nothing to clear hands the focus back to the list
-	// under the field.
-	if left {
-		s.songs.focusList = true
-	}
+	s.filterField("library-filter", "filter", "Filter library", &p.filter, &p.box,
+		s.clearFilter,
+		// Escape with nothing to clear hands the focus back to the list
+		// under the field.
+		func() { s.songs.focusList = true; s.takeListFocus() })
 }
 
 // filterField is the quiet pill input of a page's header, which narrows
 // what the page lists: the Library's shelves, the Stats page's history
-// (aria.fm-wl67.21). id keys the field and name its input. It reports
-// that the text was cleared, by Escape or the field's own button, and
-// that Escape was pressed with nothing in it.
-func (s *Shell) filterField(c *ui.Context, w float32, id, name, hint string, text *string, at *ui.Handle) (cleared, left bool) {
+// (aria.fm-wl67.21). id keys the field and name its input; text is the
+// Shell state it edits, and at keeps the input, which "/" focuses. cleared
+// runs when the text is cleared, by Escape or the field's own button, and
+// left when Escape is pressed with nothing in it; both run as handlers,
+// whose changes the field shows (aria.fm-gt8g).
+func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element, cleared, left func()) {
 	k := &s.k
-	focused := at.Focused(c)
-	// "/" focuses the filter while its page is the visible one. It
-	// skips the field itself and anything else taking text, so the filter
-	// never steals a keystroke from another input.
-	slash := !focused && !s.textEntryOpen() && pressed(c, scFilter)
-	if slash {
-		at.Focus(c)
-	}
-	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
-	// 19.5, which with the border is the 33.5 the field stands.
-	box := ui.Row(c.Key(id)).PaddingY(6).Radius(roundFull).Background(k.Card).BorderWidth(1).
-		PaddingX(12).Gap(8).AlignItems(ui.Center)
-	border := k.Border
-	if focused {
-		border = theme.WithAlpha(k.MutedForeground, 0.4)
-	}
-	box.BorderColor(border)
-	if w >= bpSM {
-		box.Width(208)
-	}
-	box.Children(func() {
-		ui.Icon(c, icon("search")).FontSize(13).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		in := textPx(13).on(ui.TextInput(c.Key(name), text).Placeholder(hint).Label(hint)).
-			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(at)
-		if slash {
-			// focus() then select(), as v0.8.2's handler: typing replaces
-			// what the field held. The end is kept within the text.
-			in.SetTextSelection(0, len(*text))
-		}
-		// Escape in the input is two-stage: the first press clears the
-		// query (results snap back), the second is the caller's.
-		if in.Shortcut(0, ui.KeyEscape) {
-			if *text != "" {
-				*text, cleared = "", true
-			} else {
-				left = true
-			}
-		}
-		switch {
-		case *text != "":
-			if s.glyphPad(c, "clear-"+name, "x", "Clear filter", 13, 0, k.MutedForeground).Clicked() {
-				*text, cleared = "", true
-				at.Focus(c)
-			}
-		default:
-			// The hint fades out the moment the field is focused: a hint
-			// for a thing you're already doing is noise.
-			s.keyCaps(c, name+"-caps", scFilter).Opacity(dim(focused, 0))
+	// The input edits a signal; the text is Shell state. What the field
+	// types goes into the state, and what else writes it (a clear, a
+	// seeded query) comes back into the field.
+	val := ui.NewSignal(*text)
+	ui.Watch(val.Get, func(v, _ string) {
+		if *text != v {
+			*text = v
+			s.touch()
 		}
 	})
-	return cleared, left
+	ui.Watch(bind(s, func() string { return *text }), func(v, _ string) { val.Set(v) })
+	clear := s.act(func() {
+		val.Set("")
+		*text = ""
+		cleared()
+	})
+	// The page the field is on, while it is made: "/" is the field's only
+	// while that page is the one in front.
+	page := s.asker
+	var in *ui.TextInputElement
+	// "/" focuses the filter while its page is the visible one. A field
+	// taking text keeps the key, the filter itself included, so the filter
+	// never steals a keystroke from another input; nor does it from
+	// something over the page that takes text.
+	ui.Shortcut(0, shortcuts[scFilter].key, func() {
+		if in == nil || s.textEntryOpen() || (page != "" && s.nav.current().slot() != page) {
+			return
+		}
+		// focus() then select(), as v0.8.2's handler: typing replaces
+		// what the field held. The end is kept within the text.
+		in.Focus()
+		in.SetTextSelection(0, len(val.Peek()))
+	})
+	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
+	// 19.5, which with the border is the 33.5 the field stands.
+	box := ui.Row().Key(id).Style(style.Padding(6, 12, 6, 12), style.Radius(roundFull), style.BorderWidth(1), style.Gap(8), style.Align(style.Center),
+		style.Background(s.color(func() style.Color { return k.Card })),
+		// 208 from sm; below it, no width at all, so the column stretches
+		// it across: 1.0 reads Width(0) as zero wide (aria.fm-gt8g).
+		style.When(s.when(func() bool { return s.winW >= bpSM }), style.Width(208)))
+	box.Children(func() {
+		ui.Icon(icon("search")).Style(style.FontSize(13), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
+		in = ui.TextInput(val).Placeholder(hint)
+		in.Key(name).Label(hint).Ref(at)
+		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0), style.MinWidth(0),
+			// muted/60 mixed over the card, opaque: 1.0's placeholder over-inks
+			// a translucent color where glyphs overlap (aria.fm-gt8g).
+			style.PlaceholderColor(s.color(func() style.Color { return lerpColor(k.Card, k.MutedForeground, 0.6) })))
+		// Escape in the input is two-stage: the first press clears the
+		// query (results snap back), the second is the caller's.
+		in.OnKey(func(e ui.KeyEvent) bool {
+			if e.Key != ui.KeyEscape || e.Mods != 0 {
+				return false
+			}
+			if val.Peek() != "" {
+				clear()
+			} else {
+				s.act(left)()
+			}
+			return true
+		})
+		ui.Show(func() bool { return val.Get() != "" }, func() {
+			s.glyphPad("clear-"+name, "x", "Clear filter", 13, 0, s.tokenOf(&k.MutedForeground)).OnClick(func() {
+				clear()
+				in.Focus()
+			})
+		}, func() {
+			// The hint fades out the moment the field is focused: a hint
+			// for a thing you're already doing is noise.
+			s.keyCaps(name+"-caps", scFilter).Style(style.Opacity(func() float32 {
+				if in.Focused() {
+					return 0
+				}
+				return 1
+			}))
+		})
+	})
+	// After the children, so the binding follows the input's focus.
+	box.Style(style.BorderColor(s.color(func() style.Color {
+		if in.Focused() {
+			return theme.WithAlpha(k.MutedForeground, 0.4)
+		}
+		return k.Border
+	})))
 }
 
 func (s *Shell) clearFilter() {
@@ -295,24 +417,38 @@ func (s *Shell) clearFilter() {
 }
 
 // takeListFocus hands the keyboard focus to the tab's list, which is where
-// blurring the filter leaves it. It runs after the content, since a list
-// takes the focus only once it has been built.
-func (s *Shell) takeListFocus(c *ui.Context) {
+// Escape from an empty filter leaves it. A list not built yet takes it as
+// it is made (songsTab).
+func (s *Shell) takeListFocus() {
 	if !s.songs.focusList {
 		return
 	}
-	var took bool
+	var el ui.Element
 	switch {
 	case s.tab != "songs":
-		took = s.tabList(s.tab).Focus(c)
+		el = s.libraryLists().grid
 	case s.songs.filterQ != "":
-		took = s.songs.filtered.Focus(c)
+		el = s.libraryLists().filtered
 	default:
-		took = s.songs.list.Focus(c)
+		el = s.libraryLists().songs
 	}
-	if took {
+	if el != (ui.Element{}) {
+		el.Focus()
 		s.songs.focusList = false
 	}
+}
+
+// libraryLists are the Library's lists as they are made, for the focus
+// Escape hands them (takeListFocus). The grid is the tab's card grid.
+type libraryLists struct {
+	songs, filtered, grid ui.Element
+	// songsList is the Songs tab's list itself, which the tests scroll
+	// by row, as v0.11's ListState did (aria.fm-gt8g).
+	songsList *ui.ListElement[libTrackItem, string]
+}
+
+func (s *Shell) libraryLists() *libraryLists {
+	return featureState(s, "library-lists", func() *libraryLists { return &libraryLists{} })
 }
 
 // textEntryOpen reports whether something over the page is taking text, so
@@ -321,19 +457,78 @@ func (s *Shell) textEntryOpen() bool {
 	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen()
 }
 
+// songsView is what the Songs tab's empty state is made for: failed, not
+// loaded yet, or empty.
+type songsView int
+
+const (
+	songsEmpty songsView = iota
+	songsFailed
+	songsLoading
+)
+
 // songsTab is the Songs tab: a TrackRow for each liked track, windowed, so
 // a library of thousands of tracks costs only the rows in view.
-func (s *Shell) songsTab(c *ui.Context, w float32, q string) {
+func (s *Shell) songsTab(filtering bool, q func() string) {
 	k := &s.k
 	p := &s.songs
-	if q != "" {
-		s.trackList(c, &p.filtered, w, p.matches, p.filterQ, false, func() { s.noMatches(c) })
+	lists := s.libraryLists()
+	if filtering {
+		l := s.trackList(s.filteredScroll(), func() []*types.Track { q(); return p.matches }, func() string { return p.filterQ }, func() bool { return false }, s.noMatches)
+		lists.filtered = l.Element
+		ui.OnCleanup(func() { lists.filtered = ui.Element{} })
+		s.takeListFocus()
 		return
 	}
-	rows := make([]*types.Track, len(p.tracks))
-	for i := range p.tracks {
-		rows[i] = &p.tracks[i]
+	rows := func() []*types.Track {
+		out := make([]*types.Track, len(p.tracks))
+		for i := range p.tracks {
+			out[i] = &p.tracks[i]
+		}
+		return out
 	}
+	st := s.songsScroll()
+	list := s.trackList(st, rows, func() string { return "" }, func() bool { return p.loading }, func() {
+		ui.DynamicOn(bind(s, func() songsView {
+			switch {
+			case p.failed:
+				return songsFailed
+			case !p.loaded:
+				return songsLoading
+			}
+			return songsEmpty
+		}), func(v songsView) {
+			switch v {
+			case songsFailed:
+				ui.Column().Style(style.Padding(64, 0, 64, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+					textSM.on(ui.Text("Couldn't load your library.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					msg := s.text(func() string {
+						if s.acct.session == "connected" {
+							return "Something went wrong fetching your saved tracks."
+						}
+						return "Waiting for the connection — this will retry on its own."
+					})
+					textXS.on(ui.Text(msg)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.TextAlign(style.Center))
+					ui.ButtonBase().Key("retry").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull),
+						s.libFill(func() style.Color { return k.Secondary }, func() style.Color { return theme.WithAlpha(k.Secondary, 0.8) })).
+						Label("Try again").
+						OnClick(s.act(s.loadMoreSavedTracks)).
+						Children(func() {
+							textSM.on(ui.Text("Try again")).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+						})
+				})
+			case songsLoading:
+				// Inside the list's own padding already: the skeleton stands
+				// where the rows will (aria.fm-i24e.19.48).
+				s.skeletonRows(8)
+			default:
+				s.emptyState("empty", thinIcon("heart", 1.25), 40, "No saved tracks yet",
+					"Tap the heart on any track and it'll show up here.", nil)
+			}
+		})
+	})
+	lists.songs, lists.songsList = list.Element, list
+	ui.OnCleanup(func() { lists.songs, lists.songsList = ui.Element{}, nil })
 	// The list is asked for more when its end comes into view, as
 	// Virtuoso's endReached is: on the edge, once, and again only when the
 	// list or the cursor has moved under an end still in view (the next
@@ -341,88 +536,143 @@ func (s *Shell) songsTab(c *ui.Context, w float32, q string) {
 	// was fetched again by the frame its own failure drew, without end, and
 	// so was an empty page under a total the server never fills
 	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
-	_, last := p.list.Visible()
-	if len(rows) == 0 || last < len(rows)-1 {
-		p.end = endMark{}
-	} else if m := (endMark{rows: len(rows), offset: p.offset, at: true}); m != p.end {
+	// What is in view is read after each frame is laid out: a page that
+	// lands with the end still in view moves no scroll, and the rows it
+	// added are in view only once the frame after it has laid them out
+	// (aria.fm-gt8g). Setting the value it has asks for no frame.
+	shownTo := ui.NewSignal(0)
+	ui.AfterFrame(func() {
+		_, last := list.Visible()
+		shownTo.Set(last)
+	})
+	ui.Watch(bind(s, func() endMark {
+		n := len(p.tracks)
+		if last := shownTo.Get(); n == 0 || last < n {
+			return endMark{}
+		}
+		return endMark{rows: n, offset: p.offset, at: true}
+	}), func(m, _ endMark) {
+		if m == p.end {
+			return
+		}
 		p.end = m
-		s.loadMoreSavedTracks()
-	}
-	s.trackList(c, &p.list, w, rows, "", p.loading, func() {
-		switch {
-		case p.failed:
-			ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
-				textSM.on(ui.Text(c, "Couldn't load your library.")).TextColor(k.MutedForeground)
-				msg := "Waiting for the connection — this will retry on its own."
-				if s.acct.session == "connected" {
-					msg = "Something went wrong fetching your saved tracks."
-				}
-				textXS.on(ui.Text(c, msg)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).TextAlign(ui.Center)
-				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
-					Label("Try again")
-				bg := k.Secondary
-				if b.Hovered() {
-					bg = theme.WithAlpha(k.Secondary, 0.8)
-				}
-				if b.Clicked() {
-					s.loadMoreSavedTracks()
-				}
-				b.Background(bg).Children(func() {
-					textSM.on(ui.Text(c, "Try again")).TextColor(k.Foreground)
-				})
-			})
-		case !p.loaded:
-			// Inside the list's own padding already: the skeleton stands
-			// where the rows will (aria.fm-i24e.19.48).
-			s.skeletonRows(c, 8)
-		default:
-			s.emptyState(c, "empty", thinIcon("heart", 1.25), 40, "No saved tracks yet",
-				"Tap the heart on any track and it'll show up here.", nil)
+		if m.at {
+			s.loadMoreSavedTracks()
+			s.touch()
 		}
 	})
+	s.takeListFocus()
+}
+
+// songsScroll and filteredScroll are the ScrollStates the Songs list and
+// the filter's matches keep their places in, made as they are first
+// needed: Liked Songs starts without them, and a session's end replaces it
+// with a value that has none (resetSession) (aria.fm-gt8g).
+func (s *Shell) songsScroll() *ui.ScrollState {
+	if s.songs.list == nil {
+		s.songs.list = ui.NewScrollState()
+	}
+	return s.songs.list
+}
+
+func (s *Shell) filteredScroll() *ui.ScrollState {
+	if s.songs.filtered == nil {
+		s.songs.filtered = ui.NewScrollState()
+	}
+	return s.songs.filtered
+}
+
+// libTrackItem is one row of a Library track list: a track, under its key,
+// with what its row shows of the playback, so the row is made again when
+// that changes; or the "Loading…" line under a list fetching another page.
+type libTrackItem struct {
+	key                       string
+	t                         *types.Track
+	current, playing, pending bool
+	highlight                 string
 }
 
 // trackList is the Songs tab's windowed list: the rows, the gap under each
 // (pb-0.5), and the "Loading…" line under a list that is fetching another
-// page.
-func (s *Shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*types.Track, highlight string, loading bool, empty func()) {
+// page. rows, highlight and loading are read in a binding; empty is made
+// while there are no rows. The list keeps its scroll in st.
+func (s *Shell) trackList(st *ui.ScrollState, rows func() []*types.Track, highlight func() string, loading func() bool, empty func()) *ui.ListElement[libTrackItem, string] {
 	k := &s.k
-	px := libraryPadX(w)
-	cur := ""
-	if s.st.track != nil {
-		cur = s.st.track.URI
-	}
-	n := len(rows)
-	if loading && n > 0 {
-		n++
-	}
-	st.Key = func(i int) any {
-		if i < len(rows) {
-			return trackKey(rows, i)
+	items := bind(s, func() []libTrackItem {
+		ts, hl := rows(), highlight()
+		cur := ""
+		if s.st.track != nil {
+			cur = s.st.track.URI
 		}
-		return "loading"
-	}
-	// The rows of a first frame ask for no cover (firstRows).
-	ui.List(c, st, n, s.art.firstRows(st, func(i int) {
-		if i >= len(rows) {
-			textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
-				PaddingY(12).FillWidth().TextAlign(ui.Center)
+		keys := trackKeys(ts)
+		out := make([]libTrackItem, 0, len(ts)+1)
+		for i, t := range ts {
+			out = append(out, libTrackItem{
+				key: keys[i], t: t, highlight: hl,
+				current: cur == t.URI,
+				playing: cur == t.URI && s.st.playing,
+				pending: s.pendingPlayURI == t.URI,
+			})
+		}
+		if loading() && len(out) > 0 {
+			out = append(out, libTrackItem{key: "loading"})
+		}
+		return out
+	})
+	// A track row is 56 high: estimated at that, a list that has measured
+	// no row yet builds the rows that show and not twice as many, each
+	// asking for its cover (what firstRows did in v0.11, aria.fm-i24e.24).
+	list := ui.List(items, func(it libTrackItem) string { return it.key }, func(it libTrackItem, _ ui.ListRow) {
+		if it.t == nil {
+			textXS.on(ui.Text("Loading…")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.Padding(12, 0, 12, 0), style.Width(style.Fill), style.TextAlign(style.Center))
 			return
 		}
-		t := rows[i]
-		s.trackRow(c, "row-"+t.URI, t, trackRowOpts{
-			current:      cur == t.URI,
-			playing:      cur == t.URI && s.st.playing,
-			pending:      s.pendingPlayURI == t.URI,
-			highlight:    highlight,
+		t := it.t
+		s.trackRow("row-"+t.URI, t, trackRowOpts{
+			current:      fixed(it.current),
+			playing:      fixed(it.playing),
+			pending:      fixed(it.pending),
+			highlight:    it.highlight,
 			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
 			onAddToQueue: s.addToQueue,
-		}, w)
-	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(2).Children(func() {
-		if n == 0 && empty != nil {
+		})
+	}).EstimatedRowHeight(56)
+	list.Style(style.Grow(1), style.Gap(2),
+		style.Padding(bind(s, func() style.Edges {
+			px := libraryPadX(s.winW)
+			return style.Pad(4, px+scrollGutter, 24, px)
+		})))
+	// A list takes the keyboard focus, as v0.11's did: Escape from an
+	// empty filter hands it there (takeListFocus).
+	list.TrackScroll(st).Focusable().Children(func() {
+		if empty != nil {
 			empty()
 		}
 	})
+	return list
+}
+
+// trackKeys are the keys of the rows of a windowed list of tracks: each
+// track's URI, and, after its first time in the list, how many times it
+// came before. The URI alone keeps a row its identity as the list changes
+// around it. The count tells apart a track listed twice, or two with no
+// URI at all, which would otherwise share one row's state: a hover lights
+// both and a click fires both (aria.fm-i24e.19.48). In 1.0 a list asks
+// every item's key at once, so they are counted in one pass rather than
+// by looking back from each row as v0.11's trackKey did (aria.fm-gt8g).
+func trackKeys(rows []*types.Track) []string {
+	keys := make([]string, len(rows))
+	seen := make(map[string]int, len(rows))
+	for i, t := range rows {
+		n := seen[t.URI]
+		seen[t.URI] = n + 1
+		if n == 0 {
+			keys[i] = t.URI
+		} else {
+			keys[i] = t.URI + "#" + itoa(n)
+		}
+	}
+	return keys
 }
 
 // setLikedSongs takes the first page of Liked Songs into the pager, as its
@@ -443,49 +693,28 @@ func (s *Shell) setLikedSongs(page *types.SavedTracksPage) {
 	s.takeSavedPage(page.Items)
 }
 
-// trackKey is the key of row i in a windowed list of tracks: its URI, and,
-// where a row shortly before it has the same URI, how many of those there
-// are. The URI alone keeps a row its identity as the list changes around
-// it. The count tells apart a track listed twice, or two with no URI at
-// all, which would otherwise share one row's state: a hover lights both
-// and a click fires both (aria.fm-i24e.19.48). Only rows built together
-// need keys of their own, and a window never holds as many rows as this
-// looks back over.
-func trackKey(rows []*types.Track, i int) string {
-	const lookBack = 128
-	uri, n := rows[i].URI, 0
-	for j := i - 1; j >= 0 && j >= i-lookBack; j-- {
-		if rows[j].URI == uri {
-			n++
-		}
-	}
-	if n == 0 {
-		return uri
-	}
-	return uri + "#" + itoa(n)
-}
-
 // skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows in the
 // shape of a TrackRow while a list loads, 2 apart. Each is SkeletonRow's
 // five boxes: the cover, a title bar half the text column wide over a
 // third-width one at 60%, and at 40% the album bar (from md) and the
 // duration bar (aria.fm-i24e.19.48).
-func (s *Shell) skeletonRows(c *ui.Context, n int) {
+func (s *Shell) skeletonRows(n int) {
 	k := &s.k
-	w, _ := c.Size()
-	faint := theme.WithAlpha(k.Secondary, 0.4)
-	ui.Column(c).Key("skeleton-rows").Gap(2).Children(func() {
+	md := s.when(func() bool { return s.winW >= bpMD })
+	full := s.color(func() style.Color { return k.Secondary })
+	soft := s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })
+	faint := s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.4) })
+	ui.Column().Key("skeleton-rows").Style(style.Gap(2)).Children(func() {
 		for i := range n {
-			ui.Row(c).Key(i).PaddingX(8).PaddingY(6).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(40, 40).Shrink(0).Radius(roundSM).Background(k.Secondary)
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
-					ui.Box(c).Height(12).WidthPercent(50).Radius(roundFull).Background(k.Secondary)
-					ui.Box(c).Height(10).WidthPercent(100.0 / 3).Radius(roundFull).Background(theme.WithAlpha(k.Secondary, 0.6))
+			ui.Row().Key(i).Style(style.Padding(6, 8, 6, 8), style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(40), style.Height(40), style.NoShrink(true), style.Radius(roundSM), style.Background(full))
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6)).Children(func() {
+					ui.Box().Style(style.Height(12), style.Width(style.Percent(50)), style.Radius(roundFull), style.Background(full))
+					ui.Box().Style(style.Height(10), style.Width(style.Percent(100.0/3)), style.Radius(roundFull), style.Background(soft))
 				})
-				if w >= bpMD {
-					ui.Box(c).Size(128, 12).Shrink(0).Radius(roundFull).Background(faint)
-				}
-				ui.Box(c).Size(40, 12).Shrink(0).Radius(roundFull).Background(faint)
+				ui.Box().Style(style.Width(128), style.Height(12), style.NoShrink(true), style.Radius(roundFull), style.Background(faint)).
+					Hidden(func() bool { return !md() })
+				ui.Box().Style(style.Width(40), style.Height(12), style.NoShrink(true), style.Radius(roundFull), style.Background(faint))
 			})
 		}
 	})

@@ -37,11 +37,99 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), idle)
+	// The window tests run on the wall clock's day, as the v0.11 tester
+	// did: the fixture's dates are relative to it (CI runs in UTC). The
+	// tester's clock then moves only with its frames.
+	tt, start := newTesterNow(s.view, w, h)
+	fixtureOn(s, start, idle)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, calls
 }
+
+// newTesterNow is a tester whose clock starts at the wall clock's now,
+// which it returns: the window tests run on the day they run, as the
+// v0.11 tester did, and the fixture's dates are relative to it (CI runs
+// in UTC). The tester's clock then moves only with its frames.
+func newTesterNow(view func(), w, h int) (*ui.Tester, time.Time) {
+	start := time.Now()
+	return newTesterAt(view, w, h, start), start
+}
+
+// newTesterAt is newTesterNow with the clock starting at start.
+func newTesterAt(view func(), w, h int, start time.Time) *ui.Tester {
+	var c *ui.Context
+	tt := ui.NewTesterWith(func() {
+		c = ui.Current()
+		view()
+	}, float32(w), float32(h), ui.TesterOptions{Now: start})
+	testClocks[tt] = c.Now
+	return tt
+}
+
+// testClocks read each tester's virtual clock, which a 1.0 Tester does not
+// show: what its window's context says the time is, outside a frame the
+// tester's clock, inside one the frame's (aria.fm-gt8g).
+var testClocks = map[*ui.Tester]func() time.Time{}
+
+// testNow is tt's clock now: v0.11's tt.Now(). tt must come from
+// newTesterNow (newTestShell's does).
+func testNow(tt *ui.Tester) time.Time {
+	now, ok := testClocks[tt]
+	if !ok {
+		panic("testNow: a tester not made by newTesterNow")
+	}
+	return now()
+}
+
+// fixtureOn loads the fixture into s on its window's main thread, as a
+// handler, so the revision after it shows it.
+func fixtureOn(s *Shell, now time.Time, idle bool) {
+	s.post(func() {
+		loadFixture(s, now, idle)
+		s.touch()
+	})
+}
+
+// poke runs fn in s's window as a handler, on the tester's next frame, and
+// bumps the revision after it: what a test that sets Shell state directly
+// does so the window shows it, as v0.11 showed it on the next frame. Then
+// settle (aria.fm-gt8g).
+func poke(s *Shell, fn func()) { s.post(s.act(fn)) }
+
+// checksReactivity fails t, when it ends, on what 1.0 reports as a view
+// that will not follow its state: a signal read once in a view body, an
+// effect that depends on nothing, a write a binding owns
+// (PORTING.md, aria.fm-gt8g).
+func checksReactivity(t testing.TB, tt *ui.Tester) {
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("untracked signal reads: %v", u)
+		}
+		if e := tt.StaticEffects(); len(e) > 0 {
+			t.Errorf("effects that depend on nothing: %v", e)
+		}
+		if w := tt.OwnedWrites(); len(w) > 0 {
+			t.Errorf("writes to owned signals: %v", w)
+		}
+	})
+}
+
+// landUpdate lands a function a goroutine handed to update: posted to the
+// window, it runs as a handler on the tester's next frame, as Window.Update
+// runs it in the app. A test reading testUpdates itself lands what it takes
+// with this, never by calling it (aria.fm-gt8g).
+func landUpdate(fn func()) {
+	if testPost != nil {
+		testPost(fn)
+		return
+	}
+	fn()
+}
+
+// testPost is the post of the Shell whose root was made last: what lands
+// the work its goroutines hand to update, as a handler, in its window.
+var testPost func(func())
 
 // testShell is the shell the last newTestShell made, which settle waits on.
 var testShell *Shell
@@ -76,10 +164,6 @@ var settleStuck = func(msg string) {
 	panic(msg)
 }
 
-// settleSteps caps the clock walk below at a page transition and a little:
-// a stale flag must not hang a test.
-const settleSteps = 20
-
 // flight counts the background work (background, shell.go) one shell
 // started and not yet ended. Each newTestShell starts a count of its own,
 // so work an earlier test left held is not waited on by the next.
@@ -92,6 +176,7 @@ var (
 )
 
 func init() {
+	viewMade = func(s *Shell) { testPost = s.post }
 	curFlight.Store(&flight{})
 	fixtureHold = holdOn
 	background = func(fn func()) {
@@ -205,7 +290,7 @@ func letOne(gate chan struct{}) {
 // as that is drained (aria.fm-lbce). Work started with plain go is not
 // waited on.
 //
-// The walk is bounded by navTransitioning, not by FramePending: a playing
+// The walk is bounded by a move of the page stack, not by Animating: a playing
 // bar asks for frames for ever, so a wall-clock cap would run on every
 // call and every test reading a clock of its own — a reconnect countdown,
 // a timestamp — would drift by it. A test with nothing sliding pays no
@@ -217,6 +302,13 @@ func letOne(gate chan struct{}) {
 // never let go. settle gives either settleLimit and then fails the test
 // (settleStuck); alive is the helper for measuring such work.
 func settle(tt *ui.Tester) {
+	// A test that wrote Shell state directly (s.navigate, s.nav.reset,
+	// s.openPalette, a field), as v0.11 tests did, sees it shown: the
+	// revision is bumped in the window, as a handler's write bumps it,
+	// before the frame (reactive.go's touch, aria.fm-gt8g).
+	if s := testShell; s != nil && s.post != nil {
+		s.post(s.touch)
+	}
 	tt.Frame()
 	f := curFlight.Load()
 	deadline := time.Now().Add(settleLimit)
@@ -226,7 +318,9 @@ func settle(tt *ui.Tester) {
 			"alive() runs the window for a set time to count it.", settleLimit, f.n.Load()))
 	}
 	land := func(fn func()) bool {
-		fn()
+		// Posted, it runs in the tester's window as a handler, on its
+		// next frame.
+		landUpdate(fn)
 		tt.Frame()
 		if time.Now().After(deadline) {
 			stuck()
@@ -272,10 +366,27 @@ func settle(tt *ui.Tester) {
 			return
 		}
 	}
-	for i := 0; i < settleSteps && testShell != nil && testShell.navTransitioning; i++ {
-		tt.Advance(16 * time.Millisecond)
+	// A page transition still moving is let finish, so what a test reads
+	// is the window at rest. Only a move of the stack since the last
+	// settle walks the clock, and no further than the transition: a
+	// playing bar animates for ever, so walking while anything animates
+	// would drift every test that reads a clock of its own (a reconnect
+	// countdown, a timestamp) by the walk on every settle (aria.fm-gt8g;
+	// v0.11 walked while navTransitioning, which 1.0's stack no longer
+	// sets).
+	if sh := testShell; sh != nil && (settledNav.s != sh || settledNav.gen != sh.nav.gen) {
+		settledNav.s, settledNav.gen = sh, sh.nav.gen
+		for walked := time.Duration(0); walked < pageDur+32*time.Millisecond && tt.Animating(); walked += 16 * time.Millisecond {
+			tt.Advance(16 * time.Millisecond)
+		}
 	}
 	tt.Frame()
+}
+
+// settledNav is the stack move the last settle let finish.
+var settledNav struct {
+	s   *Shell
+	gen int
 }
 
 // next is the next call the UI made of the fixture.
@@ -287,7 +398,7 @@ func next(t *testing.T, calls chan string) string {
 		case c := <-calls:
 			return c
 		case fn := <-testUpdates:
-			fn()
+			landUpdate(fn)
 		case <-deadline:
 			t.Fatal("the UI asked nothing of the backend")
 			return ""

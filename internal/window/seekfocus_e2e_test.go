@@ -37,10 +37,10 @@ func TestSpacePausesAfterASeekDrag(t *testing.T) {
 		t.Fatal("no seek line")
 	}
 	y := r.Y + r.H/2
-	tt.Move(r.X+r.W*0.3, y)
-	tt.Press(r.X+r.W*0.3, y)
-	tt.Move(r.X+r.W*0.6, y)
-	tt.Release(r.X+r.W*0.6, y)
+	tt.MoveTo(ui.Point{X: r.X + r.W*0.3, Y: y})
+	tt.Press(ui.Point{X: r.X + r.W*0.3, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W*0.6, Y: y})
+	tt.Release(ui.Point{X: r.X + r.W*0.6, Y: y})
 	if got := takeCalls(tt, calls); !hasCall(got, "seek") {
 		t.Fatalf("the drag sent %q, no seek", got)
 	}
@@ -85,7 +85,7 @@ func TestArrowOnTheFocusedSeekLineStepsOnce(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	focusSeek(t, tt)
 	takeCalls(tt, calls)
-	at := s.st.positionMs(tt.Now())
+	at := s.st.positionMs(ttNow(tt))
 	tt.Key(0, ui.KeyRight)
 	got := takeCalls(tt, calls)
 	n := 0
@@ -98,7 +98,7 @@ func TestArrowOnTheFocusedSeekLineStepsOnce(t *testing.T) {
 		t.Fatalf("Right on the focused seek line sent %q: want one seek", got)
 	}
 	// The slider's own step (1000) from where it stood, not the window's +5s.
-	if pos := s.st.positionMs(tt.Now()); pos < at+1000 || pos >= at+2000 {
+	if pos := s.st.positionMs(ttNow(tt)); pos < at+1000 || pos >= at+2000 {
 		t.Errorf("stepped from %d to %d, want one 1s step", at, pos)
 	}
 }

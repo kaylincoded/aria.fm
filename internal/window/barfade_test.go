@@ -14,11 +14,13 @@ import (
 // playback : lastPlayback.current` (aria.fm-i24e.19.47).
 func TestBarFadesOutWearingItsState(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 100_000, ShuffleState: true, RepeatState: "track"}, tt.Now())
+	edit(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 100_000, ShuffleState: true, RepeatState: "track"}, ttNow(tt))
+	})
 	settleMotion(tt)
 	shot(t, tt, "fade-0-playing")
 	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
-	(<-testUpdates)()
+	landUpdate(<-testUpdates)
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	shot(t, tt, "fade-1-40ms-out")

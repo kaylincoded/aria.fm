@@ -71,9 +71,9 @@ func TestAMissingPageOffersBackAndTheLibrary(t *testing.T) {
 	for _, r := range []route{{kind: "album", id: "al-nope"}, {kind: "artist", id: "ar-nope"}, {kind: "playlist", id: "pl-nope"}} {
 		t.Run(r.kind, func(t *testing.T) {
 			s, tt, _ := newTestShell(t, 1280, 800, false)
-			s.navigate(route{kind: "album", id: "al-1"})
+			onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 			settleMotion(tt)
-			s.navigate(r)
+			onShell(s, tt, func() { s.navigate(r) })
 			settleMotion(tt)
 			for _, want := range []string{"Nothing here.", "The link may be wrong, or what it led to was removed."} {
 				if !tt.HasText(want) {
@@ -93,7 +93,7 @@ func TestAMissingPageOffersBackAndTheLibrary(t *testing.T) {
 				t.Errorf("%d toasts beside the page, the first %q", n, s.toasts.items[0].msg)
 			}
 			pills := faultPills(t, tt, "The link may be wrong, or what it led to was removed.", 2)
-			tt.ClickAt(pills[0][0], pills[0][1])
+			tt.ClickAt(ui.Point{X: pills[0][0], Y: pills[0][1]})
 			settleMotion(tt)
 			if got := s.nav.current(); got.kind != "album" || got.id != "al-1" {
 				t.Fatalf("the page's Back went to %+v", got)
@@ -101,7 +101,7 @@ func TestAMissingPageOffersBackAndTheLibrary(t *testing.T) {
 			tt.Key(ui.Alt, ui.KeyRight)
 			settleMotion(tt)
 			pills = faultPills(t, tt, "The link may be wrong, or what it led to was removed.", 2)
-			tt.ClickAt(pills[1][0], pills[1][1])
+			tt.ClickAt(ui.Point{X: pills[1][0], Y: pills[1][1]})
 			settleMotion(tt)
 			if got := s.nav.current(); got.kind != "library" {
 				t.Errorf("the page's Library went to %+v", got)
@@ -109,7 +109,7 @@ func TestAMissingPageOffersBackAndTheLibrary(t *testing.T) {
 			// Back returns to the page before the missing one, never to
 			// it (aria.fm-hjy1: a section switch is a step Back undoes;
 			// it used to leave no way back at all).
-			s.nav.back()
+			onShell(s, tt, func() { s.nav.back() })
 			settleMotion(tt)
 			if got := s.nav.current(); got.kind != "album" || got.id != "al-1" {
 				t.Errorf("Back from the Library went to %+v, not the page before the missing one", got)
@@ -125,7 +125,7 @@ func TestAWithheldPageOffersBack(t *testing.T) {
 		b.with = map[string]error{"GetPlaylist": &webapi.APIError{Status: 451, Message: "Unavailable For Legal Reasons"}}
 		b.fail(true, "GetPlaylist")
 	})
-	s.navigate(route{kind: "playlist", id: "pl-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "playlist", id: "pl-1"}) })
 	settleMotion(tt)
 	hint := "The music service does not offer this where your account is registered."
 	for _, want := range []string{"Not available in your country.", hint} {
@@ -137,7 +137,7 @@ func TestAWithheldPageOffersBack(t *testing.T) {
 		t.Error("a withheld page offers to try again")
 	}
 	pill := faultPills(t, tt, hint, 1)[0]
-	tt.ClickAt(pill[0], pill[1])
+	tt.ClickAt(ui.Point{X: pill[0], Y: pill[1]})
 	settleMotion(tt)
 	if got := s.nav.current(); got.kind != "library" {
 		t.Errorf("the page's Back went to %+v", got)
@@ -157,7 +157,7 @@ func TestAFailedPageTriesAgain(t *testing.T) {
 		t.Run(tc.kind, func(t *testing.T) {
 			s, tt, b := newFlakyShell(t, 1280, 800, true, nil)
 			b.fail(true, tc.call)
-			s.navigate(route{kind: tc.kind, id: tc.id})
+			onShell(s, tt, func() { s.navigate(route{kind: tc.kind, id: tc.id}) })
 			settleMotion(tt)
 			if !tt.HasText("This page could not be loaded.") {
 				t.Fatalf("no failure state: %q", tt.Texts())

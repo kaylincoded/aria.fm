@@ -24,15 +24,23 @@ func TestShiftedTransportKeys(t *testing.T) {
 	if got := pbQuiet(calls); !hasCall(got, "previous") {
 		t.Errorf("Shift+P called %q; TSX: Previous", got)
 	}
-	at := s.st.positionMs(tt.Now())
+	// The clock plays on between presses (every tester step moves it 16ms
+	// in mygo 1.0), so each seek is measured from the clock as it stood at
+	// the instant the key's handler ran, which act leaves in s.now
+	// (aria.fm-gt8g).
+	dur := float64(s.st.track.DurationMs)
+	before := s.st.clk
 	tt.Key(ui.Shift, ui.KeyRight)
+	at := int(before.read(s.now, dur))
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 1 || rec.seeks[0] != at+5000 {
 		t.Errorf("Shift+→ from %d sent seeks %v; TSX: 5s on", at, rec.seeks)
 	}
 	rec.seeks = nil
+	before = s.st.clk
 	tt.Key(ui.Shift, ui.KeyLeft)
+	at = int(before.read(s.now, dur)) - 5000
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 1 || rec.seeks[0] != at {
@@ -48,9 +56,9 @@ func TestShiftedTransportKeys(t *testing.T) {
 // Escape is `e.key === "Escape"` whatever Shift is doing.
 func TestShiftEscape(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navAlbum("al-1")
+	s.update(func() { s.navAlbum("al-1") })
 	settle(tt)
-	s.lyricsOpen = true
+	s.update(func() { s.lyricsOpen = true })
 	settle(tt)
 	tt.Key(ui.Shift, ui.KeyEscape)
 	settle(tt)
@@ -84,7 +92,7 @@ func TestBareKeysStandDown(t *testing.T) {
 		}
 	}
 	r, _ := tt.Find("Volume")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	pbQuiet(calls)
 	rec.seeks = nil

@@ -88,8 +88,10 @@ func endThemeFade(tt *ui.Tester) {
 }
 
 func openAppearance(s *Shell, tt *ui.Tester) {
-	s.preferencesOpen = true
-	s.prefs().tab = "appearance"
+	s.update(func() {
+		s.preferencesOpen = true
+		s.prefs().tab = "appearance"
+	})
 	settle(tt)
 }
 
@@ -121,9 +123,7 @@ func TestOmarchyPickedAfterTheDesktopMoved(t *testing.T) {
 	if !tt.HasText("Omarchy: Nord") || tt.HasText("Omarchy: Tokyo Night") {
 		t.Fatalf("the desktop is on Nord; the picker offers %q: the palette was read once, at boot", omarchyTiles(tt))
 	}
-	if err := tt.Click("Omarchy: Nord"); err != nil {
-		t.Fatal(err)
-	}
+	pickTile(t, tt, "Omarchy: Nord")
 	settle(tt)
 	endThemeFade(tt)
 	if got := hexOf(s.k.Background); got != nordBG {
@@ -150,9 +150,7 @@ func TestOmarchyPickLandsOnTheDesktopAsItIsNow(t *testing.T) {
 		t.Fatalf("the picker offers %q", omarchyTiles(tt))
 	}
 	set("nord", nordBG, nordFG)
-	if err := tt.Click("Omarchy: Tokyo Night"); err != nil {
-		t.Fatal(err)
-	}
+	pickTile(t, tt, "Omarchy: Tokyo Night")
 	if !settleUntil(tt, func() bool { return tt.HasText("Omarchy: Nord") }) {
 		t.Errorf("picked Omarchy with the desktop on Nord: the tile still reads %q", omarchyTiles(tt))
 	}
@@ -172,7 +170,7 @@ func TestOmarchyOfferFollowsTheDesktop(t *testing.T) {
 	if got := omarchyTiles(tt); len(got) != 0 {
 		t.Fatalf("no desktop theme, and the picker offers %q", got)
 	}
-	s.closePreferences()
+	s.update(func() { s.closePreferences() })
 	settle(tt)
 
 	set("nord", nordBG, nordFG)
@@ -180,7 +178,7 @@ func TestOmarchyOfferFollowsTheDesktop(t *testing.T) {
 	if !tt.HasText("Omarchy: Nord") {
 		t.Errorf("a desktop theme appeared after boot and the picker does not offer it: %q", omarchyTiles(tt))
 	}
-	s.closePreferences()
+	s.update(func() { s.closePreferences() })
 	settle(tt)
 
 	clear()
@@ -236,5 +234,26 @@ func TestTheSuiteSeesNoDesktopThemeOfItsOwnMachine(t *testing.T) {
 	}
 	if s.theme().ctx.omarchy != nil {
 		t.Errorf("the theme engine holds a desktop theme: %q", s.theme().ctx.omarchy.Name)
+	}
+}
+
+// pickTile clicks a theme tile, scrolling the pane to it first: below the
+// fold the tile takes no click in 1.0's tester, where v0.11's clicked it
+// clipped (aria.fm-gt8g). The wheel brings it into view.
+func pickTile(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	for range 20 {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %q tile", name)
+		}
+		if r.Y+r.H < 600 {
+			break
+		}
+		tt.Wheel(ui.Point{X: 720, Y: 400}, 0, 120, true, 0)
+		settle(tt)
+	}
+	if err := tt.Click(name); err != nil {
+		t.Fatal(err)
 	}
 }

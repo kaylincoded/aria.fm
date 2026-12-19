@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"aria.fm/internal/theme"
 )
@@ -29,7 +29,7 @@ func themeParityCustomCtx(docs ...theme.ThemeDoc) resolveContext {
 }
 
 // themeColorRGB reads a ui.Color back into the engine's sRGB.
-func themeColorRGB(c ui.Color) theme.RGB {
+func themeColorRGB(c s.Color) theme.RGB {
 	return theme.RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255}
 }
 
@@ -58,7 +58,7 @@ func TestResolveResolvesEveryBuiltIn(t *testing.T) {
 			t.Errorf("%s resolved to the native palette", e.Doc.Name)
 			continue
 		}
-		if r.application.k.Background != ui.Hex(e.Doc.Anchors.Background) {
+		if r.application.k.Background != s.Hex(e.Doc.Anchors.Background) {
 			t.Errorf("%s background %v, want %s", e.Doc.Name, r.application.k.Background, e.Doc.Anchors.Background)
 		}
 		if r.application.mode != "dark" {
@@ -76,7 +76,7 @@ func TestResolveResolvesACustomThemeFromTheMap(t *testing.T) {
 	if r.application.native {
 		t.Fatal("expected tokens")
 	}
-	if r.application.k.Background != ui.Hex("#0a0a12") {
+	if r.application.k.Background != s.Hex("#0a0a12") {
 		t.Errorf("background %v", r.application.k.Background)
 	}
 }
@@ -172,7 +172,7 @@ func TestThemeChoicesGivesEveryTileEnoughContrast(t *testing.T) {
 		p := row.preview
 		// The TS matches each value against #rrggbb; a ui.Color always is
 		// one, so what is checked is that every field was set (opaque).
-		for k, v := range map[string]ui.Color{
+		for k, v := range map[string]s.Color{
 			"background": p.background, "card": p.card, "secondary": p.secondary, "border": p.border,
 			"foreground": p.foreground, "mutedForeground": p.mutedForeground, "primary": p.primary,
 		} {
@@ -180,7 +180,7 @@ func TestThemeChoicesGivesEveryTileEnoughContrast(t *testing.T) {
 				t.Errorf("%s.%s is unset", row.name, k)
 			}
 		}
-		if p.primary != ui.Hex("#eb4763") {
+		if p.primary != s.Hex("#eb4763") {
 			t.Errorf("%s primary %v", row.name, p.primary)
 		}
 		if c := theme.Contrast(themeColorRGB(p.foreground), themeColorRGB(p.background)); c < theme.AAText {
@@ -191,7 +191,7 @@ func TestThemeChoicesGivesEveryTileEnoughContrast(t *testing.T) {
 
 // it("gives the themes visibly different grounds")
 func TestThemeChoicesGivesTheThemesDifferentGrounds(t *testing.T) {
-	seen := map[ui.Color]string{}
+	seen := map[s.Color]string{}
 	for _, row := range themeChoices(resolveContext{}) {
 		if other, ok := seen[row.preview.background]; ok {
 			t.Errorf("%s and %s share a ground", row.name, other)
