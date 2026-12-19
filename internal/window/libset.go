@@ -23,8 +23,9 @@ type librarySet struct {
 	saved    map[libKind]map[string]bool
 	inflight map[libKind]map[string]bool
 	// asked is, for an id that isn't known yet, who is asking and the
-	// frame each last asked on. A check that fails leaves the id unknown,
-	// and whoever was asking then goes on asking on every frame: this is
+	// revision each last asked in (the frame, in v0.11). A check that
+	// fails leaves the id unknown, and whoever was asking then goes on
+	// asking with every revision: this is
 	// what keeps them from being answered with another request each time,
 	// while a row or a menu that mounts later still gets one
 	// (aria.fm-i24e.19.3).
@@ -101,9 +102,15 @@ func (s *Shell) ensureKnown(k libKind, id string) {
 		who = map[string]uint64{}
 		s.lib.asked[k][id] = who
 	}
+	// The revision stands where v0.11 had the frame: an asker that asked
+	// in the revision before this one, or in this one, is still mounted
+	// and asking again only because something else moved (a failure lands
+	// through update, which moves it too). One that has not asked since
+	// is a new mount (aria.fm-gt8g).
+	now := s.revNow()
 	last, seen := who[s.asker]
-	who[s.asker] = s.frame
-	if s.lib.inflight[k][id] || seen && last+1 >= s.frame {
+	who[s.asker] = now
+	if s.lib.inflight[k][id] || seen && last+1 >= now {
 		return
 	}
 	s.lib.inflight[k][id] = true
@@ -294,4 +301,13 @@ func (s *Shell) toggleSavedThen(k libKind, id, failMsg string, then func()) {
 		}
 		return err
 	})
+}
+
+// revNow is the Shell's revision as of now, read without following it:
+// what ensureKnown tells a mounted asker from a new one by.
+func (s *Shell) revNow() uint64 {
+	if s.rev == nil {
+		return 0
+	}
+	return s.rev.Peek()
 }

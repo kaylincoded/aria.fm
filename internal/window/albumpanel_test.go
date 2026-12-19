@@ -24,8 +24,10 @@ func TestAlbumTrackPanelHasTheFrostedHero(t *testing.T) {
 				white.Pix[i] = 255
 			}
 			s.art.put("frost:"+fixtureHeroURL, ui.NewBitmap(white))
+			retouch(s)
 		}
 		s.navigate(route{kind: kind, id: id})
+		retouch(s)
 		for range 2 {
 			settle(tt)
 			tt.Advance(1500 * time.Millisecond)
@@ -78,9 +80,12 @@ func TestAlbumTrackPanelHasTheFrostedHero(t *testing.T) {
 func TestAlbumFromItsArtistHasItsFrostThroughTheTransition(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	retouch(s)
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	restPage(tt)
 	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
 	tt.Frame()
 	// Answers land without moving the clock, which settle would run past
 	// the transition.
@@ -88,7 +93,7 @@ func TestAlbumFromItsArtistHasItsFrostThroughTheTransition(t *testing.T) {
 		for {
 			select {
 			case fn := <-testUpdates:
-				fn()
+				landUpdate(fn)
 				tt.Frame()
 			case <-time.After(30 * time.Millisecond):
 				return
@@ -144,6 +149,7 @@ func TestNumberedRowDurationMirrorsTheNumber(t *testing.T) {
 	for _, w := range []int{1280, 600} {
 		s, tt, _ := newTestShell(t, w, 800, false)
 		s.navigate(route{kind: "album", id: "al-1"})
+		retouch(s)
 		restPage(tt)
 		r, ok := tt.Find("Midnight Lucidity") // the row, by its label
 		if !ok {
@@ -189,6 +195,7 @@ func TestNumberedRowDurationMirrorsTheNumber(t *testing.T) {
 func TestArtworkRowDurationKeepsTheMargin(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "library"})
+	retouch(s)
 	restPage(tt)
 	r, ok := tt.Find("Sleeptalk") // the row, by its label
 	if !ok {

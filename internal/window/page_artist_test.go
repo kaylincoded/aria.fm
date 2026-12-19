@@ -16,6 +16,7 @@ func openArtist(t *testing.T, w, h int) (*Shell, *testerShell) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	settle(tt)
 	return s, &testerShell{tt: tt, calls: calls}
 }
@@ -199,6 +200,7 @@ func TestArtistHeaderMenu(t *testing.T) {
 func TestArtistLoadFailure(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "artist", id: "ar-nope"})
+	retouch(s)
 	settle(tt)
 	if !tt.HasText("Nothing here.") {
 		t.Errorf("a missing artist: %q", tt.Texts())
@@ -219,6 +221,7 @@ func TestArtistRegistersHeroBackdrop(t *testing.T) {
 	}
 	// A hero-bearing route with nothing registered yet holds what is up.
 	s.navigate(route{kind: "artist", id: "ar-spiritbox"})
+	retouch(s)
 	h.tt.Frame()
 	if s.hero().shown != fixtureHeroURL {
 		t.Errorf("mid-load the layer dropped to %q", s.hero().shown)
@@ -239,7 +242,9 @@ func TestArtistScreenshots(t *testing.T) {
 func TestPopularRowsTakeThePointerOverTheFrost(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 900, false)
 	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	retouch(s)
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	settle(tt)
 	tt.Frame() // the frost is placed from the frame before's layout
 	r, ok := tt.Find("Burial Plot")
@@ -249,13 +254,13 @@ func TestPopularRowsTakeThePointerOverTheFrost(t *testing.T) {
 	// The duration, at the row's right end: the row's own, where the title
 	// and the album are links of their own.
 	x, y := r.X+r.W-20, r.Y+r.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if tt.Cursor() != style.CursorPointer {
 		t.Errorf("hovering a popular row: cursor %v, want the pointer", tt.Cursor())
 	}
 	shot(t, tt, "artist-popular-hover")
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	awaitCall(t, calls, "play-uris")
 }
 
@@ -267,15 +272,19 @@ func TestPopularRowsTakeThePointerOverTheFrost(t *testing.T) {
 func TestRevisitedArtistFrostHoldsThroughTheEntrance(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	retouch(s)
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	settle(tt)
 	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
 	settle(tt)
 	tt.Advance(time.Second)
 	tt.Frame()
 	// Everything the page needs is in hand: no settle, whose frames would
 	// run the entrance out before it is looked at.
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	tt.Frame()
 	// A patch of the panel between its rows, right of the titles, where
 	// only the panel and its frost paint.
@@ -319,11 +328,15 @@ func TestRevisitedArtistFrostHoldsThroughTheEntrance(t *testing.T) {
 func TestBackFromAnArtistToTheLibrary(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	retouch(s)
 	s.navigate(route{kind: "library"})
+	retouch(s)
 	restPage(tt)
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	restPage(tt)
 	s.nav.back()
+	retouch(s)
 	for range 40 {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -338,22 +351,28 @@ func TestBackFromAnArtistToTheLibrary(t *testing.T) {
 // answers without moving the clock (settle runs the page's transition out)
 // and a reading of the popular panel between its rows, -1 while there is
 // no panel.
-func coldArtist(t *testing.T) (s *Shell, tt *ui.Tester, pump func(), panel func() float64) {
+func coldArtist(t *testing.T, each func(s *Shell, tt *ui.Tester)) (s *Shell, tt *ui.Tester, pump func(), panel func() float64) {
 	s, tt, _ = newTestShell(t, 1280, 900, false)
 	s.navigate(route{kind: "library"})
+	retouch(s)
 	restPage(tt)
 	// The frost being made, as a real hero's blur is: the fixture has no
 	// bytes for one, so the load is marked in flight and lands when the
 	// test puts it.
 	s.art.m["frost:"+fixtureHeroURL] = nil
+	retouch(s)
 	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	retouch(s)
 	tt.Frame()
 	pump = func() {
 		for {
 			select {
 			case fn := <-testUpdates:
-				fn()
+				landUpdate(fn)
 				tt.Frame()
+				if each != nil {
+					each(s, tt)
+				}
 			case <-time.After(30 * time.Millisecond):
 				return
 			}
@@ -386,12 +405,25 @@ func coldArtist(t *testing.T) (s *Shell, tt *ui.Tester, pump func(), panel func(
 // and never shows its plain fill, darker than the frost, on the way
 // (aria.fm-fn5n).
 func TestColdArtistPanelEntersWithItsFrost(t *testing.T) {
-	s, tt, pump, panel := coldArtist(t)
-	var seen []float64
-	for i := range 45 {
-		if i == 9 { // ~150ms in, as a blur finishing after the catalog
-			s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	// ~150ms after the catalog, as a blur finishing after it. v0.11's
+	// frames left the clock alone and this was the ninth frame of the
+	// loop below; a 1.0 frame moves it 16ms, and landing the page's
+	// answers takes a frame each, so the time is read as they land
+	// (aria.fm-gt8g).
+	put := false
+	frostAfter := func(s *Shell, tt *ui.Tester) {
+		st := pageState(s, route{kind: "artist", id: fixtureArtistID}, func() *artistState { return nil })
+		if put || st == nil || st.catalogAt.IsZero() || windowNow(s, tt).Sub(st.catalogAt) < 150*time.Millisecond {
+			return
 		}
+		put = true
+		s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+		retouch(s)
+	}
+	s, tt, pump, panel := coldArtist(t, frostAfter)
+	var seen []float64
+	for range 45 {
+		frostAfter(s, tt)
 		if v := panel(); v >= 0 {
 			seen = append(seen, v)
 		}
@@ -401,6 +433,9 @@ func TestColdArtistPanelEntersWithItsFrost(t *testing.T) {
 	}
 	if len(seen) == 0 {
 		t.Fatalf("the popular panel never showed: %q", tt.Texts())
+	}
+	if !put {
+		t.Fatal("the catalog never came in")
 	}
 	rest := seen[len(seen)-1]
 	for i, v := range seen {
@@ -412,7 +447,7 @@ func TestColdArtistPanelEntersWithItsFrost(t *testing.T) {
 
 // A frost that doesn't come holds the sections no longer than frostHold.
 func TestColdArtistSectionsDoNotWaitLongForAFrost(t *testing.T) {
-	_, tt, pump, _ := coldArtist(t)
+	_, tt, pump, _ := coldArtist(t, nil)
 	for range 10 {
 		tt.Advance(frostHold / 8)
 		tt.Frame()
@@ -429,14 +464,10 @@ func TestColdArtistSectionsDoNotWaitLongForAFrost(t *testing.T) {
 // entrance's length (aria.fm-ya9g, aria.fm-tt8o).
 func TestArtistSectionsFadeWithoutRising(t *testing.T) {
 	RegisterFonts()
-	var since time.Time
+	// A 1.0 section plays its entrance once, from its mount (aria.fm-gt8g).
 	tt := ui.NewTester(func() {
-		c := ui.Current()
-		if since.IsZero() {
-			since = c.Now()
-		}
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(0, 0, 0, 1)), style.Padding(40)).Children(func() {
-			sectionFade(ui.Column().Key("section"), since, 0).Children(func() {
+			ui.Column().Key("section").Style(sectionFade(0)).Children(func() {
 				ui.Text("Popular").Style(style.FontSize(32), style.TextColor(style.RGBA(255, 255, 255, 1)))
 			})
 		})
@@ -470,4 +501,14 @@ func TestArtistSectionsFadeWithoutRising(t *testing.T) {
 	if mid > rest*0.9 {
 		t.Errorf("the section at %.0f of its %.0f mid-entrance: it did not fade", mid, rest)
 	}
+}
+
+// windowNow is the time on the window's clock, read on its main thread: a
+// frame, which moves it on by 16ms. v0.11's tests read it off the tester
+// (tt.Now, gone in 1.0) (aria.fm-gt8g).
+func windowNow(s *Shell, tt *ui.Tester) time.Time {
+	var now time.Time
+	s.post(func() { now = ui.Current().Now() })
+	tt.Frame()
+	return now
 }

@@ -12,6 +12,7 @@ import (
 func TestHeroUsesTheCoverPalette(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-1"})
+	retouch(s)
 	settle(tt)
 	url := s.hero().shown
 	if url == "" {
@@ -32,8 +33,10 @@ func TestHeroUsesTheCoverPalette(t *testing.T) {
 func TestWarmAlbumWarmsThePalette(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.warmAlbum("al-1")
+	retouch(s)
 	settle(tt)
 	s.warmAlbum("al-1")
+	retouch(s)
 	a, _ := peek[*types.Album](s, "album:al-1")
 	if _, asked := s.art.palettes[artURL(a.Images, "large")]; !asked {
 		t.Fatal("the palette wasn't warmed")

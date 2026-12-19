@@ -82,11 +82,16 @@ func (s *Shell) detailPadX() style.Edges {
 type detailHead struct {
 	entity          any
 	hinted, waiting bool
-	count, totalMs  int
-	own             *history.Own
-	sm              bool
-	room            int
-	released        string
+	// name, desc and public are a playlist's details as they stand: Edit
+	// details changes them in place, under the same pointer, and the
+	// header is made again for the new ones (aria.fm-gt8g).
+	name, desc     string
+	public         bool
+	count, totalMs int
+	own            *history.Own
+	sm             bool
+	room           int
+	released       string
 }
 
 // albumState is AlbumPage's per-route state: where the list is scrolled,
@@ -333,6 +338,7 @@ type albumTrackVer struct {
 // it, the frosted copy of the artist's hero included (AlbumPage.tsx:301,
 // aria.fm-i24e.19.48).
 func (s *Shell) albumBody(st *albumState, dm *ui.Memo[*albumData]) {
+	c := ui.Current()
 	data := dm.Get
 	k := &s.k
 	room := playsRoom()
@@ -452,11 +458,33 @@ func (s *Shell) albumBody(st *albumState, dm *ui.Memo[*albumData]) {
 			return
 		}
 		st.didScroll = true
-		if reduceMotion() {
-			list.ScrollTo(1+i, style.Center)
-			return
+		// Once the list holds the rows and has laid out what shows. Asked
+		// in the revision the tracks came in, the list still held the hero
+		// and the skeleton, and a glide measures the rows above its target
+		// by the heights it last knew at each place: row 1 was the
+		// skeleton, 470 tall, so a row near the top was aimed at 484 down
+		// and the page landed scrolled (aria.fm-gt8g). A row the list has
+		// laid out is centered by the boxes as they now are, at once,
+		// which leaves the list at its top when the row is already above
+		// the middle, as v0.11's aim (listAim) did; one further down is
+		// glided to after a few frames, the list correcting its estimate
+		// as it goes.
+		tries := 0
+		var aim func()
+		aim = func() {
+			first, last := list.Visible()
+			shown := first <= 1+i && 1+i <= last
+			if tries++; !shown && tries < 4 {
+				c.After(16*time.Millisecond, aim)
+				return
+			}
+			if shown || reduceMotion() {
+				list.ScrollTo(1+i, style.Center)
+				return
+			}
+			list.ScrollTo(1+i, style.Center, ui.Smooth)
 		}
-		list.ScrollTo(1+i, style.Center, ui.Smooth)
+		c.After(16*time.Millisecond, aim)
 	})
 }
 

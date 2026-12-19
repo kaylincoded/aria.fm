@@ -33,6 +33,10 @@ type libraryWatch struct {
 type libraryView struct {
 	tab       string
 	filtering bool
+	// list is the Songs list's ScrollState: a session's end replaces
+	// Liked Songs and its places with it (resetSession), and the tab is
+	// made again on the new one (aria.fm-gt8g).
+	list *ui.ScrollState
 }
 
 // libraryPage is LibraryPage.tsx: the header and tab strip stay put; only
@@ -40,12 +44,6 @@ type libraryView struct {
 func (s *Shell) libraryPage(r route) {
 	k := &s.k
 	p := &s.songs
-	if p.list == nil {
-		p.list = ui.NewScrollState()
-	}
-	if p.filtered == nil {
-		p.filtered = ui.NewScrollState()
-	}
 	// What the v0.11 page ran on every frame, run as what it follows
 	// changes (aria.fm-gt8g): the visible effect, the connect retry, the
 	// unsaved sweep, and, once the first Songs page settles, warming the
@@ -116,7 +114,9 @@ func (s *Shell) libraryPage(r route) {
 				s.libraryFilter()
 			})
 		})
-		ui.DynamicOn(bind(s, func() libraryView { return libraryView{tab: s.tab, filtering: q() != ""} }), func(v libraryView) {
+		ui.DynamicOn(bind(s, func() libraryView {
+			return libraryView{tab: s.tab, filtering: q() != "", list: s.songsScroll()}
+		}), func(v libraryView) {
 			if v.tab == "songs" {
 				s.songsTab(v.filtering, q)
 			} else if fn := libraryTabs[v.tab]; fn != nil {
@@ -128,7 +128,7 @@ func (s *Shell) libraryPage(r route) {
 
 // The tab strip's two layouts: a column below sm, a row from it.
 var (
-	libraryTabsNarrow = style.Of(style.Direction(style.Vertical), style.Gap(8))
+	libraryTabsNarrow = style.Of(style.Direction(style.Vertical), style.Gap(8), style.Align(style.Stretch))
 	libraryTabsWide   = style.Of(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center))
 )
 
@@ -265,7 +265,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 			if on() {
 				return k.Secondary
 			}
-			return style.Color{}
+			return style.Transparent
 		}))).Label(label)
 	b.Children(func() {
 		// The ink under the pointer is a state of the label's style,
@@ -298,12 +298,8 @@ func (s *Shell) selectTab(next string) {
 	s.tab = next
 	switch next {
 	case "songs":
-		if s.songs.list != nil {
-			s.songs.list.ScrollTo(0, 0)
-		}
-		if s.songs.filtered != nil {
-			s.songs.filtered.ScrollTo(0, 0)
-		}
+		s.songsScroll().ScrollTo(0, 0)
+		s.filteredScroll().ScrollTo(0, 0)
 	default:
 		s.tabList(next).ScrollTo(0, 0)
 	}
@@ -366,17 +362,17 @@ func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element,
 	// 19.5, which with the border is the 33.5 the field stands.
 	box := ui.Row().Key(id).Style(style.Padding(6, 12, 6, 12), style.Radius(roundFull), style.BorderWidth(1), style.Gap(8), style.Align(style.Center),
 		style.Background(s.color(func() style.Color { return k.Card })),
-		style.Width(bind(s, func() float32 {
-			if s.winW >= bpSM {
-				return 208
-			}
-			return 0 // as wide as the column
-		})))
+		// 208 from sm; below it, no width at all, so the column stretches
+		// it across: 1.0 reads Width(0) as zero wide (aria.fm-gt8g).
+		style.When(s.when(func() bool { return s.winW >= bpSM }), style.Width(208)))
 	box.Children(func() {
 		ui.Icon(icon("search")).Style(style.FontSize(13), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 		in = ui.TextInput(val).Placeholder(hint)
 		in.Key(name).Label(hint).Ref(at)
-		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Color{}), style.BorderWidth(0), style.Padding(0))
+		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0), style.MinWidth(0),
+			// muted/60 mixed over the card, opaque: 1.0's placeholder over-inks
+			// a translucent color where glyphs overlap (aria.fm-gt8g).
+			style.PlaceholderColor(s.color(func() style.Color { return lerpColor(k.Card, k.MutedForeground, 0.6) })))
 		// Escape in the input is two-stage: the first press clears the
 		// query (results snap back), the second is the caller's.
 		in.OnKey(func(e ui.KeyEvent) bool {
@@ -446,6 +442,9 @@ func (s *Shell) takeListFocus() {
 // Escape hands them (takeListFocus). The grid is the tab's card grid.
 type libraryLists struct {
 	songs, filtered, grid ui.Element
+	// songsList is the Songs tab's list itself, which the tests scroll
+	// by row, as v0.11's ListState did (aria.fm-gt8g).
+	songsList *ui.ListElement[libTrackItem, string]
 }
 
 func (s *Shell) libraryLists() *libraryLists {
@@ -475,7 +474,7 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 	p := &s.songs
 	lists := s.libraryLists()
 	if filtering {
-		l := s.trackList(p.filtered, func() []*types.Track { q(); return p.matches }, func() string { return p.filterQ }, func() bool { return false }, s.noMatches)
+		l := s.trackList(s.filteredScroll(), func() []*types.Track { q(); return p.matches }, func() string { return p.filterQ }, func() bool { return false }, s.noMatches)
 		lists.filtered = l.Element
 		ui.OnCleanup(func() { lists.filtered = ui.Element{} })
 		s.takeListFocus()
@@ -488,7 +487,8 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 		}
 		return out
 	}
-	list := s.trackList(p.list, rows, func() string { return "" }, func() bool { return p.loading }, func() {
+	st := s.songsScroll()
+	list := s.trackList(st, rows, func() string { return "" }, func() bool { return p.loading }, func() {
 		ui.DynamicOn(bind(s, func() songsView {
 			switch {
 			case p.failed:
@@ -527,8 +527,8 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 			}
 		})
 	})
-	lists.songs = list.Element
-	ui.OnCleanup(func() { lists.songs = ui.Element{} })
+	lists.songs, lists.songsList = list.Element, list
+	ui.OnCleanup(func() { lists.songs, lists.songsList = ui.Element{}, nil })
 	// The list is asked for more when its end comes into view, as
 	// Virtuoso's endReached is: on the edge, once, and again only when the
 	// list or the cursor has moved under an end still in view (the next
@@ -539,8 +539,8 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 	// list's scroll wakes this as it moves or grows; what is in view is the
 	// last frame's.
 	ui.Watch(bind(s, func() endMark {
-		p.list.Y()
-		p.list.MaxY()
+		st.Y()
+		st.MaxY()
 		n := len(p.tracks)
 		if _, last := list.Visible(); n == 0 || last < n {
 			return endMark{}
@@ -557,6 +557,24 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 		}
 	})
 	s.takeListFocus()
+}
+
+// songsScroll and filteredScroll are the ScrollStates the Songs list and
+// the filter's matches keep their places in, made as they are first
+// needed: Liked Songs starts without them, and a session's end replaces it
+// with a value that has none (resetSession) (aria.fm-gt8g).
+func (s *Shell) songsScroll() *ui.ScrollState {
+	if s.songs.list == nil {
+		s.songs.list = ui.NewScrollState()
+	}
+	return s.songs.list
+}
+
+func (s *Shell) filteredScroll() *ui.ScrollState {
+	if s.songs.filtered == nil {
+		s.songs.filtered = ui.NewScrollState()
+	}
+	return s.songs.filtered
 }
 
 // libTrackItem is one row of a Library track list: a track, under its key,

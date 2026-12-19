@@ -24,6 +24,7 @@ func TestEveryAlbumMenuGoToArtistPaintsTheHeader(t *testing.T) {
 	}{
 		{"a Library card", func(s *Shell, tt *ui.Tester) {
 			s.tab = "albums"
+			retouch(s)
 			restPage(tt)
 			if err := tt.RightClick("Ohms"); err != nil {
 				t.Fatal(err)
@@ -35,12 +36,13 @@ func TestEveryAlbumMenuGoToArtistPaintsTheHeader(t *testing.T) {
 			tr := *s.st.track
 			tr.Album.Artists = tr.Artists
 			s.st.track = &tr
+			retouch(s)
 			restPage(tt)
 			cover, ok := tt.Find("Go to album " + track.Album.Name)
 			if !ok {
 				t.Fatalf("the bar has no cover: %q", tt.Texts())
 			}
-			tt.RightClickAt(cover.X+cover.W/2, cover.Y+cover.H/2)
+			tt.RightClickAt(ui.Point{X: cover.X + cover.W/2, Y: cover.Y + cover.H/2})
 		}, ""},
 	} {
 		s, tt, _ := newTestShell(t, 1280, 1200, false)

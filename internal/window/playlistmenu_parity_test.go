@@ -22,6 +22,7 @@ func playlistMenuLabels(t *testing.T, owned bool) []string {
 	}, "listener")
 	// The menu reads the listener's id from the cache; let it land first.
 	s.playlistMenu(&p, func() {}, func() {})
+	retouch(s)
 	settle(tt)
 	var out []string
 	for _, i := range s.playlistMenu(&p, func() {}, func() {}) {

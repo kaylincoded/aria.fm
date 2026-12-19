@@ -21,9 +21,14 @@ func TestAToastsAction(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	ran := 0
 	s.toastAction("Moved it.", toastInfo, "", "Undo", func() { ran++ })
+	retouch(s)
 	s.toast("Plain.", toastInfo, "")
+	retouch(s)
 	settle(tt)
-	if got := after(t, tt, "Moved it.", 2); got[0] != "Undo" || got[1] != "Undo" {
+	// The word once: 1.0's tester lists a label only where it says more
+	// than the texts inside it; v0.11's listed the button's name and its
+	// word (aria.fm-gt8g).
+	if got := after(t, tt, "Moved it.", 1); got[0] != "Undo" {
 		t.Fatalf("after the message come %q, want the action", got)
 	}
 	// The action is after the message and before the x, on its line.
@@ -32,8 +37,8 @@ func TestAToastsAction(t *testing.T) {
 		t.Errorf("the action at %+v is not between the message at %+v and the x at %+v", act, msg, x)
 	}
 	// One toast has an action, so one Undo: the plain one has none.
-	if n := len(slices.DeleteFunc(tt.Texts(), func(s string) bool { return s != "Undo" })); n != 2 {
-		t.Errorf("%d texts say Undo, want the one button's name and its word", n)
+	if n := len(slices.DeleteFunc(tt.Texts(), func(s string) bool { return s != "Undo" })); n != 1 {
+		t.Errorf("%d texts say Undo, want the one button's word", n)
 	}
 	shot(t, tt, "toast-action")
 	tap(t, tt, "Undo")
@@ -48,7 +53,9 @@ func TestAToastWithAnActionStaysLonger(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	first, second := 0, 0
 	s.toastAction("Moved it.", toastInfo, "", "Undo", func() { first++ })
+	retouch(s)
 	s.toast("Plain.", toastInfo, "")
+	retouch(s)
 	settle(tt)
 	tt.Advance(toastTTL + 500*time.Millisecond)
 	settle(tt)
@@ -56,6 +63,7 @@ func TestAToastWithAnActionStaysLonger(t *testing.T) {
 		t.Fatalf("after %v: %q; want the plain toast gone and the one with an action there", toastTTL, tt.Texts())
 	}
 	s.toastAction("Moved it.", toastInfo, "", "Undo", func() { second++ })
+	retouch(s)
 	settle(tt)
 	tt.Advance(toastStickyTTL - time.Second)
 	settle(tt)
@@ -67,6 +75,7 @@ func TestAToastWithAnActionStaysLonger(t *testing.T) {
 		t.Errorf("Undo ran the first action %d times and the second %d, want the second alone", first, second)
 	}
 	s.toastAction("Moved it.", toastInfo, "", "Undo", func() {})
+	retouch(s)
 	settle(tt)
 	tt.Advance(toastStickyTTL + 500*time.Millisecond)
 	settle(tt)
@@ -79,6 +88,7 @@ func TestAToastWithAnActionStaysLonger(t *testing.T) {
 func removal(t *testing.T, s *Shell, tt *ui.Tester, r route, target, item string) {
 	t.Helper()
 	s.navigate(r)
+	retouch(s)
 	settle(tt)
 	if err := tt.RightClick(target); err != nil {
 		t.Fatal(err)
@@ -135,6 +145,7 @@ func TestUnfollowingAnArtistOffersUndo(t *testing.T) {
 func TestRemovingAFollowedPlaylistOffersUndo(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.setSaved(libPlaylist, "pl-2", true)
+	retouch(s)
 	removal(t, s, tt, route{kind: "playlist", id: "pl-2"}, "Gym", "Remove from your library")
 	awaitCall(t, calls, "unfollow-playlist")
 	settle(tt)
@@ -194,6 +205,7 @@ func TestUndoAfterSavingAgainDoesNothing(t *testing.T) {
 	awaitCall(t, calls, "unsave-album")
 	settle(tt)
 	s.setSaved(libAlbum, "al-2", true)
+	retouch(s)
 	settle(tt)
 	tap(t, tt, "Undo")
 	if got := pbQuiet(calls); hasCall(got, "unsave-album") || hasCall(got, "save-album") {
@@ -249,6 +261,7 @@ func TestDeleteWords(t *testing.T) {
 func TestDeletingAPlaylistAsksFirst(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "playlist", id: "pl-1"})
+	retouch(s)
 	settle(tt)
 	if err := tt.RightClick("Late Night Drive"); err != nil {
 		t.Fatal(err)
@@ -256,7 +269,9 @@ func TestDeletingAPlaylistAsksFirst(t *testing.T) {
 	settle(tt)
 	pbQuiet(calls)
 	tap(t, tt, "Delete playlist")
-	want := []string{"Delete “Late Night Drive”?", "It has 9 songs. People who follow it keep their copy.", "Cancel", "Cancel", "Delete playlist", "Delete playlist"}
+	// Each button once: 1.0's tester lists a label only where it says more
+	// than its text (aria.fm-gt8g).
+	want := []string{"Delete “Late Night Drive”?", "It has 9 songs. People who follow it keep their copy.", "Cancel", "Delete playlist"}
 	if got := after(t, tt, "Delete “Late Night Drive”?", len(want)); !slices.Equal(got, want) {
 		t.Fatalf("the question reads %q, want %q", got, want)
 	}
