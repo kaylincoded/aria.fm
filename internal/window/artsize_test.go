@@ -351,12 +351,10 @@ func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	a := newArtwork(func(fn func()) { updates <- fn })
 	src := servePicture(t, a, 640)
 	const url, other = "cover://new", "cover://newer"
-	a.begin(1)
 	if a.sized(url, 100) != nil || src.fetches(url) != 0 || len(a.m) != 0 {
 		t.Fatal("a cover was loaded before any frame was painted, for a scale nobody has told")
 	}
 	a.scale = 1
-	a.begin(2)
 	drain := func() int {
 		n := 0
 		for {
@@ -380,7 +378,6 @@ func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	}
 	// A box that never gets a size asks for nothing, however long it waits.
 	for frame := uint64(3); frame < 6; frame++ {
-		a.begin(frame)
 		a.sized(other, 0)
 		if got := drain(); got != 0 {
 			t.Fatalf("frame %d: a box that never gets a size asked for %d more frames", frame, got)

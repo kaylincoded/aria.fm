@@ -502,11 +502,14 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 	}
 
 	// A window: every frame draws a hero with a's palette, and a cover is
-	// warmed under it in each.
-	a.begin(6)
+	// warmed under it in each. albumpalette.go still tells the frame in
+	// front by v0.11's frame count, which nothing in MyGo 1.0 advances (the
+	// shell's begin is gone, aria.fm-gt8g), so the test sets it as begin
+	// did: what it holds is that guard, not the shell driving it.
+	a.frame = 6
 	a.palette("a")
 	for i, url := range []string{"e", "f", "g", "h", "i"} {
-		a.begin(uint64(7 + i))
+		a.frame = uint64(7 + i)
 		a.palette("a")
 		load(url)
 	}
@@ -517,7 +520,7 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 		t.Errorf("%d palettes kept with a limit of 3", got)
 	}
 	// Two frames on, nothing draws it: it goes in its turn.
-	a.begin(13)
+	a.frame = 13
 	load("j")
 	load("k")
 	if _, held := a.palettes["a"]; held {
@@ -560,8 +563,33 @@ func TestHeroPaletteStaysWhileOthersAreWalked(t *testing.T) {
 	}
 }
 
-// ARIA_ART_LOG's line: what the last frame drew, what is kept, what the
-// limit took and what had to be loaded a second time.
+// A cover kept in the cache that no mounted element draws is not on
+// screen in ARIA_ART_LOG's line. v0.11 told on screen by the frame it was
+// last used on; MyGo 1.0 counts no frames, so that read every cached cover
+// as on screen (aria.fm-gt8g).
+func TestArtLogDoesNotCountACachedCoverOffScreen(t *testing.T) {
+	updates := make(chan func(), 64)
+	a := newArtwork(func(fn func()) { updates <- fn })
+	serveCovers(a, 512)
+	var lines []string
+	a.log.on, a.log.now, a.log.say = true, func() time.Time { return time.Unix(1000, 0) }, func(s string) { lines = append(lines, s) }
+	release := a.take("shown")
+	defer release()
+	for _, url := range []string{"shown", "kept"} {
+		a.get(url)
+		await(t, updates, func() bool { return a.m[url] != nil })
+	}
+	a.report()
+	want := "native: art: 1 on screen (1.3 MiB, peak 1.3), 2 kept"
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], want) {
+		t.Fatalf("with one of two cached covers drawn the log said %q, want it to start %q", lines, want)
+	}
+}
+
+// ARIA_ART_LOG's line: what mounted elements draw, what is kept, what the
+// limit took and what had to be loaded a second time. The shell reports
+// after each presented frame (ui.AfterFrame); on screen is what is
+// referenced (take), since MyGo 1.0 counts no frames (aria.fm-gt8g).
 func TestArtLogCountsWhatTheLimitCosts(t *testing.T) {
 	updates := make(chan func(), 64)
 	a := newArtwork(func(fn func()) { updates <- fn })
@@ -584,35 +612,45 @@ func TestArtLogCountsWhatTheLimitCosts(t *testing.T) {
 			t.Fatalf("the log said\n%q, want\n%q", lines, want)
 		}
 	}
-	a.begin(1) // nothing held: nothing to say
+	a.report() // nothing held: nothing to say
+	// a and b on screen: elements draw them.
+	relA, relB := a.take("a"), a.take("b")
 	load("a")
 	load("b")
 	clock = clock.Add(2 * time.Second)
-	a.begin(2)
+	a.report()
 	first := "native: art: 2 on screen (2.7 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 0 dropped, 0 loaded again"
 	said(first)
-	a.begin(3) // a and b have left the window
-	load("c")  // takes a
-	load("a")  // takes b, and is a load again
+	relA() // a and b have left the window
+	relB()
+	relC := a.take("c")
+	load("c") // takes a
+	relA = a.take("a")
+	load("a") // takes b, and is a load again
 	clock = clock.Add(2 * time.Second)
-	a.begin(4)
+	a.report()
 	second := "native: art: 2 on screen (2.7 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 2 dropped, 1 loaded again"
 	said(first, second)
 	// Nothing new: nothing said.
 	clock = clock.Add(2 * time.Second)
-	a.begin(5)
+	a.report()
 	said(first, second)
-	load("d") // takes c
-	a.begin(6)
+	// c and a leave; d comes on screen and takes c.
+	relC()
+	relA()
+	relD := a.take("d")
+	load("d")
+	a.report()
 	third := "native: art: 1 on screen (1.3 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 3 dropped, 1 loaded again"
 	said(first, second, third)
 	// Something new within the second: not yet.
+	relD()
 	load("e")
 	clock = clock.Add(100 * time.Millisecond)
-	a.begin(7)
+	a.report()
 	said(first, second, third)
 	clock = clock.Add(time.Second)
-	a.begin(8)
+	a.report()
 	if len(lines) != 4 {
 		t.Fatalf("a second on, the log didn't say what changed: %q", lines)
 	}

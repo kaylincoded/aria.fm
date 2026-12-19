@@ -242,7 +242,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 	a.scale = 1
 	src.down.Store(true)
 	url := func(i int) string { return fmt.Sprintf("cover://gone-%03d", i) }
-	frame := uint64(1)
 	// Page after page of covers, each up for a few frames while its loads
 	// fail and their retries are spent, then left. The last page stays.
 	const pages, per = 5, 10
@@ -259,8 +258,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 			release = append(release, a.take(url(i)), a.take("frost:"+url(i)))
 		}
 		for f := 0; f < 6; f++ {
-			a.begin(frame)
-			frame++
 			for i := p * per; i < (p+1)*per; i++ {
 				a.get(url(i))
 				a.frost(url(i))
@@ -273,7 +270,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 			landed(updates)
 		}
 	}
-	a.begin(frame)
 	held := func() (failed, asked, nils int) {
 		for _, bmp := range a.m {
 			if bmp == nil {
@@ -295,8 +291,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 	// The page in view keeps its place in the backoff: no new attempts.
 	before := src.fetches(url(pages*per - 1))
 	for range 3 {
-		a.begin(frame)
-		frame++
 		for i := (pages - 1) * per; i < pages*per; i++ {
 			a.get(url(i))
 		}
@@ -307,7 +301,6 @@ func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
 	}
 	// A forgotten cover asked for again is loaded again, and shows.
 	src.down.Store(false)
-	a.begin(frame)
 	defer a.take(url(0))()
 	if a.get(url(0)) != nil {
 		t.Fatal("a forgotten cover was in hand")

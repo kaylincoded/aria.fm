@@ -65,8 +65,9 @@ type artwork struct {
 	// is on screen. shown is what the referenced bitmaps cost, and peak the
 	// most they have cost at once in this window, which room goes by.
 	// frame is the v0.11 count of views built, which MyGo 1.0 no longer
-	// has: it stays 0 unless the shell sets it (begin), and the books that
-	// still stamp it (artretry.go, albumpalette.go, artlog.go) read it so.
+	// has: nothing advances it, so it stays 0, and the books that still
+	// stamp it (artretry.go, albumpalette.go) read it so. What is on screen
+	// is what is referenced (refs).
 	held  map[string]*artHeld
 	size  int64
 	limit int64
@@ -149,8 +150,8 @@ func newArtwork(update func(func())) *artwork {
 
 // artHeld is one decoded bitmap's place in the cache.
 type artHeld struct {
-	cost        int64
-	tick, frame uint64
+	cost int64
+	tick uint64
 	// pinned bitmaps were put, not fetched: there is nowhere to load them
 	// from again, so they stay.
 	pinned bool
@@ -179,7 +180,7 @@ func (a *artwork) keep(key string, bmp *ui.Bitmap, pinned bool) {
 		cost = 0 // outside the limit, as it is outside its reach
 	}
 	a.tick++
-	a.m[key], a.held[key] = bmp, &artHeld{cost: cost, tick: a.tick, frame: a.frame, pinned: pinned}
+	a.m[key], a.held[key] = bmp, &artHeld{cost: cost, tick: a.tick, pinned: pinned}
 	a.size += cost
 	if a.refs[key] > 0 {
 		a.shown += cost
@@ -287,7 +288,7 @@ func (a *artwork) mounted(key string) bool { return a.refs[key] > 0 }
 func (a *artwork) used(key string) {
 	if h := a.held[key]; h != nil {
 		a.tick++
-		h.tick, h.frame = a.tick, a.frame
+		h.tick = a.tick
 	}
 }
 
@@ -299,18 +300,6 @@ func (a *artwork) room() int64 {
 		return a.limit
 	}
 	return min(a.limit, max(artCacheFloor, 2*a.peak))
-}
-
-// begin opens frame n, the v0.11 shell's count of the views built, and
-// does the books' housekeeping: the log's report, the limits, and the
-// failures nothing asks for. What is on screen no longer depends on it
-// (take).
-func (a *artwork) begin(n uint64) {
-	a.report()
-	a.frame = n
-	a.trim()
-	a.trimPalettes()
-	a.forget()
 }
 
 // trim drops the bitmaps used longest ago until the cache is back under its

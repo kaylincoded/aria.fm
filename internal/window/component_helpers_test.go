@@ -1,21 +1,6 @@
 package window
 
-import (
-	"reflect"
-	"time"
-	"unsafe"
-
-	"github.com/egoist/mygo/ui"
-)
-
-// testNow is the tester's clock, what v0.11's tt.Now() read: mygo 1.0's
-// Tester keeps it unexported, and the tests that tell dates and
-// countdowns from it need it exactly, not the wall clock it started at
-// (aria.fm-gt8g).
-func testNow(tt *ui.Tester) time.Time {
-	f := reflect.ValueOf(tt).Elem().FieldByName("now")
-	return *(*time.Time)(unsafe.Pointer(f.UnsafeAddr()))
-}
+import "github.com/egoist/mygo/ui"
 
 // onShell runs fn, a change the test makes to the shell's state, on the
 // shell's window as a handler does, with the revision after it, and runs
