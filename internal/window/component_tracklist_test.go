@@ -372,10 +372,19 @@ func TestCoveredPageIsNotBuiltAndKeepsItsPlace(t *testing.T) {
 		onShell(s, tt, func() { s.navigate(route{kind: "show", id: "placeholder"}) })
 		restPage(tt)
 		before := builds
+		// v0.11 built the whole window on every frame, so the pointer's
+		// frames were what would have built a covered page. In 1.0 a view
+		// runs again on a revision, and the pointer's moves make none, so
+		// each move here comes with a handler's write elsewhere in the
+		// window: the revision every binding, the covered page's included,
+		// wakes on (aria.fm-gt8g.21).
 		for range 10 {
 			tt.MoveTo(ui.Point{X: 600, Y: 200})
+			poke(s, func() {})
 			tt.MoveTo(ui.Point{X: 601, Y: 201})
+			poke(s, func() {})
 		}
+		tt.Frame()
 		tt.Advance(time.Second)
 		if builds != before {
 			t.Errorf("%s: built %d times while it lay under another page", c.r.kind, builds-before)
