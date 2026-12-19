@@ -270,7 +270,7 @@ func frames(tt *ui.Tester, n int) {
 // made: in v0.11 it ran ask on every frame, what a page, a row or an open
 // menu did by being drawn. In 1.0 a view is made once; ask is wrapped in a
 // binding on the Shell's revision, so it runs again after every write, as
-// a page's loads do (PORTING-1.0.md, aria.fm-gt8g).
+// a page's loads do (PORTING.md, aria.fm-gt8g).
 func newAskingTester(s *Shell, ask func()) *ui.Tester {
 	tt, start := newTesterNow(func() {
 		s.view()

@@ -175,7 +175,7 @@ func TestFailedSavedCheckMovesNoRevision(t *testing.T) {
 // retouch makes a test's direct write to the Shell's state seen: the
 // revision moves on the window's next frame, as it does after a handler's
 // write (s.act). In v0.11 the next frame read the fields themselves; in 1.0
-// only a revision wakes what reads them (PORTING-1.0.md, aria.fm-gt8g). A
+// only a revision wakes what reads them (PORTING.md, aria.fm-gt8g). A
 // Shell with no window has nothing to wake.
 func retouch(s *Shell) {
 	if s.post != nil {

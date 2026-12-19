@@ -173,7 +173,7 @@ func (n *nav) switchTo(kind string) {
 
 // pageFunc makes a route's page in the content area, once, when its card
 // mounts. The window's width is s.winW, read in bindings (bpXS…bpLG,
-// PORTING-1.0.md).
+// PORTING.md).
 type pageFunc func(s *Shell, r route)
 
 // pages maps a route kind to the page drawing it. Each page's file

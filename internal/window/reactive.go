@@ -8,7 +8,7 @@ import (
 )
 
 // The Shell's state is plain fields; one revision signal makes it
-// reactive (PORTING-1.0.md, aria.fm-gt8g). Every write to the state bumps
+// reactive (PORTING.md, aria.fm-gt8g). Every write to the state bumps
 // rev, through update or act, and every binding that reads the state
 // reads rev first, through the helpers below. Bindings rerun on each
 // revision and change nothing when their value did not; structure remounts
@@ -29,7 +29,7 @@ func (s *Shell) touch() {
 }
 
 // housekeep is what the v0.11 root ran on every frame, run after every
-// write instead, before the revision that shows it (PORTING-1.0.md). Each
+// write instead, before the revision that shows it (PORTING.md). Each
 // step changes state only when it has something to do, writes fields
 // directly, and never calls touch: the revision after it shows its writes
 // too. A step that needs time to pass rather than a write asks the clock.

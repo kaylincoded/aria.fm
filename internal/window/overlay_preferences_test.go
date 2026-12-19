@@ -26,7 +26,7 @@ func openPrefs(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 // handled runs fn on the window's main thread as a handler does (s.act):
 // what it writes is seen by the revision after it. A test that changes
 // Shell state outside the UI does it through here, where v0.11's next frame
-// read the fields afresh (PORTING-1.0.md, aria.fm-gt8g).
+// read the fields afresh (PORTING.md, aria.fm-gt8g).
 func handled(s *Shell, tt *ui.Tester, fn func()) {
 	s.post(s.act(fn))
 	tt.Frame()

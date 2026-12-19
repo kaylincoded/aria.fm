@@ -934,5 +934,5 @@ func TestSearchPagePlaysATrackInItsAlbum(t *testing.T) {
 // asHandler runs fn in s's window as a handler, on the tester's next frame
 // (the settle after it): a test that changes the Shell's state itself
 // does it as a click would, so the revision after shows it
-// (PORTING-1.0.md, aria.fm-gt8g).
+// (PORTING.md, aria.fm-gt8g).
 func asHandler(s *Shell, fn func()) { s.post(s.act(fn)) }

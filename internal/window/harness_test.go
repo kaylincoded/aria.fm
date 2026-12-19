@@ -100,7 +100,7 @@ func poke(s *Shell, fn func()) { s.post(s.act(fn)) }
 // checksReactivity fails t, when it ends, on what 1.0 reports as a view
 // that will not follow its state: a signal read once in a view body, an
 // effect that depends on nothing, a write a binding owns
-// (PORTING-1.0.md, aria.fm-gt8g).
+// (PORTING.md, aria.fm-gt8g).
 func checksReactivity(t testing.TB, tt *ui.Tester) {
 	t.Cleanup(func() {
 		if u := tt.Untracked(); len(u) > 0 {

@@ -232,7 +232,7 @@ from; the core files have none (doc.go lists them).
 |---|---|
 | A page for a route | `registerPage("album", (*Shell).albumPage)` in `init`, in a `page_` file of its own; the page is `func(s *Shell, r route)`, made once while its route is in the stack |
 | A side panel (queue) | `registerPanel`, in a `panel_` file; `func(s *Shell)`, made once, showing itself with `ui.Show` |
-| A dialog / stage over everything | `registerOverlay`, in an `overlay_` file, as a panel |
+| A dialog / stage over everything | `registerOverlay`, in an `overlay_` file, as a panel; its layer's first line is `s.opened(underToasts)` or `s.opened(overToasts)` (`layers.go`) |
 | A Library tab | `libraryTabs["albums"] = …` |
 | Page state that outlives a remount | `pageState(s, r, func() *myState {…})` |
 | Feature state with no route | `featureState(s, "palette", …)`; `peekFeature` reads it without making it |
@@ -344,8 +344,13 @@ Each of these tripped the port, and each holds in MyGo v1.0.0-beta.14.
   A test scrolls with `tt.Scroll`; a pager that must ask while its end
   stays in view reads `list.Visible()` in `ui.AfterFrame`.
 - Overlays stack in the order they opened, not the order they are made in
-  the view: the toast layer opens again above a dialog opened after it
-  (`component_toast.go`).
+  the view, and MyGo has no public way to put a layer under one already
+  open. `layers.go` keeps the TSX's z-order with one rule: a new dialog says
+  its rank as the first line of its `ui.Overlay` / `ui.DialogBase`,
+  `s.opened(underToasts)` or `s.opened(overToasts)`, taken from the TSX's
+  z-index, and the toast stack and zoom readout open again above it as they
+  must. Menus, popovers and tooltips say nothing and open on top
+  (aria.fm-gt8g.18, aria.fm-gt8g.25).
 - A window shortcut registered twice goes to the **last** registration
   (v0.11 gave it to the first). Only Ctrl/⌘+, has two, and it toggles once
   either way (`TestPreferencesChordTogglesOncePerPress`).

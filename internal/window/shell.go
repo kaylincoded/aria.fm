@@ -143,7 +143,7 @@ func (s *Shell) view() {
 		viewMade(s)
 	}
 	// The window's width is Shell state: what branches on it follows it
-	// through the revision (PORTING-1.0.md, aria.fm-gt8g).
+	// through the revision (PORTING.md, aria.fm-gt8g).
 	size := c.Size()
 	s.winW = ui.Untrack(func() float32 { return size.Get().Width })
 	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {

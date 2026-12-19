@@ -96,7 +96,7 @@ Left open, filed under the epic:
    `scripts/go-test-shards.sh`, `task lint`, coverage (`scripts/check-coverage.sh`),
    provider boundary. Then push WITHOUT ci.skip so the pre-push ci-local runs.
 5. Docs: update `cmd/aria.fm/PORTING.md` and `docs/architecture.md` for 1.0, and fold
-   `internal/window/PORTING-1.0.md` in. PARITY rows for deliberate deviations
+   `internal/window/PORTING-1.0.md` in (done: folded into PORTING.md). PARITY rows for deliberate deviations
    (keyboard priority, macOS DragWindow always on, theme fade not reaching hover
    colors, art cache numbers if re-recorded).
 6. Known gaps from integration, still open: the desktop text size is read once, and
