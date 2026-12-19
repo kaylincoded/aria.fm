@@ -1,7 +1,6 @@
 package window
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,9 +30,9 @@ const (
 	// lyricsAutoResume is AUTO_RESUME_MS: how long auto-follow stays off
 	// after a manual scroll.
 	lyricsAutoResume = 5 * time.Second
-	// lyricsTick is the component's 15Hz reconcile: the highlight only
-	// changes on line boundaries, so this is imperceptible for it and far
-	// cheaper than a frame per refresh.
+	// lyricsTick is the component's 15Hz reconcile, kept as the shortest
+	// wait for the next line: the highlight only changes on line
+	// boundaries, which a timer wakes the page for (lyricsLines).
 	lyricsTick = 66 * time.Millisecond
 )
 
@@ -46,33 +45,28 @@ var (
 	lyricsMotion = ui.Animation{Duration: lyricsScrollDur, Ease: lyricsEase}
 )
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// lyricsState is the component's refs and state: where the scroller is, the
-// active line, the boxes the frame before laid the lines out in, and the
-// window in which scroll changes are still the tail of our own ScrollTo
-// rather than the listener's wheel.
+// lyricsState is the component's refs and state, for one song's lines:
+// where the scroller is, the lines, and the window in which scroll changes
+// are still the tail of our own ScrollTo rather than the listener's wheel.
 type lyricsState struct {
-	scroll   ui.ScrollState
-	forURI   string
+	scroll   *ui.ScrollState
+	vp       ui.Element
+	lines    []ui.Element
 	startMs  []int
 	synced   bool
-	active   int
-	rects    []ui.Rect
-	viewport ui.Rect
+	lastSize ui.Size
 
 	programmaticUntil time.Time
-	lastY             float32
-	gliding           bool
 	autoPaused        bool
 	resumeAt          time.Time
-	lastFocus         int
+	resume            func()
 	placed            bool
 }
 
-func (s *Shell) lyricsPage(_ route, w float32) {
+func (s *Shell) lyricsPage(_ route) {
 	k := &s.k
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		s.lyricsBody(w)
+		s.lyricsBody()
 		// The visible way out; Escape does the same thing (the shell handles
 		// it, since lyrics is a toggle rather than a nav-stack entry).
 		// Lyrics hides the BackBar, so without this the only exit anyone can
@@ -80,128 +74,123 @@ func (s *Shell) lyricsPage(_ route, w float32) {
 		// currently on (aria.fm-df1h). Sits outside the scroller so it stays
 		// put as the lyrics follow the track, and right-4 clears the
 		// scrollbar rather than sitting under it.
-		b := ui.ButtonBase().Key("close-lyrics").Style(style.Position(style.Absolute), style.Right(16), style.Top(12), style.Padding(6), style.Radius(roundMD)).
+		b := ui.ButtonBase().Key("close-lyrics").Group().Style(style.Position(style.Absolute), style.Right(16), style.Top(12), style.Padding(6), style.Radius(roundMD),
+			s.lookOf(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6))) })).
 			Label("Close lyrics").Tooltip("Close lyrics")
-		ink := theme.WithAlpha(k.MutedForeground, 0.7)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			ink = k.Foreground
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(theme.WithAlpha(k.Secondary, 0.6))
-		}
-		b.OnClick(func() {
-			s.closeLyrics()
-		})
+		b.OnClick(s.act(s.closeLyrics))
 		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(icon("x")).Style(style.FontSize(18), style.TextColor(ink))
+			ui.Icon(icon("x")).Style(style.FontSize(18), s.inkOf(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) }, func() style.Color { return k.Foreground }))
 		})
 	})
 }
 
+// lyricsShown is which of LyricsBody's states the page is in, for which
+// song: it is made again when either changes.
+type lyricsShown struct {
+	uri, state string
+}
+
 // lyricsBody is LyricsBody: one of the states, or the lines themselves.
-func (s *Shell) lyricsBody(w float32) {
+func (s *Shell) lyricsBody() {
 	k := &s.k
-	t := s.st.track
-	if t == nil {
-		s.rig.lyrics("no-track", nil, nil)
-		s.lyricsShell("no-track", func() {
-			s.emptyState("empty", thinIcon("music-2", 1.25), 40,
-				"Nothing playing", "Start a track to see its lyrics here.", nil)
-		})
-		return
+	read := func(t *types.Track) (*types.Lyrics, bool, error) {
+		return load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
 	}
-	key := "lyrics:" + t.URI
-	ly, done, err := load(s, key, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case !done:
-		s.rig.lyrics("loading", nil, nil)
-		s.lyricsShell("loading", func() {
-			ui.Row().Style(style.Padding(64, 0, 64, 0), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(strings.ToUpper("loading…"))).Style(style.LetterSpacing(1.2), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
+	shown := bind(s, func() lyricsShown {
+		t := s.st.track
+		if t == nil {
+			return lyricsShown{state: "no-track"}
+		}
+		ly, done, err := read(t)
+		switch {
+		case !done:
+			return lyricsShown{t.URI, "loading"}
+		case err != nil:
+			return lyricsShown{t.URI, "error"}
+		case ly == nil:
+			return lyricsShown{t.URI, "unavailable"}
+		case len(ly.Lines) == 0:
+			return lyricsShown{t.URI, "no-lines"}
+		}
+		return lyricsShown{t.URI, "lines"}
+	})
+	ui.DynamicOn(shown, func(v lyricsShown) {
+		t := s.st.track
+		var ly *types.Lyrics
+		var err error
+		if t != nil {
+			ly, _, err = read(t)
+		}
+		s.rig.lyrics(v.state, ly, err)
+		switch v.state {
+		case "no-track":
+			s.lyricsShell("no-track", func() {
+				s.emptyState("empty", thinIcon("music-2", 1.25), 40,
+					"Nothing playing", "Start a track to see its lyrics here.", nil)
 			})
-		})
-	case err != nil:
-		s.rig.lyrics("error", nil, err)
-		s.lyricsShell("error", func() {
-			s.emptyState("empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
-				b := ui.ButtonBase().Key("retry").Style(style.Padding(6, 12, 6, 12), style.Radius(rounded)).Label("Retry")
-				bg := k.Secondary
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					bg = theme.WithAlpha(k.Secondary, 0.8)
-				}
-				b.OnClick(func() {
-					s.forget(key)
+		case "loading":
+			s.lyricsShell("loading", func() {
+				ui.Row().Style(style.Padding(64, 0, 64, 0), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+					textXS.on(ui.Text(strings.ToUpper("loading…"))).Style(style.LetterSpacing(1.2), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })))
 				})
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(bg).Children(func() {
-					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Icon(icon("refresh-cw")).Style(style.FontSize(12), style.TextColor(k.Foreground))
-						textXS.on(ui.Text("Retry"))
+			})
+		case "error":
+			key := "lyrics:" + v.uri
+			s.lyricsShell("error", func() {
+				s.emptyState("empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
+					b := ui.ButtonBase().Key("retry").Style(style.Padding(6, 12, 6, 12), style.Radius(rounded),
+						s.lookOf(func() style.Attr {
+							return style.Of(style.Background(k.Secondary), style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.8))))
+						})).Label("Retry")
+					b.OnClick(s.act(func() {
+						s.forget(key)
+					}))
+					b.Children(func() {
+						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							ui.Icon(icon("refresh-cw")).Style(style.FontSize(12), style.TextColor(s.color(func() style.Color { return k.Foreground })))
+							textXS.on(ui.Text("Retry"))
+						})
 					})
 				})
 			})
-		})
-	case ly == nil:
-		s.rig.lyrics("unavailable", nil, nil)
-		s.lyricsShell("unavailable", func() {
-			s.emptyState("empty", thinIcon("music-2", 1.25), 40,
-				"No lyrics available", "Spotify doesn't have lyrics for this track.", nil)
-		})
-	case len(ly.Lines) == 0:
-		// The same title with no hint: the blob arrived, and is empty.
-		s.rig.lyrics("no-lines", ly, nil)
-		s.lyricsShell("no-lines", func() {
-			s.emptyState("empty", thinIcon("music-2", 1.25), 40, "No lyrics available", "", nil)
-		})
-	default:
-		s.rig.lyrics("lines", ly, nil)
-		s.lyricsLines(t.URI, ly, w)
-	}
+		case "unavailable":
+			s.lyricsShell("unavailable", func() {
+				s.emptyState("empty", thinIcon("music-2", 1.25), 40,
+					"No lyrics available", "Spotify doesn't have lyrics for this track.", nil)
+			})
+		case "no-lines":
+			// The same title with no hint: the blob arrived, and is empty.
+			s.lyricsShell("no-lines", func() {
+				s.emptyState("empty", thinIcon("music-2", 1.25), 40, "No lyrics available", "", nil)
+			})
+		default:
+			s.lyricsLines(ly)
+		}
+	})
 }
 
 // lyricsShell is ScrollShell: the states scroll, so a long error message is
 // reachable.
 func (s *Shell) lyricsShell(key string, fn func()) {
-	el := ui.ScrollView().Key("shell-"+key).Style(style.Grow(1), style.MinHeight(0))
-	// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
-	el.PaddingEnd(s.gutterWhileOverflowing("lyrics-shell-"+key, el))
+	el := ui.ScrollView().Key("shell-" + key)
+	el.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(bind(s, func() float32 { return s.gutterWhileOverflowing("lyrics-shell-"+key, el) })))
 	el.Children(fn)
 }
 
 // lyricsLines is LyricsLines: the UNSYNCED list, or the synced field with
-// the brightness band and the auto-follow.
-func (s *Shell) lyricsLines(uri string, ly *types.Lyrics, w float32) {
+// the brightness band and the auto-follow. It is made once for a song's
+// lines; the band and the scroll follow the clock from there.
+func (s *Shell) lyricsLines(ly *types.Lyrics) {
 	c := ui.Current()
-	st := featureState(s, "lyrics", func() *lyricsState { return &lyricsState{active: -1, lastFocus: -1} })
 	// Pre-parse startTimeMs once per lyrics blob, as the component's memo
 	// does: Spotify's wire format is ms-as-string.
-	if st.forURI != uri {
-		*st = lyricsState{forURI: uri, active: -1, lastFocus: -1}
-		st.startMs = make([]int, len(ly.Lines))
-		for i := range ly.Lines {
-			ms, _ := strconv.Atoi(ly.Lines[i].StartTimeMs)
-			st.startMs[i] = ms
-			if i > 0 && ms > 0 {
-				st.synced = true
-			}
-		}
-		st.synced = st.synced && ly.SyncType == "LINE_SYNCED"
-	}
-	if len(st.rects) != len(ly.Lines) {
-		st.rects = make([]ui.Rect, len(ly.Lines))
-	}
+	st := &lyricsState{scroll: ui.NewScrollState()}
+	st.startMs, st.synced = lyricTimes(ly)
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !st.synced {
 		// UNSYNCED path: classic static scroll. No transforms, no focus.
-		plain := ui.ScrollView().Key("lyrics-plain").Style(style.Grow(1), style.MinHeight(0))
-		// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
-		plain.PaddingEnd(s.gutterWhileOverflowing("lyrics-plain", plain))
+		plain := ui.ScrollView().Key("lyrics-plain")
+		plain.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(bind(s, func() float32 { return s.gutterWhileOverflowing("lyrics-plain", plain) })))
 		plain.Children(func() {
 			ui.Column().Style(style.AlignSelf(style.Center), style.MaxWidth(672), style.Padding(48, 32, 48, 32), style.Gap(20)).Children(func() {
 				for i := range ly.Lines {
@@ -210,7 +199,7 @@ func (s *Shell) lyricsLines(uri string, ly *types.Lyrics, w float32) {
 						ui.Box().Key(i).Style(style.Height(8))
 						continue
 					}
-					lyricsLine(i, text, w).Style(style.Opacity(0.9))
+					s.lyricsLine(i, text).Style(style.Opacity(0.9))
 				}
 				s.lyricsProvider(ly, "unsynced")
 			})
@@ -219,128 +208,177 @@ func (s *Shell) lyricsLines(uri string, ly *types.Lyrics, w float32) {
 	}
 
 	// SYNCED path. The active line is the largest i that has started; -1 is
-	// pre-roll, before the first one does.
-	now := c.Now()
-	st.active = findActiveLine(st.startMs, s.st.positionMs(now))
-	// Focus is the active line; pre-roll anchors to line 0 so the first lyric
-	// is centered before it lights up.
-	focus := max(st.active, 0)
-
-	// The user scrolling stops a ScrollTo, and the next change of Y must then
-	// read as theirs rather than as our animation's tail.
-	if st.gliding && !st.scroll.Scrolling() {
-		st.programmaticUntil = time.Time{}
-	}
-	if st.scroll.Y != st.lastY && now.After(st.programmaticUntil) {
-		st.autoPaused, st.resumeAt = true, now.Add(lyricsAutoResume)
-	}
-	// The pause ending recenters by itself, as the component's effect on
-	// [focusIndex, autoPaused] does: waiting for the next line would leave the
-	// page where the listener put it, for good while playback is paused.
-	resumed := false
-	if st.autoPaused && !now.Before(st.resumeAt) {
-		st.autoPaused, resumed = false, true
-	}
+	// pre-roll, before the first one does. It is read again as the next
+	// line starts, which a timer wakes it for, and as the clock is moved.
+	wake := ui.NewSignal(0)
+	active := bind(s, func() int {
+		wake.Get()
+		return findActiveLine(st.startMs, s.st.positionMs(c.Now()))
+	})
+	var cancel func()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+		if st.resume != nil {
+			st.resume()
+		}
+	})
+	ui.Watch(bind(s, func() nowLyricWake {
+		next := active() + 1
+		if !s.st.playing || next >= len(st.startMs) {
+			return nowLyricWake{}
+		}
+		return nowLyricWake{next: next, taken: s.st.clk.takenAt, on: true}
+	}), func(v, _ nowLyricWake) {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		if !v.on {
+			return
+		}
+		pos := s.st.positionMs(c.Now())
+		cancel = c.After(max(time.Duration(st.startMs[v.next]-pos)*time.Millisecond, lyricsTick), func() { wake.Set(wake.Peek() + 1) })
+	})
 
 	// Top and bottom padding of 50vh, so the first and last line can both
 	// reach the viewport's center.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, wh := c.Size()
-	pad := wh / 2
-	vp := ui.ScrollView().Key("lyrics-synced").Style(style.Grow(1), style.MinHeight(0))
-	// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
-	vp.PaddingEnd(overflowGutter(vp, &st.scroll))
-	vp.Children(func() {
-		// TODO(mygo 1.0): .Padding(pad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(style.AlignSelf(style.Center), style.MaxWidth(672), style.Padding(pad, 32, pad, 32), style.Gap(20)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	win := c.Size()
+	pad := func() float32 { return win.Get().Height / 2 }
+	st.vp = ui.ScrollView().Key("lyrics-synced").TrackScroll(st.scroll)
+	st.vp.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(func() float32 {
+		// The bar's room while there is something to scroll
+		// (gutterWhileOverflowing).
+		if st.scroll.MaxY() > 0.5 {
+			return scrollGutter
+		}
+		return 0
+	}))
+	st.lines = make([]ui.Element, len(ly.Lines))
+	st.vp.Children(func() {
+		ui.Column().Style(style.AlignSelf(style.Center), style.MaxWidth(672), style.PaddingTop(pad), style.PaddingBottom(pad),
+			style.PaddingLeft(32), style.PaddingRight(32), style.Gap(20)).Children(func() {
 			for i := range ly.Lines {
 				text := strings.TrimSpace(ly.Lines[i].Words)
 				if text == "" {
-					st.rects[i] = ui.Box().Key(i).Style(style.Height(8)).Bounds()
+					st.lines[i] = ui.Box().Key(i).Style(style.Height(8))
 					continue
 				}
 				// Pre-roll: shift the brightness band so line 0 reads as
 				// "upcoming" rather than "active" until it actually plays.
-				dist := abs(i - st.active)
-				if st.active < 0 {
-					dist = min(i+1, 5)
+				dist := func() int {
+					a := active()
+					if a < 0 {
+						return min(i+1, 5)
+					}
+					return abs(i - a)
 				}
-				el := lyricsLine(i, text, w)
-				// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade 1 - distanceOpacity(dist) was left out)
-				// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-				el.AnimatePose(style.Transform{
-					Y:     distanceLift(dist),
-					Scale: distanceScale(dist),
-				}, lyricsMotion)
-				st.rects[i] = el.Bounds()
+				st.lines[i] = s.lyricsLine(i, text).Style(lyricsPose,
+					style.Opacity(func() float32 { return distanceOpacity(dist()) }),
+					style.Y(func() float32 { return distanceLift(dist()) }),
+					style.Scale(func() float32 { return distanceScale(dist()) }))
 			}
 			s.lyricsProvider(ly, "synced")
 		})
 	})
-	was := st.viewport
-	st.viewport = vp.Bounds()
 
-	switch {
-	case st.viewport.H == 0:
-		// Nothing laid out yet; the first frame that lays it out centers.
-	case !st.placed:
-		st.placed = true
-		st.recenter(focus, now, true)
-	case st.viewport.W != was.W || st.viewport.H != was.H:
-		// The resize path: re-center at once rather than animating across a
-		// layout the listener just changed.
-		st.recenter(focus, now, true)
-	case !st.autoPaused && (focus != st.lastFocus || resumed):
-		st.recenter(focus, now, false)
-	}
-	st.lastFocus, st.lastY, st.gliding = focus, st.scroll.Y, st.scroll.Scrolling()
+	// Focus is the active line; pre-roll anchors to line 0 so the first lyric
+	// is centered before it lights up.
+	focus := func() int { return max(active(), 0) }
 
-	// Reconcile the highlight while the track runs, and wake once auto-follow
-	// is due to resume. Paused, the page asks for no frames at all.
-	if s.st.playing {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(lyricsTick)
-	}
-	if st.autoPaused {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(st.resumeAt.Sub(now))
-	}
+	// The listener scrolling pauses the auto-follow. A change of Y while our
+	// own ScrollTo glides, or in the moment after an instant one, is ours;
+	// the user scrolling stops a ScrollTo, and the next change of Y then
+	// reads as theirs.
+	ui.Watch(func() lyricsScroll { return lyricsScroll{st.scroll.Y(), st.scroll.Scrolling()} }, func(v, prev lyricsScroll) {
+		if prev.gliding && !v.gliding {
+			st.programmaticUntil = time.Time{}
+			return
+		}
+		now := c.Now()
+		if v.y == prev.y || v.gliding || !now.After(st.programmaticUntil) {
+			return
+		}
+		st.autoPaused, st.resumeAt = true, now.Add(lyricsAutoResume)
+		// The pause ending recenters by itself, as the component's effect
+		// on [focusIndex, autoPaused] does: waiting for the next line would
+		// leave the page where the listener put it, for good while playback
+		// is paused.
+		if st.resume != nil {
+			st.resume()
+		}
+		st.resume = c.After(lyricsAutoResume, func() {
+			st.resume = nil
+			st.autoPaused = false
+			st.recenter(ui.Untrack(focus), c.Now(), false)
+		})
+	})
+	// The first layout centers, and a resize re-centers at once rather than
+	// animating across a layout the listener just changed.
+	ui.Watch(st.vp.Size().Get, func(size, _ ui.Size) {
+		if size.Height == 0 {
+			// Nothing laid out yet; the first layout centers.
+			return
+		}
+		if !st.placed || size != st.lastSize {
+			st.placed = true
+			st.recenter(ui.Untrack(focus), c.Now(), true)
+		}
+		st.lastSize = size
+	})
+	ui.Watch(focus, func(f, _ int) {
+		if st.placed && !st.autoPaused {
+			st.recenter(f, c.Now(), false)
+		}
+	})
+}
+
+// lyricsPose is how a synced line moves between its places in the band:
+// on the line fades' duration and curve, its brightness with it.
+var lyricsPose = ui.Animate(&ui.Transition{Animation: lyricsMotion, Opacity: true, Pose: true})
+
+// lyricsScroll is where the synced field is scrolled, and whether our own
+// ScrollTo is gliding it there.
+type lyricsScroll struct {
+	y       float32
+	gliding bool
 }
 
 // recenter scrolls the focus line to the viewport's center, on the line
 // fades' duration and curve, or at once for the first placement and a resize.
 func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
-	if focus < 0 || focus >= len(st.rects) {
+	if focus < 0 || focus >= len(st.lines) {
 		return
 	}
-	t, v := st.rects[focus], st.viewport
+	t, v := st.lines[focus].LayoutBounds(), st.vp.LayoutBounds()
 	if t.H == 0 || v.H == 0 {
 		return
 	}
 	delta := t.Y + t.H/2 - (v.Y + v.H/2)
+	y := ui.Untrack(st.scroll.Y)
 	if instant {
 		st.programmaticUntil = now.Add(100 * time.Millisecond)
-		st.scroll.Y += delta
-		st.lastY = st.scroll.Y
+		st.scroll.ScrollTo(0, y+delta)
 		return
 	}
 	if delta < 1 && delta > -1 {
 		return
 	}
 	st.programmaticUntil = now.Add(lyricsScrollDur + 150*time.Millisecond)
-	st.scroll.ScrollTo(0, st.scroll.Y+delta, lyricsMotion)
+	st.scroll.ScrollTo(0, y+delta, lyricsMotion)
 }
 
-// lyricsLine is LINE_BASE, the one type every line is set in; brightness and
-// motion come from the pose, as they come from inline styles in the DOM so
-// they are composited rather than restyled.
-func lyricsLine(i int, text string, w float32) ui.Element {
-	size := textXL
-	if w >= bpMD {
-		size = text2XL
-	}
-	return size.on(ui.Text(text).Key(i)).Style(style.LineHeight(1.625), style.FontWeight(500), style.TextAlign(style.Center))
+// lyricsLine is LINE_BASE, the one type every line is set in, larger from
+// md; brightness and motion come from the pose, as they come from inline
+// styles in the DOM so they are composited rather than restyled.
+func (s *Shell) lyricsLine(i int, text string) ui.Element {
+	return ui.Text(text).Key(i).Style(style.FontSize(bind(s, func() float32 {
+		if s.winW >= bpMD {
+			return text2XL.px
+		}
+		return textXL.px
+	})), style.LineHeight(1.625), style.FontWeight(500), style.TextAlign(style.Center))
 }
 
 // lyricsProvider is the footer naming where the lyrics came from and whether
@@ -350,8 +388,8 @@ func (s *Shell) lyricsProvider(ly *types.Lyrics, sync string) {
 	if provider == "" {
 		provider = "lyrics"
 	}
-	// TODO(mygo 1.0): .TextColor(theme.WithAlpha(s.k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	text10.on(ui.Text(strings.ToUpper(provider+" · "+sync)).Key("provider").Style(style.Margin(40, 0, 0, 0))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(s.k.MutedForeground, 0.4)), style.TextAlign(style.Center))
+	text10.on(ui.Text(strings.ToUpper(provider+" · "+sync)).Key("provider").Style(style.Margin(40, 0, 0, 0))).Style(style.LetterSpacing(1),
+		style.TextColor(s.color(func() style.Color { return theme.WithAlpha(s.k.MutedForeground, 0.4) })), style.TextAlign(style.Center))
 }
 
 // findActiveLine is findActiveIndex: the largest i where startMs[i] <= ms, by

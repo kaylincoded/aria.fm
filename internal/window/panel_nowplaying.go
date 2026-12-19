@@ -36,7 +36,7 @@ const (
 // nowLyricSize is a line of the lyrics card: 15px in a line 1.7 of that.
 var nowLyricSize = textSize{15, 25.5}
 
-// nowPanel is what the panel keeps between frames.
+// nowPanel is what the panel keeps while it stands.
 type nowPanel struct {
 	// lyricRoom is the width the lyrics card's lines were laid out at,
 	// 0 before the first layout (aria.fm-f9em).
@@ -45,6 +45,9 @@ type nowPanel struct {
 	// queue panel reads it once when it opens: the last card is its first
 	// row.
 	fetched bool
+	// pressedIn is whether the last press was in the panel: a move of the
+	// page that follows one closes it (nowPlayingOpened).
+	pressedIn bool
 	// uri is the song the rest was read for. lyDone and crDone are
 	// whether its lyrics and its credits are known; until then their cards
 	// are skeletons, and a failed read is known as none. What was read
@@ -65,18 +68,24 @@ func nowPanelState(s *Shell) *nowPanel {
 	return featureState(s, "now-playing", func() *nowPanel { return &nowPanel{} })
 }
 
-func (s *Shell) nowPlayingPanel(w float32) {
-	k := &s.k
+func (s *Shell) nowPlayingPanel() {
 	st := nowPanelState(s)
+	open := s.when(func() bool { return s.nowPlayingOpen })
 	// The panel is found at the next launch as it was left: open or shut,
 	// whoever opened or shut it.
-	if p := s.uiPrefs; p != nil && p.file.NowPlayingOpen != s.nowPlayingOpen {
-		s.saveUIPrefs()
-	}
-	if !s.nowPlayingOpen {
-		st.fetched = false
-		return
-	}
+	ui.Watch(open, func(on, _ bool) {
+		if p := s.uiPrefs; p != nil && p.file.NowPlayingOpen != on {
+			s.saveUIPrefs()
+		}
+	})
+	// The panel mounts as it opens and unmounts as it closes.
+	ui.Show(open, func() { s.nowPlayingOpened(st) })
+}
+
+// nowPlayingOpened is the panel while it is open.
+func (s *Shell) nowPlayingOpened(st *nowPanel) {
+	k := &s.k
+	ui.OnCleanup(func() { st.fetched, st.pressedIn = false, false })
 	if !st.fetched {
 		st.fetched = true
 		// Read as the launch reads it, without a word if it can't be: a
@@ -84,131 +93,137 @@ func (s *Shell) nowPlayingPanel(w float32) {
 		s.seedQueue()
 	}
 	// A link in the panel that opens a page closes the panel, which lies
-	// over the page it opened.
-	moves := s.nav.gen
-	s.sidePanel("now-playing-panel", func() {
-		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center), style.BorderColor(k.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(icon("panel-right")).Style(style.FontSize(14), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textSM.on(ui.Text("Now playing")).Style(style.FontWeight(500), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-			})
-			b := ui.ButtonBase().Key("close-now-playing").Style(style.Padding(4), style.Radius(rounded)).Label("Close now playing")
-			ink := theme.WithAlpha(k.MutedForeground, 0.8)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			b.OnClick(func() {
-				s.showPanel("")
-			})
-			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(icon("x")).Style(style.FontSize(16), style.TextColor(ink))
-			})
-		})
-		body := ui.ScrollView().Key("now-playing-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16))
-		// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
-		body.PaddingEnd(16 + s.gutterWhileOverflowing("now-playing-body", body))
-		t := s.st.track
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if t == nil {
-			body.Children(func() {
-				s.emptyState("now-playing-empty", nil, 0, "Nothing playing.", "", func() {
-					// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					b := ui.ButtonBase().Key("find").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.Background(k.Card), style.BorderWidth(1)).Label("Find something to play")
-					border := k.Border
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if b.Hovered() {
-						border = theme.WithAlpha(k.MutedForeground, 0.4)
-					}
-					// TODO(mygo 1.0): this handler changes s.lyricsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					b.OnClick(func() {
-						s.lyricsOpen = false
-						s.nav.reset("search")
-					})
-					// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					b.BorderColor(border).Children(func() {
-						// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						textSM.on(ui.Text("Find something to play")).Style(style.TextColor(k.Foreground))
-					})
-				})
-			})
+	// over the page it opened: a move of the page after a press in the
+	// panel, or while the keyboard is in it (v0.11 compared the moves
+	// before and after drawing the panel, its handlers run as it drew).
+	var panel ui.Element
+	started := false
+	ui.Watch(bind(s, func() int { return s.nav.gen }), func(gen, prev int) {
+		if !started {
+			started = true
 			return
 		}
-		body.Children(func() { s.nowPlayingSong(st, t, w) })
+		if gen != prev && (st.pressedIn || panel.FocusWithin()) {
+			s.showPanel("")
+			s.touch()
+		}
 	})
-	if s.nav.gen != moves {
-		s.showPanel("")
+	s.sidePanel("now-playing-panel", func() {
+		panel = ui.Column().Key("now-playing-in").Style(style.Grow(1), style.MinHeight(0)).
+			OnPressInside(func() { st.pressedIn = true }).OnPressOutside(func() { st.pressedIn = false })
+		panel.Children(func() {
+			ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center),
+				style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					head := s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })
+					ui.Icon(icon("panel-right")).Style(style.FontSize(14), style.TextColor(head))
+					textSM.on(ui.Text("Now playing")).Style(style.FontWeight(500), style.TextColor(head))
+				})
+				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
+			})
+			body := ui.ScrollView().Key("now-playing-body")
+			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
+				style.PaddingRight(bind(s, func() float32 { return 16 + s.gutterWhileOverflowing("now-playing-body", body) })))
+			body.Children(func() {
+				ui.DynamicOn(s.text(func() string {
+					if t := s.st.track; t != nil {
+						return t.URI
+					}
+					return ""
+				}), func(uri string) {
+					t := s.st.track
+					if uri == "" || t == nil {
+						s.emptyState("now-playing-empty", nil, 0, "Nothing playing.", "", func() {
+							s.findSomething("find", func() {
+								s.lyricsOpen = false
+								s.nav.reset("search")
+							})
+						})
+						return
+					}
+					s.nowPlayingSong(st, t)
+				})
+			})
+		})
+	})
+}
+
+// nowRead takes what has been read about t into st: its lyrics and its
+// credits, each known once its read is done. The panel's bindings call it
+// before they read st, as the v0.11 panel did once a frame.
+func (s *Shell) nowRead(st *nowPanel, t *types.Track) {
+	ly, lyDone, lyErr := load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
+	credits, crDone, crErr := load(s, "credits:"+t.URI, func(b Backend) (*types.TrackCredits, error) {
+		return b.GetTrackCredits(t.URI)
+	})
+	if st.uri != t.URI {
+		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom}
+	}
+	if lyDone {
+		if lyErr != nil {
+			ly = nil
+		}
+		if !st.lyDone || st.ly != ly {
+			st.ly, st.lyDone = ly, true
+			st.startMs, st.synced = lyricTimes(ly)
+		}
+	}
+	if crDone {
+		if crErr != nil {
+			credits = nil
+		}
+		st.credits, st.crDone = credits, true
 	}
 }
 
-// nowPlayingSong is the panel with a song in it.
-func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track, w float32) {
+// nowPlayingSong is the panel with a song in it, made again when the song
+// changes.
+func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 	k := &s.k
 	ui.Column().Key("now-song").Children(func() {
-		// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		art := ui.Box().Key("now-art").Style(style.Width(style.Fill), style.AspectRatio(1), style.Radius(roundSM), style.Overflow(style.Clip), style.Background(k.Secondary))
-		bmp := s.art.get(artURL(t.Album.Images, "large"))
-		o := imgFade(art, bmp != nil)
+		art := ui.Box().Key("now-art").Style(style.Width(style.Fill), style.AspectRatio(1), style.Radius(roundSM), style.Overflow(style.Clip),
+			style.Background(s.color(func() style.Color { return k.Secondary })))
+		bmp := bind(s, func() *ui.Bitmap { return s.art.get(artURL(t.Album.Images, "large")) })
 		art.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if bmp != nil {
-				// TODO(mygo 1.0): .Opacity(o) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(bmp).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Opacity(o))
-			}
+			o := imgFade(func() bool { return bmp() != nil })
+			ui.DynamicOn(bmp, func(b *ui.Bitmap) {
+				if b != nil {
+					ui.Image(b).Fit(ui.Cover).Style(barFill, ui.LiveOpacity(o))
+				}
+			})
 		})
 		ui.Row().Key("now-title").Style(style.Margin(14, 0, 0, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textLG.on(ui.Text(t.Name)).Style(style.TextColor(k.Foreground), style.SingleLine(true), style.MinWidth(0))
+				textLG.on(ui.Text(t.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
 				s.artistLinks("now-artists", t.Artists, k.MutedForeground, "", s.openArtistMenu)
 				s.nowAutoplay()
 			})
 			s.likeButton("now-like", t.ID, 16, 4)
 		})
-		// Each card stands from the first frame, in its place and at its
-		// height, and fills in as what it says is read: none of them comes
-		// and goes with the track, which pushed the rest about.
-		ly, lyDone, lyErr := load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
-		credits, crDone, crErr := load(s, "credits:"+t.URI, func(b Backend) (*types.TrackCredits, error) {
-			return b.GetTrackCredits(t.URI)
-		})
-		if st.uri != t.URI {
-			*st = nowPanel{fetched: st.fetched, uri: t.URI, lyricRoom: st.lyricRoom}
-		}
-		if lyDone {
-			if lyErr != nil {
-				ly = nil
-			}
-			if !st.lyDone || st.ly != ly {
-				st.ly, st.lyDone = ly, true
-				st.startMs, st.synced = lyricTimes(ly)
-			}
-		}
-		if crDone {
-			if crErr != nil {
-				credits = nil
-			}
-			st.credits, st.crDone = credits, true
-		}
-		s.nowLyrics(st)
+		// Each card stands from the start, in its place and at its height,
+		// and fills in as what it says is read: none of them comes and goes
+		// with the track, which pushed the rest about.
+		s.nowLyrics(st, t)
 		if len(t.Artists) > 0 {
 			s.nowArtist(&t.Artists[0])
 		}
 		s.nowCredits(st, t)
-		q := queueState(s).q
-		s.nowCard("now-next", "Next in queue", "Open queue", "Open queue", false, func() { s.showPanel(panelQueue) }, func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if q == nil || len(q.Queue) == 0 {
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textSM.on(ui.Text("Nothing is queued after this song.")).Style(style.TextColor(k.MutedForeground))
-				return
-			}
-			textSM.on(ui.Column()).Children(func() {
-				s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
+		never := func() bool { return false }
+		s.nowCard("now-next", "Next in queue", "Open queue", "Open queue", never, func() { s.showPanel(panelQueue) }, func() {
+			ui.DynamicOn(s.text(func() string {
+				if q := queueState(s).q; q != nil && len(q.Queue) > 0 {
+					return q.Queue[0].URI
+				}
+				return ""
+			}), func(uri string) {
+				q := queueState(s).q
+				if uri == "" || q == nil || len(q.Queue) == 0 {
+					textSM.on(ui.Text("Nothing is queued after this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					return
+				}
+				textSM.on(ui.Column()).Children(func() {
+					s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt})
+				})
 			})
 		})
 	})
@@ -220,22 +235,20 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track, w float32) {
 // otherwise.
 func (s *Shell) nowAutoplay() {
 	k := &s.k
-	if !s.autoplayOn {
-		return
-	}
-	ui.Row().Key("now-autoplay").Style(style.Margin(4, 0, 0, 0), style.MinWidth(0)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.autoplayName == "" {
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text("Autoplay")).Style(style.TextColor(k.MutedForeground))
-			return
-		}
-		// The space before the name is a margin of a space's width: a
-		// text's own trailing space takes none (artistLinks).
-		// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textXS.on(ui.Text("Autoplay · based on")).Style(style.TextColor(k.MutedForeground), style.NoShrink(true), style.Margin(0, spaceWidth(textXS.px), 0, 0))
-		// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textXS.on(ui.Text(s.autoplayName).Key("based-on")).Style(style.TextColor(k.Foreground), style.SingleLine(true), style.MinWidth(0))
+	ui.Show(s.when(func() bool { return s.autoplayOn }), func() {
+		ui.Row().Key("now-autoplay").Style(style.Margin(4, 0, 0, 0), style.MinWidth(0)).Children(func() {
+			muted := s.color(func() style.Color { return k.MutedForeground })
+			ui.DynamicOn(s.text(func() string { return s.autoplayName }), func(name string) {
+				if name == "" {
+					textXS.on(ui.Text("Autoplay")).Style(style.TextColor(muted))
+					return
+				}
+				// The space before the name is a margin of a space's width:
+				// a text's own trailing space takes none (artistLinks).
+				textXS.on(ui.Text("Autoplay · based on")).Style(style.TextColor(muted), style.NoShrink(true), style.Margin(0, spaceWidth(textXS.px), 0, 0))
+				textXS.on(ui.Text(name).Key("based-on")).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+			})
+		})
 	})
 }
 
@@ -243,36 +256,33 @@ func (s *Shell) nowAutoplay() {
 // the panels head their sections with, the link to the whole of it, and the
 // card's own lines.
 //
-// linkOff grays the link out, for a card with nothing to open.
-func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff bool, onLink func(), body func()) {
+// linkOff grays the link out, for a card with nothing to open; it follows
+// the state.
+func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff func() bool, onLink func(), body func()) {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
+	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
 		ui.Row().Key("head").Style(style.Margin(0, 0, 10, 0), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text10.on(ui.Text(strings.ToUpper(title))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)))
-			b := ui.ButtonBase().Key("link").Style(style.NoShrink(true)).Label(linkLabel).Disabled(linkOff)
-			ink := k.MutedForeground
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if linkOff {
-				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-				b.Cursor(style.CursorNotAllowed).Style(ui.LiveOpacity(0.4))
-			} else if b.Hovered() {
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if b.Clicked() && !linkOff {
-				onLink()
-			}
-			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				l := textXS.on(ui.Text(link)).Style(style.TextColor(ink))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() && !linkOff {
-					// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-					l.Underline()
+			text10.on(ui.Text(strings.ToUpper(title))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
+			b := ui.ButtonBase().Key("link").Group().Label(linkLabel).Disabled(bind(s, linkOff))
+			b.Style(style.NoShrink(true), s.lookOf(func() style.Attr {
+				if linkOff() {
+					return style.Of(style.Cursor(style.CursorNotAllowed), style.Opacity(0.4))
 				}
+				return style.Of()
+			}))
+			b.OnClick(s.act(func() {
+				if !linkOff() {
+					onLink()
+				}
+			}))
+			b.Children(func() {
+				textXS.on(ui.Text(link)).Style(s.lookOf(func() style.Attr {
+					if linkOff() {
+						return style.TextColor(k.MutedForeground)
+					}
+					return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+				}))
 			})
 		})
 		body()
@@ -284,69 +294,123 @@ func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff bool, onLink
 // the height of its four lines whatever it holds, so what is under it
 // never moves. A long line wraps, and the card holds the whole lines that
 // fit in it, never one cut short (aria.fm-0hrx.29).
-func (s *Shell) nowLyrics(st *nowPanel) {
+//
+// The lines are made again when what they say changes: as the next line
+// starts, which a timer wakes the card for, as the song is sought or
+// paused, and as the card's width changes.
+func (s *Shell) nowLyrics(st *nowPanel, t *types.Track) {
 	c := ui.Current()
 	k := &s.k
-	ly := st.ly
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if ly == nil || len(ly.Lines) == 0 {
-		// Still being read, or there are none: the card keeps its four
-		// lines' height either way, so nothing under it moves when the
-		// answer comes.
-		s.nowCard("now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", true, func() {}, func() {
-			// TODO(mygo 1.0): .Height(nowLyricLines * nowLyricSize.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("lines").Style(style.Height(nowLyricLines * nowLyricSize.line)).Children(func() {
-				if !st.lyDone {
-					s.nowSkeletonLines("line", nowLyricLines, nowLyricSize.line, 14, []float32{70, 85, 60, 75})
-					return
-				}
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				nowLyricSize.on(ui.Text("Lyrics aren't available for this song.")).Style(style.TextColor(k.MutedForeground))
-			})
-		})
-		return
-	}
-	now := c.Now()
-	active := -1
-	if st.synced {
-		pos := s.st.positionMs(now)
-		active = findActiveLine(st.startMs, pos)
-		// The card changes when the next line starts, and not before.
-		if next := active + 1; s.st.playing && next < len(st.startMs) {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(max(time.Duration(st.startMs[next]-pos)*time.Millisecond, lyricsTick))
-		}
-	}
-	lines, sung := nowLyricWindow(ly.Lines, active)
-	// The width the lines were given last frame: more than nowLyricRoom
-	// when the panel has no scroll bar (aria.fm-f9em).
-	room := st.lyricRoom
-	if room <= 0 {
-		room = nowLyricRoom
-	}
-	lines = nowLyricFit(lines, func(line string) int { return nowLyricRows(line, room) })
-	s.nowCard("now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", false, func() {
-		s.openLyrics()
-	}, func() {
-		// TODO(mygo 1.0): .Height(nowLyricLines * nowLyricSize.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	none := bind(s, func() bool {
+		s.nowRead(st, t)
+		return st.ly == nil || len(st.ly.Lines) == 0
+	})
+	s.nowCard("now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", none, s.openLyrics, func() {
 		col := ui.Column().Key("lines").Style(style.Height(nowLyricLines * nowLyricSize.line))
-		if b := col.Bounds(); b.W > 0 && b.W != st.lyricRoom {
-			st.lyricRoom = b.W
-			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-			c.Invalidate()
+		size := col.Size()
+		wake := ui.NewSignal(0)
+		// active is the line being sung, -1 before the first or for lyrics
+		// that are not timed, and the next line's index.
+		active := func() (int, int) {
+			if !st.synced {
+				return -1, -1
+			}
+			a := findActiveLine(st.startMs, s.st.positionMs(c.Now()))
+			return a, a + 1
 		}
-		col.Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i, line := range lines {
-				ink := k.MutedForeground
-				if sung && i == 0 {
-					ink = k.Foreground
-				}
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				nowLyricSize.on(ui.Text(line).Key(i)).Style(style.TextColor(ink), style.MinWidth(0), style.MaxLines(nowLyricLines))
+		// The card changes when the next line starts, and not before.
+		var cancel func()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
 			}
 		})
+		ui.Watch(bind(s, func() nowLyricWake {
+			wake.Get()
+			s.nowRead(st, t)
+			_, next := active()
+			if !s.st.playing || next < 0 || next >= len(st.startMs) {
+				return nowLyricWake{}
+			}
+			return nowLyricWake{next: next, taken: s.st.clk.takenAt, on: true}
+		}), func(v, _ nowLyricWake) {
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			if !v.on {
+				return
+			}
+			pos := s.st.positionMs(c.Now())
+			cancel = c.After(max(time.Duration(st.startMs[v.next]-pos)*time.Millisecond, lyricsTick), func() { wake.Set(wake.Peek() + 1) })
+		})
+		shown := bind(s, func() string {
+			wake.Get()
+			s.nowRead(st, t)
+			// The width the lines were given last: more than nowLyricRoom
+			// when the panel has no scroll bar (aria.fm-f9em).
+			if w := size.Get().Width; w > 0 {
+				st.lyricRoom = w
+			}
+			ly := st.ly
+			if ly == nil || len(ly.Lines) == 0 {
+				if !st.lyDone {
+					return nowLyricsReading
+				}
+				return nowLyricsNone
+			}
+			a, _ := active()
+			lines, sung := nowLyricWindow(ly.Lines, a)
+			room := st.lyricRoom
+			if room <= 0 {
+				room = nowLyricRoom
+			}
+			lines = nowLyricFit(lines, func(line string) int { return nowLyricRows(line, room) })
+			flag := "0"
+			if sung {
+				flag = "1"
+			}
+			return flag + strings.Join(lines, "\x00")
+		})
+		col.Children(func() {
+			ui.DynamicOn(shown, func(key string) {
+				switch key {
+				case nowLyricsReading:
+					// Still being read, or there are none: the card keeps
+					// its four lines' height either way, so nothing under it
+					// moves when the answer comes.
+					s.nowSkeletonLines("line", nowLyricLines, nowLyricSize.line, 14, []float32{70, 85, 60, 75})
+					return
+				case nowLyricsNone:
+					nowLyricSize.on(ui.Text("Lyrics aren't available for this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					return
+				}
+				sung := key[0] == '1'
+				for i, line := range strings.Split(key[1:], "\x00") {
+					tok := func() style.Color { return k.MutedForeground }
+					if sung && i == 0 {
+						tok = func() style.Color { return k.Foreground }
+					}
+					nowLyricSize.on(ui.Text(line).Key(i)).Style(style.TextColor(s.color(tok)), style.MinWidth(0), style.MaxLines(nowLyricLines))
+				}
+			})
+		})
 	})
+}
+
+// The lyrics card's keys for what it holds when it holds no lines: they
+// start with neither "0" nor "1", as the keys of lines do.
+const (
+	nowLyricsReading = "\x01"
+	nowLyricsNone    = "\x02"
+)
+
+// nowLyricWake is the next line the lyrics card waits for, from the clock
+// taken when: on is false when it waits for none.
+type nowLyricWake struct {
+	next  int
+	taken time.Time
+	on    bool
 }
 
 // nowLyricRows is how many rows line wraps to in the lyrics card, room
@@ -355,11 +419,9 @@ func (s *Shell) nowLyrics(st *nowPanel) {
 // a Latin "Ag"'s: a fallback font's (Hangul, say) is taller, and over the
 // Latin one it counted a line in two rows as three (aria.fm-f9em).
 func nowLyricRows(line string, room float32) int {
-	c := ui.Current()
-	span := ui.Span{Text: line, Style: style.Of(style.Font(fontSans), style.FontSize(nowLyricSize.px), style.LetterSpacing(bodyTracking))}
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	_, row := c.MeasureText(0, span)
-	_, h := c.MeasureText(room, span)
+	attrs := style.Of(style.Font(fontSans), style.FontSize(nowLyricSize.px), style.LetterSpacing(bodyTracking))
+	row := ui.ShapeText(line, attrs, 0).Height
+	h := ui.ShapeText(line, attrs, room).Height
 	return max(1, int(math.Round(float64(h/max(row, 1)))))
 }
 
@@ -425,35 +487,40 @@ func (s *Shell) nowArtist(a *types.Artist) {
 		return
 	}
 	id := a.ID
-	full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
-	listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
-	s.nowCard("now-artist", "About the artist", "Open artist", "Open artist "+a.Name, false, func() {
+	never := func() bool { return false }
+	s.nowCard("now-artist", "About the artist", "Open artist", "Open artist "+a.Name, never, func() {
 		s.hintArtist(a)
 		s.navArtist(id)
 	}, func() {
 		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			pic := ui.Box().Key("pic").Style(style.Width(48), style.Height(48), style.NoShrink(true), style.Radius(roundFull), style.Overflow(style.Clip), style.Background(k.Secondary))
-			var bmp *ui.Bitmap
-			if full != nil {
-				bmp = s.art.get(artURL(full.Images, "small"))
-			}
-			o := imgFade(pic, bmp != nil)
-			pic.Children(func() {
-				if bmp != nil {
-					// TODO(mygo 1.0): .Opacity(o) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Image(bmp).Fit(ui.Cover).Style(style.Width(48), style.Height(48), style.Opacity(o))
+			pic := ui.Box().Key("pic").Style(style.Width(48), style.Height(48), style.NoShrink(true), style.Radius(roundFull), style.Overflow(style.Clip),
+				style.Background(s.color(func() style.Color { return k.Secondary })))
+			bmp := bind(s, func() *ui.Bitmap {
+				full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+				if full == nil {
+					return nil
 				}
+				return s.art.get(artURL(full.Images, "small"))
+			})
+			pic.Children(func() {
+				o := imgFade(func() bool { return bmp() != nil })
+				ui.DynamicOn(bmp, func(b *ui.Bitmap) {
+					if b != nil {
+						ui.Image(b).Fit(ui.Cover).Style(style.Width(48), style.Height(48), ui.LiveOpacity(o))
+					}
+				})
 			})
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textSM.on(ui.Text(a.Name)).Style(style.TextColor(k.Foreground), style.SingleLine(true), style.MinWidth(0))
-				said := ""
-				if listeners > 0 {
-					said = comma(int(listeners)) + " monthly listeners"
-				}
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				text11.on(ui.Text(said).Key("listeners")).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.LineHeight(16/text11.px), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0), style.Height(16))
+				textSM.on(ui.Text(a.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+				said := s.text(func() string {
+					listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
+					if listeners > 0 {
+						return comma(int(listeners)) + " monthly listeners"
+					}
+					return ""
+				})
+				text11.on(ui.Text(said).Key("listeners")).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.LineHeight(16/text11.px),
+					style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0), style.Height(16))
 			})
 		})
 	})
@@ -496,49 +563,61 @@ func nowCreditsOf(credits *types.TrackCredits) []nowCredit {
 // a song with none says so, and "Show all" is grayed.
 func (s *Shell) nowCredits(st *nowPanel, t *types.Track) {
 	k := &s.k
-	var people []nowCredit
-	if st.credits != nil {
-		people = nowCreditsOf(st.credits)
+	read := bind(s, func() nowCreditsShown {
+		s.nowRead(st, t)
+		return nowCreditsShown{done: st.crDone, credits: st.credits}
+	})
+	people := func(v nowCreditsShown) []nowCredit {
+		if v.credits == nil {
+			return nil
+		}
+		return nowCreditsOf(v.credits)
 	}
-	s.nowCard("now-credits", "Credits", "Show all", "Show all credits", len(people) == 0, func() { s.requestCredits(t) }, func() {
+	none := func() bool { return len(people(read())) == 0 }
+	s.nowCard("now-credits", "Credits", "Show all", "Show all credits", none, func() { s.requestCredits(t) }, func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			switch {
-			case !st.crDone:
-				for i := range nowCredits {
-					ui.Column().Key(i).Style(style.Gap(2)).Children(func() {
-						s.nowSkeletonLines("name", 1, text13.line, 11, []float32{[]float32{45, 55, 38}[i]})
-						s.nowSkeletonLines("did", 1, textXS.line, 9, []float32{25})
-					})
+			ui.DynamicOn(read, func(v nowCreditsShown) {
+				all := people(v)
+				switch {
+				case !v.done:
+					for i := range nowCredits {
+						ui.Column().Key(i).Style(style.Gap(2)).Children(func() {
+							s.nowSkeletonLines("name", 1, text13.line, 11, []float32{[]float32{45, 55, 38}[i]})
+							s.nowSkeletonLines("did", 1, textXS.line, 9, []float32{25})
+						})
+					}
+				case len(all) == 0:
+					textSM.on(ui.Text("No credits for this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+				default:
+					for i, p := range all {
+						ui.Column().Key(i).Style(style.Gap(2)).Children(func() {
+							text13.on(ui.Text(p.name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
+							if p.did != "" {
+								textXS.on(ui.Text(p.did)).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
+							}
+						})
+					}
 				}
-			case len(people) == 0:
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textSM.on(ui.Text("No credits for this song.")).Style(style.TextColor(k.MutedForeground))
-			default:
-				for i, p := range people {
-					ui.Column().Key(i).Style(style.Gap(2)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						text13.on(ui.Text(p.name)).Style(style.TextColor(k.Foreground), style.SingleLine(true), style.MinWidth(0))
-						if p.did != "" {
-							// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							textXS.on(ui.Text(p.did)).Style(style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
-						}
-					})
-				}
-			}
+			})
 		})
 	})
+}
+
+// nowCreditsShown is what the credits card is made for: whether the
+// credits are known, and which they are.
+type nowCreditsShown struct {
+	done    bool
+	credits *types.TrackCredits
 }
 
 // nowSkeletonLines is n rows of text yet to come, each a line tall with a
 // bar thick wide, at widths percent of the card (the skeletons' Secondary,
 // as skeletonRows draws them).
 func (s *Shell) nowSkeletonLines(key string, n int, line, thick float32, widths []float32) {
+	bar := s.color(func() style.Color { return theme.WithAlpha(s.k.Secondary, 0.6) })
 	for i := range n {
 		ui.Row().Key(key+itoa(i)).Style(style.Height(line), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .WidthPercent(widths[i%len(widths)]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(s.k.Secondary, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Height(thick), style.Width(style.Percent(widths[i%len(widths)])), style.Radius(roundFull), style.Background(theme.WithAlpha(s.k.Secondary, 0.6)))
+			ui.Box().Style(style.Height(thick), style.Width(style.Percent(widths[i%len(widths)])), style.Radius(roundFull), style.Background(bar))
 		})
 	}
 }
@@ -547,20 +626,13 @@ func (s *Shell) nowSkeletonLines(key string, n int, line, thick float32, widths 
 // buttons.
 func (s *Shell) nowPlayingButton(key string, size, pad float32) {
 	k := &s.k
-	b := ui.ButtonBase().Key(key).Style(style.Padding(pad), style.Radius(rounded), style.NoShrink(true)).Label("Toggle now playing").Tooltip("Now playing")
-	ink := k.MutedForeground
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		ink = k.Foreground
-	}
-	// TODO(mygo 1.0): this handler changes s.moreOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	b.OnClick(func() {
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.Radius(rounded), style.NoShrink(true)).Label("Toggle now playing").Tooltip("Now playing")
+	b.OnClick(s.act(func() {
 		s.togglePanel(panelNowPlaying)
 		s.moreOpen = false
-	})
+	}))
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(icon("panel-right")).Style(style.FontSize(size), style.TextColor(ink))
+		ui.Icon(icon("panel-right")).Style(style.FontSize(size), s.inkOf(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
 	})
 }
 
@@ -581,9 +653,9 @@ func (s *Shell) playStarted() {
 func (s *Shell) openNowPlayingRow() {
 	s.prefsRow("open-now-playing", "Open Now playing when playback starts",
 		"Off by default. The panel also opens from its button in the bar, and stays as you left it.", func() {
-			if s.toggleSwitch("open-now-playing-toggle", s.openNowOnPlay, "Open Now playing when playback starts") {
+			s.toggleSwitch("open-now-playing-toggle", func() bool { return s.openNowOnPlay }, "Open Now playing when playback starts", s.act(func() {
 				s.openNowOnPlay = !s.openNowOnPlay
 				s.saveUIPrefs()
-			}
+			}))
 		})
 }
