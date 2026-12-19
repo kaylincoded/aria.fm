@@ -50,7 +50,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 		}
 		switch {
 		case drawer:
-			s.glyph("close-nav", "x", "Close navigation", 16, k.MutedForeground, false).OnClick(s.act(func() {
+			s.glyph("close-nav", "x", "Close navigation", 16, s.tokenOf(&k.MutedForeground), false).OnClick(s.act(func() {
 				s.navOpen = false
 			}))
 		case rail:
@@ -185,7 +185,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 				if !rail {
 					s.keyCaps("preferences-caps", scPreferences)
 				}
-				s.glyphInLine("preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, theme.WithAlpha(k.MutedForeground, 0.7), rail).OnClick(s.act(func() {
+				s.glyphInLine("preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, s.tokenAlpha(&k.MutedForeground, 0.7), rail).OnClick(s.act(func() {
 					// The drawer's every action closes it (App.tsx:
 					// setPreferencesOpen(true); setNavOpen(false)); a
 					// docked sidebar has no navOpen to drop.
@@ -396,7 +396,7 @@ func (s *Shell) backBar(controls func() bool) {
 				// glyph centers on the bar, and on macOS on the traffic
 				// lights; glyphInLine stood it on a text baseline, 3px high
 				// (aria.fm-3btp).
-				s.glyphPad("open-nav", "menu", "Navigation", 16, 4, k.MutedForeground).Label("Open navigation").Style(style.MarginStart(-4)).OnClick(s.act(func() {
+				s.glyphPad("open-nav", "menu", "Navigation", 16, 4, s.tokenOf(&k.MutedForeground)).Label("Open navigation").Style(style.MarginStart(-4)).OnClick(s.act(func() {
 					s.navOpen = true
 				}))
 			})
@@ -409,7 +409,7 @@ func (s *Shell) backBar(controls func() bool) {
 			s.backForward()
 			ui.Show(narrow, func() {
 				ui.Spacer()
-				s.glyphPad("bar-search", "search", "Search", 16, 4, k.MutedForeground).OnClick(s.act(func() {
+				s.glyphPad("bar-search", "search", "Search", 16, 4, s.tokenOf(&k.MutedForeground)).OnClick(s.act(func() {
 					s.openPalette()
 				}))
 			})

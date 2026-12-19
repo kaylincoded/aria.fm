@@ -149,16 +149,6 @@ func (s *Shell) libFill(rest, hover func() style.Color) style.Attr {
 	}))
 }
 
-// whenRightClicked runs fn on a click of el with the secondary button, as
-// v0.11's RightClicked answered: what opens the app's own menus at el.
-func whenRightClicked(el ui.Element, fn func()) ui.Element {
-	return el.OnPointer(func(e ui.PointerEvent) {
-		if e.Kind == ui.PointerRelease && e.Button == 1 {
-			fn()
-		}
-	})
-}
-
 // shuffleButton shuffles Liked Songs, or, while the filter is live, the
 // matches — which have no context URI, so the list itself becomes the
 // context.
@@ -253,10 +243,17 @@ func (s *Shell) tabButton(id, label string, q func() string) {
 // tabPill is a tab's label as a page's header draws it: small capitals,
 // and a ground behind the tab in front. The Library's tabs and the Stats
 // page's are the same part (aria.fm-wl67.21). on says whether it is the
-// tab in front, read in a binding.
-func (s *Shell) tabPill(key, label string, on func() bool) ui.Element {
+// tab in front, read in a binding. width, when given, is the width the
+// pill is sized for, read in a binding: a dialog's rather than the
+// window's (the report dialog's categories); without it, the window's
+// (aria.fm-gt8g).
+func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float32) ui.Element {
 	k := &s.k
-	sm := s.when(func() bool { return s.winW >= bpSM })
+	w := func() float32 { return s.winW }
+	if len(width) > 0 && width[0] != nil {
+		w = width[0]
+	}
+	sm := s.when(func() bool { return w() >= bpSM })
 	b := ui.ButtonBase().Key(key).Group().Style(style.NoShrink(true), style.Radius(rounded),
 		style.Padding(func() style.Edges {
 			if sm() {
@@ -394,7 +391,7 @@ func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element,
 			return true
 		})
 		ui.Show(func() bool { return val.Get() != "" }, func() {
-			s.glyphPad("clear-"+name, "x", "Clear filter", 13, 0, k.MutedForeground).OnClick(func() {
+			s.glyphPad("clear-"+name, "x", "Clear filter", 13, 0, s.tokenOf(&k.MutedForeground)).OnClick(func() {
 				clear()
 				in.Focus()
 			})
@@ -446,8 +443,7 @@ func (s *Shell) takeListFocus() {
 }
 
 // libraryLists are the Library's lists as they are made, for the focus
-// Escape hands them (takeListFocus). The grid is the tab's card grid,
-// when cardGrid returns its element.
+// Escape hands them (takeListFocus). The grid is the tab's card grid.
 type libraryLists struct {
 	songs, filtered, grid ui.Element
 }
@@ -610,9 +606,9 @@ func (s *Shell) trackList(st *ui.ScrollState, rows func() []*types.Track, highli
 		}
 		t := it.t
 		s.trackRow("row-"+t.URI, t, trackRowOpts{
-			current:      it.current,
-			playing:      it.playing,
-			pending:      it.pending,
+			current:      fixed(it.current),
+			playing:      fixed(it.playing),
+			pending:      fixed(it.pending),
 			highlight:    it.highlight,
 			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
 			onAddToQueue: s.addToQueue,

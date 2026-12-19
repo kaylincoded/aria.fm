@@ -122,8 +122,9 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
 			})
 			body := ui.ScrollView().Key("now-playing-body")
+			gutter := s.gutterWhileOverflowing("now-playing-body", body)
 			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
-				style.PaddingRight(bind(s, func() float32 { return 16 + s.gutterWhileOverflowing("now-playing-body", body) })))
+				style.PaddingRight(func() float32 { return 16 + gutter() }))
 			body.Children(func() {
 				ui.DynamicOn(s.text(func() string {
 					if t := s.st.track; t != nil {
@@ -195,7 +196,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 		ui.Row().Key("now-title").Style(style.Margin(14, 0, 0, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 				textLG.on(ui.Text(t.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
-				s.artistLinks("now-artists", t.Artists, k.MutedForeground, "", s.openArtistMenu)
+				s.artistLinks("now-artists", t.Artists, s.tokenOf(&k.MutedForeground), "", s.openArtistMenu)
 				s.nowAutoplay()
 			})
 			s.likeButton("now-like", t.ID, 16, 4)

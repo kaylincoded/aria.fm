@@ -461,7 +461,7 @@ func prefsTabTitle(id string) string {
 
 func (s *Shell) prefsClose(key string) ui.Element {
 	k := &s.k
-	return s.glyphPad(key, "x", "Close preferences", 16, 4, theme.WithAlpha(k.MutedForeground, 0.8))
+	return s.glyphPad(key, "x", "Close preferences", 16, 4, s.tokenAlpha(&k.MutedForeground, 0.8))
 }
 
 // prefsPane is the tab's scroller: `flex-1 min-h-0 overflow-y-auto px-5

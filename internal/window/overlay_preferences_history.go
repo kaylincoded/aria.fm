@@ -168,17 +168,17 @@ func (s *Shell) historyDelete(p *prefs) {
 		ui.Show(func() bool { return !q().empty }, func() {
 			ui.Row().Key("delete-history-what").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 				s.statsGroup("delete-what", func() {
-					s.statsChoice("delete-all", "All of it", func() bool { return !q().ranged }).OnClick(s.act(func() {
+					s.statsChoice(true, "delete-all", "All of it", func() bool { return !q().ranged }, func() {
 						if !p.historyBusy {
 							p.deleteRange = false
 							s.forgetUnder("history-count")
 						}
-					}))
-					s.statsChoice("delete-range", "A range of dates", func() bool { return q().ranged }).OnClick(s.act(func() {
+					})
+					s.statsChoice(true, "delete-range", "A range of dates", func() bool { return q().ranged }, func() {
 						if !p.historyBusy {
 							p.deleteRange = true
 						}
-					}))
+					})
 				})
 				// The range, as a button that opens the calendar on it.
 				ui.Show(func() bool { return q().ranged }, func() {

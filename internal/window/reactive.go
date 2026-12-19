@@ -1,6 +1,8 @@
 package window
 
 import (
+	"aria.fm/internal/theme"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -101,3 +103,19 @@ func (s *Shell) color(fn func() style.Color) func() style.Color { return bind(s,
 
 // newRev makes the revision signal; newShell calls it.
 func newRev() *ui.Signal[uint64] { return ui.NewSignal[uint64](0) }
+
+// tokenOf is a theme token as a binding, and tokenAlpha one at an alpha:
+// the tokens move while a theme fades in, so the colors given this way
+// follow them (aria.fm-gt8g). c points at a field of s.k.
+func (s *Shell) tokenOf(c *style.Color) func() style.Color {
+	return s.color(func() style.Color { return *c })
+}
+
+func (s *Shell) tokenAlpha(c *style.Color, a float32) func() style.Color {
+	return s.color(func() style.Color { return theme.WithAlpha(*c, a) })
+}
+
+// fixed is a binding of a value that does not change, for a helper that
+// takes a binding where the caller's value is made again with its
+// component (inside a ui.DynamicOn keyed by it) (aria.fm-gt8g).
+func fixed[T any](v T) func() T { return func() T { return v } }

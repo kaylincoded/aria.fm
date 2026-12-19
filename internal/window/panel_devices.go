@@ -191,7 +191,8 @@ func (s *Shell) devicesOpened() {
 			s.panelClose("close-devices", "Close devices", func() { s.devicesOpen = false })
 		})
 		body := textSM.on(ui.ScrollView().Key("devices-body")).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16))
-		body.Style(style.PaddingRight(func() float32 { return 16 + s.gutterWhileOverflowing("devices-body", body) }))
+		gutter := s.gutterWhileOverflowing("devices-body", body)
+		body.Style(style.PaddingRight(func() float32 { return 16 + gutter() }))
 		body.Children(func() {
 			ui.DynamicOn(phase, func(ph devicesPhase) {
 				switch ph {

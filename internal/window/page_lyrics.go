@@ -173,7 +173,8 @@ func (s *Shell) lyricsBody() {
 // reachable.
 func (s *Shell) lyricsShell(key string, fn func()) {
 	el := ui.ScrollView().Key("shell-" + key)
-	el.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(bind(s, func() float32 { return s.gutterWhileOverflowing("lyrics-shell-"+key, el) })))
+	gutter := s.gutterWhileOverflowing("lyrics-shell-"+key, el)
+	el.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(gutter))
 	el.Children(fn)
 }
 
@@ -190,7 +191,8 @@ func (s *Shell) lyricsLines(ly *types.Lyrics) {
 	if !st.synced {
 		// UNSYNCED path: classic static scroll. No transforms, no focus.
 		plain := ui.ScrollView().Key("lyrics-plain")
-		plain.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(bind(s, func() float32 { return s.gutterWhileOverflowing("lyrics-plain", plain) })))
+		gutter := s.gutterWhileOverflowing("lyrics-plain", plain)
+		plain.Style(style.Grow(1), style.MinHeight(0), style.PaddingRight(gutter))
 		plain.Children(func() {
 			ui.Column().Style(style.AlignSelf(style.Center), style.MaxWidth(672), style.Padding(48, 32, 48, 32), style.Gap(20)).Children(func() {
 				for i := range ly.Lines {

@@ -411,13 +411,13 @@ func (s *Shell) albumBody(st *albumState, dm *ui.Memo[*albumData]) {
 						hideArtists:  singleArtistAlbum(a, t),
 						hideAlbum:    true,
 						wrapTitle:    true,
-						current:      v.current,
-						playing:      v.playing,
-						pending:      v.pending,
+						current:      fixed(v.current),
+						playing:      fixed(v.playing),
+						pending:      fixed(v.pending),
 						onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
 						onAddToQueue: s.addToQueue,
 						playsRoom:    room,
-						plays:        v.plays,
+						plays:        fixed(v.plays),
 					})
 				})
 			})
@@ -642,8 +642,8 @@ func (s *Shell) albumHero(a *types.Album, totalMs, count int, own *history.Own, 
 	header := ui.Row().Key("header").Style(style.Margin(0, 0, 32, 0), style.Gap(gap), style.Align(style.Stretch))
 	// The header's onContextMenu, which a right-click on the artist links
 	// and on Play bubbles to as well (aria.fm-i24e.19.48).
-	menu := func(el ui.Element) { s.openMenu(el, func() []menuItem { return s.albumPageMenu(a) }) }
-	whenRightClicked(header, func() { menu(header) })
+	menu := func(at ui.Point) { s.openMenu(at, func() []menuItem { return s.albumPageMenu(a) }) }
+	s.onRightClick(header, menu)
 	header.Children(func() {
 		ui.Box().Style(style.Width(cover), style.Height(cover), style.NoShrink(true), style.Radius(rounded), style.Overflow(style.Clip),
 			style.Background(s.color(func() style.Color { return k.Secondary })),
@@ -678,10 +678,10 @@ func (s *Shell) albumHero(a *types.Album, totalMs, count int, own *history.Own, 
 			), " · "))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })), style.FontFeatures("tnum")))
 			// The listener's own plays of the album, in the room beside
 			// the cover (aria.fm-wl67.8).
-			s.ownRow(own, a.Name, s.albumOwnRoom())
+			s.ownRow(fixed(own), a.Name, bind(s, s.albumOwnRoom))
 			ui.Row().Style(style.Margin(12, 0, 0, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				play := s.playButton(a.URI)
-				whenRightClicked(play, func() { menu(play) })
+				s.onRightClick(play, menu)
 			})
 		})
 	})
@@ -694,7 +694,7 @@ func (s *Shell) albumHero(a *types.Album, totalMs, count int, own *history.Own, 
 // it takes (aria.fm-i24e.19.39).
 //
 // menu opens the header's menu at a link, for a right-click on one.
-func (s *Shell) heroArtists(as []types.Artist, menu func(el ui.Element)) {
+func (s *Shell) heroArtists(as []types.Artist, menu func(at ui.Point)) {
 	k := &s.k
 	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
 	// and the comma after it are one item, so a line never starts with a
@@ -709,7 +709,7 @@ func (s *Shell) heroArtists(as []types.Artist, menu func(el ui.Element)) {
 					s.hintArtist(a)
 					s.navArtist(a.ID)
 				}))
-				whenRightClicked(b, func() { menu(b) })
+				s.onRightClick(b, menu)
 				// Under the pointer the link warms the artist's page, once
 				// as it comes (warm.go).
 				b.OnHover(func(in bool) {

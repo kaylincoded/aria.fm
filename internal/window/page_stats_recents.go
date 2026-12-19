@@ -33,7 +33,7 @@ type statsFeed struct {
 	// asked for. immediate is that the next change of text is the page's
 	// own, or a clearing, which is read at once; wait cancels the pause
 	// that waits out the typing.
-	text      *ui.Signal[string]
+	text      string
 	immediate bool
 	wait      func()
 	sent      string
@@ -55,9 +55,6 @@ type statsFeed struct {
 
 // mount makes the feed's signals, on the main thread, once.
 func (f *statsFeed) mount() {
-	if f.text == nil {
-		f.text = ui.NewSignal("")
-	}
 	if f.scroll == nil {
 		f.scroll = ui.NewScrollState()
 	}
@@ -66,9 +63,9 @@ func (f *statsFeed) mount() {
 // setText puts text in the filter as the page's own change, which the
 // feed reads at once.
 func (f *statsFeed) setText(text string) {
-	if f.text.Peek() != text {
+	if f.text != text {
 		f.immediate = true
-		f.text.Set(text)
+		f.text = text
 	}
 }
 
@@ -198,7 +195,7 @@ func (s *Shell) statsRecents(st *statsState) {
 	// The search waits out the typing, as Search does; the page's own
 	// change and a cleared field are read at once.
 	first := true
-	ui.Watch(func() string { return strings.TrimSpace(f.text.Get()) }, func(text, _ string) {
+	ui.Watch(bind(s, func() string { return strings.TrimSpace(f.text) }), func(text, _ string) {
 		defer func() { first = false }()
 		if f.wait != nil {
 			f.wait()
@@ -220,7 +217,7 @@ func (s *Shell) statsRecents(st *statsState) {
 		default:
 			f.wait = ui.Current().After(searchDebounce, s.act(func() {
 				f.wait = nil
-				if strings.TrimSpace(f.text.Peek()) == text {
+				if strings.TrimSpace(f.text) == text {
 					send()
 				}
 			}))
@@ -335,14 +332,16 @@ func (s *Shell) statsFilter(f *statsFeed) {
 			f.wait()
 			f.wait = nil
 		}
-		f.immediate = f.text.Peek() != ""
+		// The field has cleared the text by now: the change the feed
+		// reads next is the clearing, at once.
+		f.immediate = true
 		if f.sent != "" {
 			f.sent, f.pages = "", 1
 			f.scroll.ScrollTo(0, 0)
 		}
 	})
 	field := func() {
-		s.filterField("stats-filter", "history-filter", "Filter history", f.text, &f.box, cleared, nil)
+		s.filterField("stats-filter", "history-filter", "Filter history", &f.text, &f.box, cleared, nil)
 	}
 	ui.DynamicOn(s.statsSM(), func(sm bool) {
 		if !sm {
@@ -462,9 +461,9 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 	muted := s.color(func() style.Color { return k.MutedForeground })
 	track := func() *types.Track { return playTrack(s, p) }
 	// The row's menu, at the row or at one of its links.
-	menu := func(el ui.Element) {
+	menu := func(at ui.Point) {
 		id, tc := p.ID, *track()
-		s.openMenu(el, func() []menuItem {
+		s.openMenu(at, func() []menuItem {
 			return append(s.trackMenu(&tc), menuSep(), menuItem{
 				label: "Remove from history", icon: "trash-2", danger: true,
 				onSelect: func() { remove(id) },
@@ -479,7 +478,7 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 		OnClick(s.act(func() {
 			s.playTrackList(statsFeedURIs(rows(), lr.Index()), p.TrackRef)
 		}))
-	s.statsMenuPress(row, func() { menu(row) })
+	s.onRightClick(row, menu)
 	albumID := track().Album.ID
 	row.Children(func() {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(14), style.Align(style.Center)).Children(func() {
@@ -505,7 +504,7 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 			// (aria.fm-0hrx.31).
 			ui.Column().Style(style.Grow(3), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 				if albumID == "" {
-					s.rowTitle(p.TrackName, trackRowOpts{}, k.Foreground, false)
+					s.rowTitle(p.TrackName, trackRowOpts{}, s.tokenOf(&k.Foreground), false)
 				} else {
 					// Sized to its text, so the space beside a short title
 					// still plays the row; a button keeps its size by
@@ -526,15 +525,15 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 								s.act(func() { s.warmAlbum(albumID) })()
 							}
 						})
-					s.statsMenuPress(b, func() { menu(b) })
+					s.onRightClick(b, menu)
 					b.Children(func() {
 						ui.DynamicOn(hovered.Get, func(hover bool) {
-							s.rowTitle(p.TrackName, trackRowOpts{}, k.Foreground, hover)
+							s.rowTitle(p.TrackName, trackRowOpts{}, s.tokenOf(&k.Foreground), hover)
 						})
 					})
 				}
-				s.artistLinks("artists", track().Artists, k.MutedForeground, "",
-					func(el ui.Element, _ *types.Artist) { s.act(func() { menu(el) })() })
+				s.artistLinks("artists", track().Artists, s.tokenOf(&k.MutedForeground), "",
+					func(at ui.Point, _ *types.Artist) { menu(at) })
 			})
 			// Where it was played from ends the row, from sm.
 			ui.Show(s.statsSM(), func() {

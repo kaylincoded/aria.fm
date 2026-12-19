@@ -121,13 +121,25 @@ func (s *Shell) openMenu(at ui.Point, build func() []menuItem) {
 	}
 }
 
-// onRightClick runs fn with the pointer's place in the window as the
-// secondary button presses el, where v0.11 asked RightClicked each frame,
-// and wraps it as s.act does. It returns el.
+// onRightClick runs fn with the pointer's place in the window on a click
+// of el with the secondary button, wrapped as s.act does, and returns el.
+// It is v0.11's RightClicked: a secondary press of el released inside it,
+// not canceled, while el is not disabled (aria.fm-gt8g).
 func (s *Shell) onRightClick(el ui.Element, fn func(at ui.Point)) ui.Element {
+	down := false
 	return el.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerPress && ev.Button == 1 {
-			s.act(func() { fn(ev.Window) })()
+		switch {
+		case ev.Kind == ui.PointerPress && ev.Button == 1:
+			down = true
+		case ev.Kind == ui.PointerCancel:
+			down = false
+		case ev.Kind == ui.PointerRelease && ev.Button == 1:
+			was := down
+			down = false
+			b := el.Bounds()
+			if was && ev.X >= 0 && ev.Y >= 0 && ev.X < b.W && ev.Y < b.H {
+				s.act(func() { fn(ev.Window) })()
+			}
 		}
 	})
 }

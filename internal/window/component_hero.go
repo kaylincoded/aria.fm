@@ -173,13 +173,14 @@ func (s *Shell) heroBackdrop(r func() route) {
 			// the cover so only the bright accent pools add colored light.
 			// It holds its colors while a new cover's palette resolves.
 			ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH)).Children(func() {
-				ui.DynamicOn(pal, func(hp heroPalette) {
-					if hp.ok {
-						s.shaderBackdrop("hero", &hp.p, shaderScreen, shaderOpacity)
-						return
+				// One field follows the palette, so a new cover's colors
+				// glide in rather than the field starting over.
+				s.shaderBackdrop("hero", func() *palette {
+					if hp := pal(); hp.ok {
+						return &hp.p
 					}
-					s.shaderBackdrop("hero", nil, shaderScreen, shaderOpacity)
-				})
+					return nil
+				}, shaderScreen, shaderOpacity)
 			})
 			// Scrim for text legibility (aria.fm-6al): full mood behind the
 			// header, deepening to the page background. The upper stops are

@@ -166,9 +166,9 @@ func (s *Shell) playlistBody(st *playlistState, dm *ui.Memo[*playlistData]) {
 			v := row.ver.(detailTrack)
 			s.trackRow("row", t, trackRowOpts{
 				wrapTitle:    true,
-				current:      v.current,
-				playing:      v.playing,
-				pending:      v.pending,
+				current:      fixed(v.current),
+				playing:      fixed(v.playing),
+				pending:      fixed(v.pending),
 				onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
 				onAddToQueue: s.addToQueue,
 			})
@@ -194,14 +194,14 @@ func (s *Shell) playlistHero(p *types.Playlist, totalMs, count int) {
 	header := ui.Row().Key("header").Style(style.Margin(0, 0, 32-listGap, 0), style.Gap(gap), style.Align(style.Stretch))
 	// The header's onContextMenu, which a right-click on Play bubbles to
 	// as well (aria.fm-i24e.19.48).
-	menu := func(el ui.Element) {
-		s.openMenu(el, func() []menuItem {
+	menu := func(at ui.Point) {
+		s.openMenu(at, func() []menuItem {
 			return s.playlistMenu(p,
 				func() { s.editPlaylist(p) },
 				func() { s.deletePlaylist(p) })
 		})
 	}
-	whenRightClicked(header, func() { menu(header) })
+	s.onRightClick(header, menu)
 	header.Children(func() {
 		ui.Row().Style(style.Width(cover), style.Height(cover), style.NoShrink(true), style.Radius(rounded), style.Overflow(style.Clip),
 			style.Background(s.color(func() style.Color { return k.Secondary })),
@@ -242,7 +242,7 @@ func (s *Shell) playlistHero(p *types.Playlist, totalMs, count int) {
 			), " · "))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })), style.FontFeatures("tnum"))
 			ui.Row().Style(style.Margin(12, 0, 0, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				play := s.playButton(p.URI)
-				whenRightClicked(play, func() { menu(play) })
+				s.onRightClick(play, menu)
 			})
 		})
 	})

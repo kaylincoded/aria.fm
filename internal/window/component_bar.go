@@ -55,30 +55,6 @@ func (s *Shell) inkOf(rest, hover func() style.Color) style.Attr {
 	})
 }
 
-// warmOnHover runs warm while el is under the pointer, and again as the
-// state changes while it is, as the v0.11 view ran it every hovered frame:
-// a warm that lands its album then fetches the cover (warm.go).
-func (s *Shell) warmOnHover(el ui.Element, warm func()) {
-	hov := ui.NewSignal(false)
-	el.OnHover(hov.Set)
-	ui.Effect(func() {
-		if hov.Get() {
-			s.follow()
-			warm()
-		}
-	})
-}
-
-// onRightClick runs fn, as a handler, on a click of el with the secondary
-// button: the v0.11 RightClicked (aria.fm-gt8g).
-func (s *Shell) onRightClick(el ui.Element, fn func()) {
-	el.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerRelease && ev.Button == 1 {
-			s.act(fn)()
-		}
-	})
-}
-
 // The bar's side cells' widths by breakpoint: fixed and unshrinking from
 // md, and below it the left cell grows into what the transport leaves.
 var (
@@ -217,14 +193,14 @@ func (s *Shell) nowPlayingBar() {
 							s.hintAlbum(&t.Album)
 							s.navAlbum(t.Album.ID)
 						}))
-						s.onRightClick(title, func() { s.openTrackMenu(title, last()) })
-						s.warmOnHover(title, func() { s.warmAlbum(last().Album.ID) })
+						s.onRightClick(title, func(at ui.Point) { s.openTrackMenu(at, last()) })
+						s.whileHovered(title, func() { s.warmAlbum(last().Album.ID) })
 						title.Children(func() {
 							textSM.on(ui.Text(s.text(func() string { return last().Name }))).Style(style.SingleLine(true), style.MinWidth(0), style.GroupHover(style.Underline(true)))
 						})
 						ui.DynamicOn(uri, func(string) {
 							t := ui.Untrack(last)
-							s.artistLinks("bar-artist", t.Artists, theme.WithAlpha(k.MutedForeground, 0.8), "", s.openArtistMenu)
+							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", s.openArtistMenu)
 						})
 					})
 					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle)
@@ -313,8 +289,8 @@ func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 		s.hintAlbum(&t.Album)
 		s.navAlbum(t.Album.ID)
 	}))
-	s.onRightClick(art, func() { s.openAlbumMenu(art, &last().Album) })
-	s.warmOnHover(art, func() { s.warmAlbum(last().Album.ID) })
+	s.onRightClick(art, func(at ui.Point) { s.openAlbumMenu(at, &last().Album) })
+	s.whileHovered(art, func() { s.warmAlbum(last().Album.ID) })
 	bmp := bind(s, func() *ui.Bitmap { return s.art.get(artURL(last().Album.Images, "small")) })
 	art.Children(func() {
 		// The fade is the button's, which stands in both states, so it
@@ -395,12 +371,12 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 				if v.on {
 					label = "Disable shuffle"
 				}
-				s.toggle("shuffle", "shuffle", label, v.on, 14, v.off).Style(controlSpring()).OnClick(s.act(func() {
+				s.toggle("shuffle", fixed("shuffle"), fixed(label), fixed(v.on), 14, fixed(v.off)).Style(controlSpring()).OnClick(s.act(func() {
 					s.setShuffle(!s.st.shuffle)
 				}))
 			})
 		})
-		s.glyph("previous", "skip-back", "Previous", 18, theme.WithAlpha(k.Foreground, 0.8), true).Disabled(off).
+		s.glyph("previous", "skip-back", "Previous", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Disabled(off).
 			Style(style.Opacity(dimmed), controlSpring()).OnClick(s.act(func() {
 			s.runQuiet("previous", s.b.Previous)
 		}))
@@ -431,19 +407,19 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 			ui.Icon(glyph).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
 		})
 		// Hovering it names what it goes to (aria.fm-0hrx.15).
-		s.glyph("next", "skip-forward", "Next", 18, theme.WithAlpha(k.Foreground, 0.8), true).Tooltip(s.text(s.nextTip)).
+		s.glyph("next", "skip-forward", "Next", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Tooltip(s.text(s.nextTip)).
 			Disabled(off).Style(style.Opacity(dimmed), controlSpring()).OnClick(s.act(func() {
 			s.runQuiet("next", s.b.Next)
 		}))
 		ui.Show(md, func() {
 			ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: m.shown(s).repeat, off: off()} }), func(v barToggle) {
-				s.toggle("repeat", repeatGlyph(v.repeat), "Repeat "+orOff(v.repeat), repeatOn(v.repeat), 14, v.off).Style(controlSpring()).OnClick(s.act(func() {
+				s.toggle("repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 14, fixed(v.off)).Style(controlSpring()).OnClick(s.act(func() {
 					s.cycleRepeat()
 				}))
 			})
 		}, func() {
 			ui.DynamicOn(s.when(func() bool { return s.moreOpen }), func(open bool) {
-				s.toggle("more", "more-horizontal", "More controls", open, 18, false).Style(controlSpring()).OnClick(s.act(func() {
+				s.toggle("more", fixed("more-horizontal"), fixed("More controls"), fixed(open), 18, nil).Style(controlSpring()).OnClick(s.act(func() {
 					s.moreOpen = !s.moreOpen
 				}))
 			})
@@ -469,12 +445,12 @@ func (s *Shell) moreSheet(parked func() bool) {
 				if v.on {
 					label = "Disable shuffle"
 				}
-				s.toggle("sheet-shuffle", "shuffle", label, v.on, 16, v.off).Style(style.Padding(8)).OnClick(s.act(func() {
+				s.toggle("sheet-shuffle", fixed("shuffle"), fixed(label), fixed(v.on), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
 					s.setShuffle(!s.st.shuffle)
 				}))
 			})
 			ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: s.st.repeat, off: parked()} }), func(v barToggle) {
-				s.toggle("sheet-repeat", repeatGlyph(v.repeat), "Repeat "+orOff(v.repeat), repeatOn(v.repeat), 16, v.off).Style(style.Padding(8)).OnClick(s.act(func() {
+				s.toggle("sheet-repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
 					s.cycleRepeat()
 				}))
 			})
@@ -830,7 +806,7 @@ func (s *Shell) muteButton(pad float32) {
 		if muted {
 			glyph, label = "volume-x", "Unmute"
 		}
-		s.glyphPad("mute", glyph, label, 14, pad, s.k.MutedForeground).Style(style.NoShrink(true)).OnClick(s.act(func() {
+		s.glyphPad("mute", glyph, label, 14, pad, s.tokenOf(&s.k.MutedForeground)).Style(style.NoShrink(true)).OnClick(s.act(func() {
 			s.toggleMute()
 		}))
 	})

@@ -335,7 +335,7 @@ func (s *Shell) reportHeader() {
 			textXS.on(ui.Text("It goes to aria.fm's issue tracker and nowhere else. No account needed.")).
 				Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 		})
-		s.glyphPad("report-close", "x", "Close the report", 16, 4, theme.WithAlpha(k.MutedForeground, 0.8)).OnClick(s.act(s.closeReport))
+		s.glyphPad("report-close", "x", "Close the report", 16, 4, s.tokenAlpha(&k.MutedForeground, 0.8)).OnClick(s.act(s.closeReport))
 	})
 }
 

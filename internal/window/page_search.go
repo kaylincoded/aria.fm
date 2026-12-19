@@ -528,7 +528,7 @@ func (s *Shell) searchField(p *searchState, query *ui.Signal[string], autoFocus 
 		}
 		ui.Show(s.when(func() bool { return p.focused || p.query != "" }), func() {
 			// right-2 against the field's own pl-9/pr-9 inset.
-			s.glyphPad("clear-search", "x", "Clear search", 14, 4, k.MutedForeground).Style(style.Margin(0, -4, 0, 0)).OnClick(s.act(func() {
+			s.glyphPad("clear-search", "x", "Clear search", 14, 4, s.tokenOf(&k.MutedForeground)).Style(style.Margin(0, -4, 0, 0)).OnClick(s.act(func() {
 				query.Set("")
 				p.query, p.typedAt = "", c.Now()
 				field.Focus()

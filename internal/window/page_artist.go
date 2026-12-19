@@ -403,7 +403,7 @@ func (s *Shell) artistSections(st *artistState, rows []artistRow, d *artistData)
 // makes it again when they change.
 func (s *Shell) artistHeader(a *types.Artist, listeners int64, own *history.Own) {
 	hdr := ui.Column().Key("header").Style(style.Padding(44, 24, 20, 24))
-	whenRightClicked(hdr, func() { s.openArtistMenu(hdr, a) })
+	s.onRightClick(hdr, func(at ui.Point) { s.openArtistMenu(at, a) })
 	// The header's padding either side, and the gutter the list keeps for
 	// its scrollbar.
 	room := s.pageWidth() - 48 - scrollGutter
@@ -770,13 +770,13 @@ func (s *Shell) popularSection(st *artistState, a *types.Artist, top []types.Tra
 						wrapTitle:    true,
 						trackNumber:  i + 1,
 						hideArtists:  true,
-						current:      v.current,
-						playing:      v.playing,
-						pending:      v.pending,
+						current:      fixed(v.current),
+						playing:      fixed(v.playing),
+						pending:      fixed(v.pending),
 						onPlay:       func(uri string) { s.playTrackList(uris, uri) },
 						onAddToQueue: s.addToQueue,
 						playsRoom:    room,
-						plays:        v.plays,
+						plays:        fixed(v.plays),
 					})
 				}
 			})
@@ -845,7 +845,7 @@ func (s *Shell) artistAlbumCard(key string, a *types.Album) {
 		s.hintAlbum(a)
 		s.navAlbum(a.ID)
 	}))
-	whenRightClicked(card, func() { s.openAlbumMenu(card, a) })
+	s.onRightClick(card, func(at ui.Point) { s.openAlbumMenu(at, a) })
 	pending := s.when(func() bool { return s.pendingPlayURI != "" && s.pendingPlayURI == a.URI })
 	card.Children(func() {
 		cover := ui.Box().Key("cover").Style(style.AspectRatio(1), style.Radius(rounded), style.Overflow(style.Clip),
@@ -950,7 +950,7 @@ func (s *Shell) relatedArtistCard(key string, a *types.Artist) {
 		s.hintArtist(a)
 		s.navArtist(a.ID)
 	}))
-	whenRightClicked(b, func() { s.openArtistMenu(b, a) })
+	s.onRightClick(b, func(at ui.Point) { s.openArtistMenu(at, a) })
 	b.Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
 			avatar := ui.Box().Key("avatar").Style(style.AspectRatio(1), style.Radius(roundFull), style.Overflow(style.Clip),

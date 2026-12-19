@@ -228,11 +228,11 @@ func (s *Shell) datesPanel(d *datePicker, sh datesShape, size ui.Reader[ui.Size]
 		earliest := first.IsZero() || month.Year() > first.Year() || month.Year() == first.Year() && month.Month() > first.Month()
 		latest := month.Year() < today.Year() || month.Year() == today.Year() && month.Month() < today.Month()
 		ui.Row().Key("dates-month").Style(style.Height(step), style.Gap(8), style.Align(style.Center)).Children(func() {
-			s.statsStep("dates-earlier", "Earlier month", "chevron-left", step, !earliest, s.act(func() {
+			s.statsStep("dates-earlier", "Earlier month", "chevron-left", step, fixed(!earliest), s.act(func() {
 				d.month = month.AddDate(0, -1, 0)
 			}))
 			textSM.on(ui.Text(month.Format("January 2006"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
-			s.statsStep("dates-later", "Later month", "chevron-right", step, !latest, s.act(func() {
+			s.statsStep("dates-later", "Later month", "chevron-right", step, fixed(!latest), s.act(func() {
 				d.month = month.AddDate(0, 1, 0)
 			}))
 		})

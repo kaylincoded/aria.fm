@@ -21,17 +21,6 @@ import (
 
 const gib = 1024 * 1024 * 1024
 
-// tokenOf is a theme token as a binding, and tokenAlpha one at an alpha:
-// the tokens move while a theme fades in, so the colors here follow them
-// (aria.fm-gt8g). c points at a field of s.k.
-func (s *Shell) tokenOf(c *mygostyle.Color) func() mygostyle.Color {
-	return s.color(func() mygostyle.Color { return *c })
-}
-
-func (s *Shell) tokenAlpha(c *mygostyle.Color, a float32) func() mygostyle.Color {
-	return s.color(func() mygostyle.Color { return theme.WithAlpha(*c, a) })
-}
-
 // repaintOn repaints el, whose Draw reads the Shell's state as it paints,
 // on every revision: Draw follows no signal of its own.
 func (s *Shell) repaintOn(el ui.Element) {
@@ -216,7 +205,7 @@ func (s *Shell) cacheSlider(p *prefs) {
 	busy := s.when(func() bool { return p.busy })
 	sl := ui.SliderBase(fieldSignal(s, &p.draftGiB), 0, 50, ui.SliderOptions{Step: 1}).Key("cache-limit").Style(mygostyle.Height(16), mygostyle.Padding(0, 8, 0, 8)).
 		Label("Audio cache limit").Disabled(busy).DimDisabled(false)
-	modifiedArrow(sl, func(d float64) {
+	onModifiedArrow(sl, func(d float64) {
 		s.act(func() {
 			if !p.busy {
 				p.draftGiB = stepSlider(p.draftGiB, d, 1, 0, 50)
@@ -897,7 +886,7 @@ func (s *Shell) eqFader(p *prefs, i int, label string) {
 		pt.Fill(ui.Rect{X: x - 6, Y: y0 + h*(1-to-from) + h/2 - 6, W: 12, H: 12}, k.Foreground, 6)
 	})
 	s.repaintOn(sl)
-	modifiedArrow(sl, func(d float64) {
+	onModifiedArrow(sl, func(d float64) {
 		s.act(func() { set(stepSlider(gain(), d, 0.5, -12, 12)) })()
 	})
 }

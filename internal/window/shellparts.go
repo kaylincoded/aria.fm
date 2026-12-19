@@ -118,8 +118,6 @@ type contentView struct {
 	recorded int
 	// dates is the calendar that chooses dates (component_datepicker.go).
 	dates datePicker
-	// gutters are the scrollers gutterWhileOverflowing keeps (component_chrome.go).
-	gutters map[string]*overflowScroll
 	// focus is the album row the next album page centers once
 	// (hintFocusTrack, page_album.go).
 	focus focusTrack

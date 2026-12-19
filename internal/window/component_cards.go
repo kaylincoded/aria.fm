@@ -57,7 +57,12 @@ func cardsAcross(room, gap float32) int {
 // item i as the row is made (aria.fm-gt8g). Only the rows in view are
 // made, so a tab opening asks for only their covers, which the v0.11 grid
 // had to hold back on its first frame (aria.fm-i24e.24).
-func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int), empty func()) {
+//
+// st, when not nil, keeps the grid's place across its remakes. The grid
+// takes the keyboard focus, as v0.11's list did, and is returned so the
+// Library's Escape can hand it there (takeListFocus); the empty state is
+// made inside it, as v0.11 made it, so the list stands whatever the count.
+func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int), empty func(), st *ui.ScrollState) ui.Element {
 	type gridRow struct {
 		start, cols, filled int
 		keys                string
@@ -79,22 +84,27 @@ func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int),
 	padX := func() float32 { s.follow(); return libraryPadX(s.winW) }
 	pad := style.Of(style.PaddingTop(4), style.PaddingBottom(24),
 		style.PaddingLeft(padX), style.PaddingRight(func() float32 { return padX() + scrollGutter }))
-	ui.Show(s.when(func() bool { return n() == 0 && empty != nil }), func() {
-		ui.Column().Style(style.Grow(1), pad, style.Gap(cardGap)).Children(empty)
-	}, func() {
-		ui.List(rows, func(r gridRow) string { return r.keys }, func(r gridRow, _ ui.ListRow) {
-			ui.Row().Style(style.Gap(cardGap), style.Align(style.Start), style.Width(style.Fill)).Children(func() {
-				for col := range r.cols {
-					i := r.start + col
-					ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-						if col < r.filled {
-							card(i)
-						}
-					})
-				}
-			})
-		}).Style(style.Grow(1), pad, style.Gap(cardGap))
+	list := ui.List(rows, func(r gridRow) string { return r.keys }, func(r gridRow, _ ui.ListRow) {
+		ui.Row().Style(style.Gap(cardGap), style.Align(style.Start), style.Width(style.Fill)).Children(func() {
+			for col := range r.cols {
+				i := r.start + col
+				ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+					if col < r.filled {
+						card(i)
+					}
+				})
+			}
+		})
+	}).Style(style.Grow(1), pad, style.Gap(cardGap))
+	if st != nil {
+		list.TrackScroll(st)
+	}
+	list.Focusable().Children(func() {
+		if empty != nil {
+			ui.Show(s.when(func() bool { return n() == 0 }), empty)
+		}
 	})
+	return list.Element
 }
 
 // cardRows is Grid for a page that holds its own scroll and knows its

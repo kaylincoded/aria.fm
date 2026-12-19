@@ -373,9 +373,9 @@ func (s *Shell) statsTopArtist(label string, it *history.TopItem, side float32) 
 		}
 		s.navArtist(id)
 	}))
-	s.statsMenuPress(b, func() {
+	s.onRightClick(b, func(at ui.Point) {
 		if ar := s.statsArtistOf(id); ar != nil {
-			s.openArtistMenu(b, ar)
+			s.openArtistMenu(at, ar)
 		}
 	})
 }
@@ -392,9 +392,9 @@ func (s *Shell) statsTopAlbum(label string, it *history.TopItem, side float32) {
 		}
 		s.navAlbum(id)
 	}))
-	s.statsMenuPress(b, func() {
+	s.onRightClick(b, func(at ui.Point) {
 		if al := s.statsAlbum(id); al != nil {
-			s.openAlbumMenu(b, al)
+			s.openAlbumMenu(at, al)
 		}
 	})
 }
@@ -405,9 +405,9 @@ func (s *Shell) statsTopTrack(label string, it *history.TopItem, tracks []histor
 	b.OnClick(s.act(func() {
 		s.playTrackList(statsTrackURIs(tracks), it.Ref)
 	}))
-	s.statsMenuPress(b, func() {
+	s.onRightClick(b, func(at ui.Point) {
 		t := statsTrack(s, it)
-		s.openMenu(b, func() []menuItem { return s.trackMenu(t) })
+		s.openMenu(at, func() []menuItem { return s.trackMenu(t) })
 	})
 }
 

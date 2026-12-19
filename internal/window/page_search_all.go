@@ -258,9 +258,9 @@ func (s *Shell) searchTrackRow(key string, t *types.Track) {
 		return rowState{current: cur, playing: cur && s.st.playing, pending: s.pendingPlayURI == t.URI}
 	}), func(st rowState) {
 		s.trackRow(key, t, trackRowOpts{
-			current:      st.current,
-			playing:      st.playing,
-			pending:      st.pending,
+			current:      fixed(st.current),
+			playing:      fixed(st.playing),
+			pending:      fixed(st.pending),
 			onPlay:       func(uri string) { s.act(func() { s.playTrack(uri, t.Album.URI) })() },
 			onAddToQueue: func(uri string) { s.act(func() { s.addToQueue(uri) })() },
 		})
@@ -394,25 +394,20 @@ func (s *Shell) searchTopCard(g *groupedResults, query string) {
 		s.openTopResult(g, query)
 	}))
 	// A right-click opens the card's own menu.
-	b.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind != ui.PointerPress || ev.Button != 1 {
-			return
+	s.onRightClick(b, func(at ui.Point) {
+		switch kind {
+		case "artist":
+			s.openArtistMenu(at, &g.artists[0])
+		case "track":
+			s.openTrackMenu(at, &g.tracks[0])
+		case "album":
+			s.openAlbumMenu(at, &g.albums[0])
+		case "playlist":
+			pl := &g.playlists[0]
+			s.openMenu(at, func() []menuItem {
+				return s.playlistMenu(pl, func() { s.editPlaylist(pl) }, func() { s.deletePlaylist(pl) })
+			})
 		}
-		s.act(func() {
-			switch kind {
-			case "artist":
-				s.openArtistMenu(b, &g.artists[0])
-			case "track":
-				s.openTrackMenu(b, &g.tracks[0])
-			case "album":
-				s.openAlbumMenu(b, &g.albums[0])
-			case "playlist":
-				pl := &g.playlists[0]
-				s.openMenu(b, func() []menuItem {
-					return s.playlistMenu(pl, func() { s.editPlaylist(pl) }, func() { s.deletePlaylist(pl) })
-				})
-			}
-		})()
 	})
 	// The playing color is the playing track's, here as on its row.
 	ink := s.color(func() style.Color {

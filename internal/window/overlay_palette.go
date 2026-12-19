@@ -197,7 +197,7 @@ func (s *Shell) paletteView(p *paletteState) {
 			// wait, so the palette asks for them itself. They fire over an
 			// open row menu as well, which only swallows the keys it uses
 			// (MENU_KEYS).
-			s.overlayChords(panel)
+			s.overlayChords(onElement(panel))
 			// Escape closes the palette — but the menu, built after it, is
 			// the overlay on top and takes the key first, so one press never
 			// closes both.
@@ -267,7 +267,7 @@ func (s *Shell) paletteInput(p *paletteState, query *ui.Signal[string]) {
 			// right-2.5 against the field's pr-10, and absolute: its 22px
 			// are over the field's 20px line, not a reason for the band to
 			// grow by the difference.
-			s.glyphPad("palette-clear", "x", "Clear search", 14, 4, k.MutedForeground).Style(style.Margin(-1, -6, -1, 0)).OnClick(s.act(func() {
+			s.glyphPad("palette-clear", "x", "Clear search", 14, 4, s.tokenOf(&k.MutedForeground)).Style(style.Margin(-1, -6, -1, 0)).OnClick(s.act(func() {
 				query.Set("")
 				p.query, p.typedAt, p.userNav = "", c.Now(), false
 				field.Focus()
@@ -387,9 +387,10 @@ func (s *Shell) paletteList(p *paletteState) {
 	// over it, ending 6 above it where its margin takes the place of the
 	// list's bottom padding (aria.fm-i24e.23).
 	list := ui.ScrollView()
+	gutter := s.gutterWhileOverflowing("palette-list", list)
 	list.Style(style.Dynamic(bind(s, func() style.Attr {
 		h := size.Get().Height * 0.52
-		end := 8 + s.gutterWhileOverflowing("palette-list", list)
+		end := 8 + gutter()
 		if hasExit() {
 			return style.Of(style.MaxHeight(h-paletteExitH), style.Padding(8, 8, 6, 8), style.PaddingEnd(end))
 		}
@@ -494,11 +495,7 @@ func (s *Shell) paletteRow(p *paletteState, r paletteRow, refs *paletteRefs) {
 		}
 	}))
 	if r.menu != nil {
-		row.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 1 {
-				s.act(func() { s.openMenu(row, r.menu) })()
-			}
-		})
+		s.onRightClick(row, func(at ui.Point) { s.openMenu(at, r.menu) })
 	}
 	// The query the title emphasizes, which only the library group's rows
 	// follow.
@@ -531,11 +528,11 @@ func (s *Shell) paletteRow(p *paletteState, r paletteRow, refs *paletteRefs) {
 			// The verbs belong to the selected row alone (P9).
 			shown := style.Opacity(func() float32 { return dim(!selected(), 0) })
 			if r.onPlay != nil {
-				s.glyphPad("play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, k.MutedForeground).Style(shown).
+				s.glyphPad("play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, s.tokenOf(&k.MutedForeground)).Style(shown).
 					OnClick(s.act(func() { s.runPalette(r.onPlay) }))
 			}
 			if r.onQueue != nil {
-				s.glyphPad("queue", "list-plus", "Add to queue", 15, 6, k.MutedForeground).Style(shown).
+				s.glyphPad("queue", "list-plus", "Add to queue", 15, 6, s.tokenOf(&k.MutedForeground)).Style(shown).
 					OnClick(s.act(func() { s.runPalette(r.onQueue) }))
 			}
 		})
@@ -573,8 +570,8 @@ func (s *Shell) paletteRowText(r *paletteRow, q string) {
 		// that don't fit give way to an ellipsis (artistLinks) where the
 		// row's edge used to cut them (aria.fm-i24e.23).
 		ui.Column().Key("by").Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
-			s.artistLinks("artists", r.artists, k.MutedForeground, q,
-				func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
+			s.artistLinks("artists", r.artists, s.tokenOf(&k.MutedForeground), q,
+				func(at ui.Point, _ *types.Artist) { s.openMenu(at, r.menu) })
 		})
 	})
 }

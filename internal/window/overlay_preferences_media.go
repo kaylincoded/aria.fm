@@ -14,14 +14,17 @@ func (s *Shell) mediaControlsRow(p *prefs) {
 		return
 	}
 	const title = "Show in the system's media controls"
-	on := p.settings.UI.MediaControls
 	s.prefsRow("media-controls", title,
 		"The song, its artwork and play, pause and skip, in the desktop's own media panel and on media keys.", func() {
-			if s.toggleSwitch("media-controls-toggle", on, title) && p.loaded {
+			s.toggleSwitch("media-controls-toggle", func() bool { return p.settings.UI.MediaControls }, title, func() {
+				if !p.loaded {
+					return
+				}
+				on := p.settings.UI.MediaControls
 				p.settings.UI.MediaControls = !on
 				s.prefsSave("SetMediaControls", "Couldn't save setting",
 					func() { p.settings.UI.MediaControls = on },
 					func() error { return s.b.SetMediaControls(!on) })
-			}
+			})
 		})
 }

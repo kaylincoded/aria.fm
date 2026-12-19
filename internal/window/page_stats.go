@@ -202,12 +202,6 @@ func statsMeasure(text string, px float32, weight int) float32 {
 	return ui.ShapeText(text, st, 0).Width
 }
 
-// statsMenuPress opens a menu on a press of the secondary button, as a
-// handler: open changes the Shell's state.
-func (s *Shell) statsMenuPress(el ui.Element, open func()) {
-	el.OnMenuPress(func(ui.Point) { s.act(open)() })
-}
-
 // statsMoves is what makes a Stats page read the log again: the nav's
 // moves, the plays recorded, and whether the page is the one in front.
 type statsMoves struct {
@@ -651,9 +645,7 @@ func (s *Shell) statsFrame(st *statsState, side, controls, body func()) {
 // statsTab is one of the page's tabs: the Library's pill, lit while its
 // tab is in front, and pick run on a click.
 func (s *Shell) statsTab(st *statsState, key, label, tab string, pick func()) {
-	ui.DynamicOn(s.when(func() bool { return st.tab == tab }), func(on bool) {
-		s.tabPill(key, label, on).OnClick(s.act(pick))
-	})
+	s.tabPill(key, label, s.when(func() bool { return st.tab == tab })).OnClick(s.act(pick))
 }
 
 // statsGroup is a bordered set of choices of which one is on.
@@ -1272,7 +1264,7 @@ func (s *Shell) statsArtistOf(id string) *types.Artist {
 func (s *Shell) statsCover(url func() string, alt string, radius float32, glyph string) {
 	k := &s.k
 	ui.DynamicOn(bind(s, url), func(u string) {
-		s.cardCover(u, alt, radius, false, false, func() {
+		s.cardCover(u, alt, radius, false, func() {
 			ui.Icon(thinIcon(glyph, 1.25)).Style(style.FontSize(28), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
 		})
 	})
@@ -1297,9 +1289,9 @@ func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 			}
 			s.navArtist(id)
 		}))
-		s.statsMenuPress(b, func() {
+		s.onRightClick(b, func(at ui.Point) {
 			if ar := s.statsArtistOf(id); ar != nil {
-				s.openArtistMenu(b, ar)
+				s.openArtistMenu(at, ar)
 			}
 		})
 	}
@@ -1328,9 +1320,9 @@ func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) 
 			}
 			s.navAlbum(id)
 		}))
-		s.statsMenuPress(b, func() {
+		s.onRightClick(b, func(at ui.Point) {
 			if al := s.statsAlbum(id); al != nil {
-				s.openAlbumMenu(b, al)
+				s.openAlbumMenu(at, al)
 			}
 		})
 	}
@@ -1420,9 +1412,9 @@ func (s *Shell) statsTrackRow(key string, it *history.TopItem, by history.Order,
 	}), func(rk statsTrackRowKey) {
 		t := ui.Untrack(func() *types.Track { return statsTrack(s, it) })
 		s.trackRow(key, t, trackRowOpts{
-			current:   rk.current,
-			playing:   rk.playing,
-			pending:   rk.pending,
+			current:   fixed(rk.current),
+			playing:   fixed(rk.playing),
+			pending:   fixed(rk.pending),
 			hideAlbum: true,
 			trailing:  statsStat(it, by),
 			onPlay:    play,

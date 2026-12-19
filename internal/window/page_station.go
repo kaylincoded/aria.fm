@@ -121,9 +121,9 @@ func (s *Shell) stationBody(st *stationState, seed string, dm *ui.Memo[*stationD
 			v := row.ver.(detailTrack)
 			s.trackRow("row", t, trackRowOpts{
 				wrapTitle: true,
-				current:   v.current,
-				playing:   v.playing,
-				pending:   v.pending,
+				current:   fixed(v.current),
+				playing:   fixed(v.playing),
+				pending:   fixed(v.pending),
 				// Play from the clicked track WITHIN the station, which
 				// keeps the radio context and its endless continuation;
 				// generic Play would clear it.

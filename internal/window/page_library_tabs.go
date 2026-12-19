@@ -55,13 +55,23 @@ func gridTab[T any](s *Shell, name string, q func() string, items func(q string)
 	ui.DynamicOn(key, func(g libraryGrid) {
 		defer s.asking("tab:" + name)()
 		its, _ := items(g.q)
-		s.cardGrid(s.tabList(name), len(its), func(i int) { card(&its[i], g.q) }, func() {
+		grid := s.cardGrid(fixed(len(its)), itoa, func(i int) { card(&its[i], g.q) }, func() {
 			if g.q != "" {
 				s.noMatches()
 				return
 			}
 			empty(g.loaded)
+		}, s.tabList(name))
+		// Escape from an empty filter hands the focus here
+		// (takeListFocus).
+		lists := s.libraryLists()
+		lists.grid = grid
+		ui.OnCleanup(func() {
+			if lists.grid == grid {
+				lists.grid = ui.Element{}
+			}
 		})
+		s.takeListFocus()
 	})
 }
 

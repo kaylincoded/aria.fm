@@ -99,7 +99,8 @@ func (s *Shell) queueOpened(st *queuePanel) {
 		})
 		ui.Show(s.when(func() bool { return st.q == nil }), func() {
 			body := ui.ScrollView().Key("queue-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16))
-			body.Style(style.PaddingRight(func() float32 { return 16 + s.gutterWhileOverflowing("queue-body", body) }))
+			gutter := s.gutterWhileOverflowing("queue-body", body)
+			body.Style(style.PaddingRight(func() float32 { return 16 + gutter() }))
 			body.Children(func() {
 				s.emptyState("queue-empty", thinIcon("list-music", 1.25), 32, "Nothing playing",
 					"Start a track from your library or search and the queue will fill in here.", nil)
@@ -280,7 +281,8 @@ func (s *Shell) queueSections(st *queuePanel) {
 		})
 	})
 	el := textSM.on(list.Element).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16), style.Gap(listGap))
-	el.Style(style.PaddingRight(func() float32 { return 16 + s.gutterWhileOverflowing("queue-list", el) }))
+	gutter := s.gutterWhileOverflowing("queue-list", el)
+	el.Style(style.PaddingRight(func() float32 { return 16 + gutter() }))
 }
 
 // queueHeadShown is what the list's head shows, which it is made again
@@ -327,8 +329,8 @@ func (s *Shell) queueHead(st *queuePanel) {
 				s.queueHeading("Now playing", 8)
 				s.trackRow("now-row", q.CurrentlyPlaying, trackRowOpts{
 					dense:   true,
-					current: h.current,
-					playing: h.playing,
+					current: fixed(h.current),
+					playing: fixed(h.playing),
 					onPlay:  s.playQueueAt,
 				})
 			})

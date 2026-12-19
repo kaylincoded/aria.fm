@@ -126,8 +126,7 @@ func (s *Shell) editDetailsDialog(op *playlistOps) {
 		})
 		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			textSM.on(ui.Text("Public playlist")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
-			s.toggleSwitch("public", s.when(func() bool { return op.public }), "Public playlist").
-				OnClick(s.act(func() { op.public = !op.public }))
+			s.toggleSwitch("public", func() bool { return op.public }, "Public playlist", func() { op.public = !op.public })
 		})
 		s.dialogButtons(op, "Save", "Saving…", func() bool { return op.name == "" }, true,
 			func() { op.editing = nil },
