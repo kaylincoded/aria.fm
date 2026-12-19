@@ -21,36 +21,46 @@ again; `Tester.Untracked()` catches it and every UI test asserts it empty.
 
 ## State
 
-The Shell keeps its parts (`shellparts.go`), grouped by who writes them.
+The Shell keeps its parts (`shellparts.go`) and their plain fields. The
+state methods (`nowPlaying.apply`, `account.setCache`, …) and the tests that
+set fields directly keep working.
 
-| Part | 1.0 |
-|---|---|
-| `shellServices` | unchanged: plain fields, never read by a binding |
-| `sessionView`, `playingView`, `contentView`, `chromeView` | each becomes a `*ui.Store[...]` of the same struct (`s.session`, `s.playing`, `s.content`, `s.chrome`). The struct's methods (`nowPlaying.apply`, `account.setCache`, …) stay as they are and run inside `Update`. |
-| `frameView` | goes. `now` becomes the clock (below); `frame` and `asker` go with the immediate-mode loader; `ui.Handle`s become elements kept with `.Ref(&el)`. |
+What makes it reactive is **one revision signal**, `s.rev`:
 
-- **Reading:** `s.playing.Select(func(p *playingView) bool { return p.radioOn })`
-  for one value; a component handed a part takes its `Field`. Read rows of a
-  list through the row's own store (`ui.ForStore`), not the whole model.
-- **Writing:** `s.playing.Update(func(p *playingView) { p.st.apply(ps, at) })`,
-  in handlers, in `Watch` applies, and in functions posted to the main thread.
-  Never in a view body.
-- What is not view state stays out of stores: `cache` (the loader's), the
-  backend, the art cache, maps of scroll states.
+- **Every write to Shell state bumps it.** `s.update(fn)` runs `fn` on the
+  main thread and then bumps it; a handler that changes state is wrapped in
+  `s.act(func() { … })`, which does the same (`.OnClick(s.act(func() {
+  s.queueOpen = true }))`). Goroutines never write Shell fields; they go
+  through `s.update`, as today.
+- **Every binding that reads Shell state reads `s.rev` first.** The helpers
+  do it: `s.text(func() string { … })`, `s.when(func() bool { … })`,
+  and `bind(s, func() K { … })` for any other type return the
+  function wrapped so it subscribes. A binding that reads no Shell state
+  (a parameter, a local signal) does not need them.
+- Bindings rerun on every revision, which costs a compare when the value did
+  not change. Structure only remounts when its key changes: `ui.Show`'s
+  condition, `ui.DynamicOn`'s key, `ui.For`'s item keys.
+- What changes many times a second gets its own signal instead, so it does
+  not wake every binding: the clock (below), playback position, scroll and
+  drag positions.
 - A field only one component uses becomes a signal made inside that
-  component (`ui.NewSignal`), not a Shell field. `pageStates` goes this way:
-  a page's local state is created in the page's component.
+  component (`ui.NewSignal`). `pageStates` goes this way where a page's
+  local state has no reader outside it.
+
+This is coarse on purpose: it ports the app without rewriting its state, and
+a hot path that measures badly (`tt.Stats()`) gets a signal of its own
+later.
 
 ## Work beside the main thread
 
-- `s.update(fn)` keeps its signature and meaning: it runs `fn` on the main
-  thread (`Window.Update` / `c.Post`). `fn` writes stores and signals.
-- `background`, `s.run` and `s.do` stay.
-- `load[T]` becomes `loadAsync[T](s, key func() string, fetch)`, returning a
-  `*ui.Async[T]` that keeps the shared `s.cache` (so a page left and come back
-  to shows its answer at once, and a failure is retried as it is today). A
-  page wraps what reads it in `ui.Loading` (its skeleton) and `ui.Errored`
-  (its page fault with Retry).
+- `s.update(fn)` keeps its signature: `fn` runs on the main thread, then
+  `s.rev` bumps. `background`, `s.run` and `s.do` stay.
+- `load[T]` stays, called inside a binding. A page shows its loading,
+  failed and loaded phases with `ui.DynamicOn(bind(s, func() phase { … }),
+  …)`, keyed by the phase so the loaded content mounts once and its own
+  bindings follow the values. The `frame`/`asker` bookkeeping that retried a
+  failure for whoever still showed it becomes a retry the fault's button
+  asks for.
 
 ## Time
 
@@ -59,6 +69,30 @@ is playing or a timed thing is showing, and a timer sets it at the next
 second or minute otherwise. Views that showed `s.now` read the clock in a
 binding. Tests move it with the tester's virtual clock (`tt.Advance`); no test
 sleeps.
+
+## The window's width
+
+107 functions take `w float32`, the width the frame was built at, and branch
+on it (`if w >= bpXS`). In 1.0 a parameter is read once. The width becomes
+Shell state: the root watches `c.Size()` and writes `s.winW` (bumping the
+revision), and the `w` parameters go. A branch on the width is a `ui.Show`
+or `ui.DynamicOn` over `bind(s, …)`, keyed by the breakpoint, not the pixel
+width, so a resize only remounts when it crosses one. A size that follows
+the width pixel by pixel is a style attribute's function.
+
+## What ran every frame
+
+The v0.11 root ran bookkeeping on every frame: `beginFrame` (the frame
+count, artwork eviction, the session watch), `bootTheme`, `stepThemeFade`,
+`warmAccount`, `evictPendingPlay`, `syncGlide`, `readLights`, the pending
+clipboard write. Each becomes what it reacts to:
+
+- A reaction to state: a `ui.Watch` in the root, on `bind(s, …)` of what it
+  reads, writing through `s.act`-style code (a `Watch`'s apply may write).
+- A reaction to time: the clock, or `c.After(d, fn)`.
+- Bookkeeping keyed to "built this frame" (artwork eviction, the loader's
+  askers, the library set's readers): reference counts taken when a
+  component mounts and given back in `ui.OnCleanup`.
 
 ## Structure that changes
 

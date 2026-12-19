@@ -79,9 +79,8 @@ func itoa(n int) string { return strconv.Itoa(n) }
 func newShell(b Backend, update func(func())) *Shell {
 	s := &Shell{
 		b:          b,
-		update:     update,
+		rev:        newRev(),
 		k:          theme.AriaTokens,
-		art:        newArtwork(update),
 		nav:        newNav(),
 		cache:      map[string]*loaded{},
 		pageStates: map[string]any{},
@@ -89,6 +88,15 @@ func newShell(b Backend, update func(func())) *Shell {
 		tab:        "songs",
 	}
 	s.st.volume = 100
+	// What a goroutine hands to update changes the state on the main
+	// thread, and the revision after it shows the change (aria.fm-gt8g).
+	s.update = func(fn func()) {
+		update(func() {
+			fn()
+			s.touch()
+		})
+	}
+	s.art = newArtwork(s.update)
 	return s
 }
 
