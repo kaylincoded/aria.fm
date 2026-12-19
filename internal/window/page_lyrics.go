@@ -383,12 +383,12 @@ func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
 // md; brightness and motion come from the pose, as they come from inline
 // styles in the DOM so they are composited rather than restyled.
 func (s *Shell) lyricsLine(i int, text string) ui.Element {
-	return ui.Text(text).Key(i).Style(style.FontSize(bind(s, func() float32 {
+	return onBy(ui.Text(text).Key(i), bind(s, func() textSize {
 		if s.winW >= bpMD {
-			return text2XL.px
+			return text2XL
 		}
-		return textXL.px
-	})), style.LineHeight(1.625), style.FontWeight(500), style.TextAlign(style.Center))
+		return textXL
+	})).Style(style.LineHeight(1.625), style.FontWeight(500), style.TextAlign(style.Center))
 }
 
 // lyricsProvider is the footer naming where the lyrics came from and whether

@@ -59,6 +59,17 @@ func (z textSize) on(e ui.Element) ui.Element {
 	return e.Style(style.FontSize(z.px))
 }
 
+// onBy is on for a class that follows state, such as a step that changes
+// at a breakpoint: size is read in a binding, and the line height follows
+// it. The sizes it returns are named steps, each with its line
+// (aria.fm-gt8g).
+func onBy(e ui.Element, size func() textSize) ui.Element {
+	return e.Style(style.FontSize(func() float32 { return size().px }), style.LineHeight(func() float32 {
+		z := size()
+		return z.line / z.px
+	}))
+}
+
 // baseline is how far under the top of one of z's lines its baseline is,
 // as Chromium places it: Creato Display's ascent and descent (0.95 and
 // 0.238 em) each rounded to a pixel, and the leading that is left split
