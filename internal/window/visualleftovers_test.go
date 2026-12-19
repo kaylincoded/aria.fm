@@ -211,10 +211,10 @@ func TestPlaylistDialogFieldsWearTheirOwnBorder(t *testing.T) {
 	}
 	// Under the pointer, without the focus: nothing changes.
 	desc := found(t, tt, "Description")
-	tt.Move(desc.X+desc.W/2, desc.Y+desc.H/2)
+	tt.MoveTo(ui.Point{X: desc.X + desc.W/2, Y: desc.Y + desc.H/2})
 	settle(tt)
 	check("under the pointer", "Description", resting)
-	tt.ClickAt(desc.X+desc.W/2, desc.Y+desc.H/2)
+	tt.ClickAt(ui.Point{X: desc.X + desc.W/2, Y: desc.Y + desc.H/2})
 	settle(tt)
 	shot(t, tt, "leftover-dialog-fields-description")
 	check("with the focus in the description", "Description", focused)
@@ -440,7 +440,7 @@ func TestShiftArrowStepsTheFocusedSlider(t *testing.T) {
 	s.b = rec
 
 	r := found(t, tt, "Volume")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	pbQuiet(calls)
 	if !tt.Focused("Volume") {
@@ -468,7 +468,7 @@ func TestShiftArrowStepsTheFocusedSlider(t *testing.T) {
 	s.b = rec
 	focusSeek(t, tt)
 	pbQuiet(calls)
-	at := s.st.positionMs(tt.Now())
+	at := s.st.positionMs(testNow(tt))
 	tt.Key(ui.Shift, ui.KeyRight)
 	settle(tt)
 	pbQuiet(calls)
@@ -498,7 +498,7 @@ func TestShiftArrowStepsTheFocusedSlider(t *testing.T) {
 func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 	for _, zoom := range []float32{1.5} {
 		s, tt, _ := openPrefs(t, 360, 480)
-		s.setZoom(zoom, tt.Now())
+		s.setZoom(zoom, testNow(tt))
 		settle(tt)
 		tt.Advance(2 * zoomHold) // the readout leaves
 		settle(tt)
@@ -514,7 +514,7 @@ func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 		label := found(t, tt, "Display scale")
 		// A sideways scroll with the pointer over the pane, further than
 		// there is to go.
-		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 2000, 0)
+		tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, 2000, 0)
 		settle(tt)
 		shot(t, tt, "leftover-prefs-360-scrolled-at-"+itoa(int(zoom*100)))
 		if !whole("Increase display scale") {
@@ -532,7 +532,7 @@ func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 		// room it gives that bar while it has something to scroll
 		// (aria.fm-i24e.33). Its last segment is 2 inside the control's
 		// border and padding.
-		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 0, 2000)
+		tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, 0, 2000)
 		settle(tt)
 		shot(t, tt, "leftover-prefs-360-scrolled-to-hints-at-"+itoa(int(zoom*100)))
 		last := found(t, tt, "Never")
@@ -540,16 +540,16 @@ func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 			t.Errorf("at %v%% the furthest control ends at x=%.1f at the end of the sideways scroll; the pane's edge is at %.1f",
 				zoom*100, last.X+last.W+3*zoom, edge)
 		}
-		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 0, -2000)
+		tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, 0, -2000)
 		settle(tt)
 		// Scrolled back, the label is where and as it was: the row is laid
 		// out in the pane's width, not in the room there is to scroll.
-		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, -2000, 0)
+		tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, -2000, 0)
 		settle(tt)
 		if back := found(t, tt, "Display scale"); back != label {
 			t.Errorf("at %v%% the label was %v before the scroll and is %v after scrolling back", zoom*100, label, back)
 		}
-		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 2000, 0)
+		tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, 2000, 0)
 		settle(tt)
 		// The stepper still works where it now is (+ is at its limit).
 		if err := tt.Click("Decrease display scale"); err != nil {
@@ -564,7 +564,7 @@ func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 	// With room for every row, there is nowhere to scroll sideways to.
 	_, tt, _ := openPrefs(t, 1280, 800)
 	dialog, before := found(t, tt, "Preferences"), found(t, tt, "Display scale")
-	tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 2000, 0)
+	tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: dialog.Y + dialog.H/2}, 2000, 0)
 	settle(tt)
 	if after := found(t, tt, "Display scale"); after != before {
 		t.Errorf("1280 wide: a sideways scroll moved the pane's rows from %v to %v", before, after)
@@ -687,7 +687,7 @@ func TestPagesKeepTheScrollbarsGutter(t *testing.T) {
 		settleMotion(tt)
 		shot(t, tt, "leftover-gutter-albums-"+itoa(c.w))
 		albums, _ := s.b.GetSavedAlbumsAll()
-		cols := s.pageColumns(float32(c.w))
+		cols := s.pageColumns()
 		right := float32(c.w) - c.pad - scrollGutter
 		first, last := found(t, tt, albums[0].Name), found(t, tt, albums[cols-1].Name)
 		at := itoa(c.w) + " wide, " + itoa(cols) + " columns: "

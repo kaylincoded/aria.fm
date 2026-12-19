@@ -53,13 +53,18 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 // in UTC). The tester's clock then moves only with its frames.
 func newTesterNow(view func(), w, h int) (*ui.Tester, time.Time) {
 	start := time.Now()
+	return newTesterAt(view, w, h, start), start
+}
+
+// newTesterAt is newTesterNow with the clock starting at start.
+func newTesterAt(view func(), w, h int, start time.Time) *ui.Tester {
 	var c *ui.Context
 	tt := ui.NewTesterWith(func() {
 		c = ui.Current()
 		view()
 	}, float32(w), float32(h), ui.TesterOptions{Now: start})
 	testClocks[tt] = c.Now
-	return tt, start
+	return tt
 }
 
 // testClocks read each tester's virtual clock, which a 1.0 Tester does not

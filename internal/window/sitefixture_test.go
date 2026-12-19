@@ -452,8 +452,8 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	// with the track from its start, and radio:stopped, on the tester's
 	// clock where the emitter reads the wall's.
 	f.played = func(t types.Track, contextURI string) {
-		testUpdates <- func() {
-			at := tt.Now()
+		s.update(func() {
+			at := testNow(tt)
 			ps := &types.PlaybackState{Item: &t, IsPlaying: true, RepeatState: "off"}
 			// A context is scheme:kind:id; its type is the kind.
 			if parts := strings.Split(contextURI, ":"); len(parts) == 3 {
@@ -464,28 +464,31 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 			s.syncGlide(at)
 			s.settlePendingPlay()
 			s.radioOn, s.radioSeed = false, ""
-		}
+		})
 	}
 	s.art.images = art
 	s.art.client = art.offlineClient()
 	testShell = s
 	settlesFor(t)
-	tt = ui.NewTester(s.view, w, h)
-	// The tester's clock starts at the time of day, and the playing row's
-	// bars bounce in phase with the clock's whole seconds (eqBounce). Moved
-	// on to the next whole second before anything is anchored to it, every
-	// run draws the same bars at the same point in the song.
-	tt.Advance(time.Second - time.Duration(tt.Now().UnixNano()%int64(time.Second)))
-	now := tt.Now()
-	s.acct = account{signedIn: true, session: "connected", version: f.version}
-	s.acct.setCache(f.GetCacheStats())
-	s.conn.stateSince, s.conn.reach = now, f.GetReachState()
-	page, _ := f.GetSavedTracks(50, 0)
-	s.setLikedSongs(page)
-	s.st.volume = 70
-	playing := snap.Saved[3].Track
-	s.st.apply(&types.PlaybackState{Item: &playing, IsPlaying: true, ProgressMs: 90_000, RepeatState: "off"}, now)
-	s.radioOn, s.radioSeed = true, f.ActiveRadioSeed()
+	// The tester's clock starts at the next whole second of the time of
+	// day, and the playing row's bars bounce in phase with the clock's
+	// whole seconds (eqBounce): anchored there, every run draws the same
+	// bars at the same point in the song.
+	tt = newTesterAt(s.view, w, h, time.Now().Truncate(time.Second).Add(time.Second))
+	checksReactivity(t, tt)
+	s.post(func() {
+		now := testNow(tt)
+		s.acct = account{signedIn: true, session: "connected", version: f.version}
+		s.acct.setCache(f.GetCacheStats())
+		s.conn.stateSince, s.conn.reach = now, f.GetReachState()
+		page, _ := f.GetSavedTracks(50, 0)
+		s.setLikedSongs(page)
+		s.st.volume = 70
+		playing := snap.Saved[3].Track
+		s.st.apply(&types.PlaybackState{Item: &playing, IsPlaying: true, ProgressMs: 90_000, RepeatState: "off"}, now)
+		s.radioOn, s.radioSeed = true, f.ActiveRadioSeed()
+		s.touch()
+	})
 	settle(tt)
 	return s, tt, f
 }
