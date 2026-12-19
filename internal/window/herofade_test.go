@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -63,9 +64,26 @@ func TestHeroCrossfadesBetweenArtists(t *testing.T) {
 	// ERRA's cover is orange where Dayseeker's hero is pink. The fade
 	// starts with the push, so the clock must not walk through the slide
 	// (settle would) before the switch is looked at.
-	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-erra"}) })
-	frameWithoutClock(tt)
+	//
+	// v0.11 ran the frames that landed the new artist on a clock that stood
+	// still, and the switch painted the fade's first pose. Every 1.0 tester
+	// frame moves the clock 16ms, after the handler that starts the fade,
+	// so the first frame that shows it is 16ms in, and the incoming layer's
+	// ease-out (0.16, 1, 0.3, 1) is about 14% risen there. The loads land
+	// one frame at a time until the fade starts, and the switch may move
+	// that first step of the way to the new hero, not more: a cut moves all
+	// of it (aria.fm-gt8g).
 	h := s.hero()
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-erra"}) })
+	for deadline := time.Now().Add(10 * time.Second); h.fade.from == "" && time.Now().Before(deadline); {
+		select {
+		case fn := <-testUpdates:
+			landUpdate(fn)
+			tt.Frame()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
 	if h.fade.from != fixtureHeroURL || h.fade.to == "" || h.fade.to == fixtureHeroURL {
 		t.Fatalf("no fade from %q to %q", h.fade.from, h.fade.to)
 	}
@@ -80,8 +98,8 @@ func TestHeroCrossfadesBetweenArtists(t *testing.T) {
 	}
 	end := heroTint(tt)
 	shot(t, tt, "hero-crossfade-end")
-	if d := switched - old; d > 3 || d < -3 {
-		t.Errorf("at the switch the backdrop jumped from %.1f to %.1f: a cut", old, switched)
+	if d, step := switched-old, 3+0.2*math.Abs(end-old); d > step || d < -step {
+		t.Errorf("at the switch the backdrop jumped from %.1f to %.1f, toward %.1f: a cut", old, switched, end)
 	}
 	if !(mid > min(old, end)+1 && mid < max(old, end)-1) {
 		t.Errorf("mid-fade %.1f isn't between the old %.1f and the new %.1f", mid, old, end)

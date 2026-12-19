@@ -185,13 +185,94 @@ func TestTextIsSizedThroughTextSize(t *testing.T) {
 			t.Fatal(err)
 		}
 		parsed = append(parsed, f)
-		for _, d := range f.Decls {
-			if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && calls(fn.Body, map[string]bool{"body": true}) {
-				bodied[fn.Name.Name] = true
+	}
+	// Through as many calls as it takes: the 1.0 menu's overlay calls
+	// menuOverlay, which calls menuPanel, which calls body (aria.fm-gt8g).
+	for grew := true; grew; {
+		grew = false
+		for _, f := range parsed {
+			for _, d := range f.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && !bodied[fn.Name.Name] && calls(fn.Body, bodied) {
+					bodied[fn.Name.Name], grew = true, true
+				}
 			}
 		}
 	}
 	for _, f := range parsed {
+		// In MyGo 1.0 a size is style.FontSize(…), an argument of the
+		// element's Style(…), where v0.11 chained .FontSize(…) on the
+		// element: the FontSize calls inside the Style of an element that
+		// starts at ui.Icon are the icon's (aria.fm-gt8g).
+		onIcon := map[*ast.CallExpr]bool{}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Style" && startsAtIcon(sel.X) {
+				for _, arg := range call.Args {
+					ast.Inspect(arg, func(n ast.Node) bool {
+						if c, ok := n.(*ast.CallExpr); ok {
+							onIcon[c] = true
+						}
+						return true
+					})
+				}
+			}
+			return true
+		})
+		// And 1.0 measures with ui.ShapeText(text, style, …) where v0.11 had
+		// c.MeasureText(text, font, size): a size in a style that a function
+		// only measures with, and never puts on an element (no Style(…) call
+		// takes it), sizes nothing (aria.fm-gt8g).
+		measuring := map[*ast.CallExpr]bool{}
+		measures := map[string]bool{"ShapeText": true, "ShapeRichText": true, "measureWidth": true, "balancedWidth": true}
+		var funcs []ast.Node
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch fn := n.(type) {
+			case *ast.FuncDecl:
+				if fn.Body != nil {
+					funcs = append(funcs, fn.Body)
+				}
+			case *ast.FuncLit:
+				funcs = append(funcs, fn.Body)
+			}
+			return true
+		})
+		callsMeasure := func(body ast.Node) bool {
+			hit := false
+			ast.Inspect(body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					switch fn := c.Fun.(type) {
+					case *ast.SelectorExpr:
+						hit = hit || measures[fn.Sel.Name]
+					case *ast.Ident:
+						hit = hit || measures[fn.Name]
+					}
+				}
+				return !hit
+			})
+			return hit
+		}
+		for _, body := range funcs {
+			if !callsMeasure(body) {
+				continue
+			}
+			ast.Inspect(body, func(n ast.Node) bool {
+				if _, ok := n.(*ast.FuncLit); ok && n != body {
+					return false // its own body is judged on its own
+				}
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Style" {
+					return false // put on an element
+				}
+				measuring[c] = true
+				return true
+			})
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -202,7 +283,7 @@ func TestTextIsSizedThroughTextSize(t *testing.T) {
 				return true
 			}
 			switch {
-			case sel.Sel.Name == "FontSize" && !startsAtIcon(sel.X):
+			case sel.Sel.Name == "FontSize" && !startsAtIcon(sel.X) && !onIcon[call] && !measuring[call]:
 				t.Errorf("%s: FontSize on something that is not an icon: a text size goes on with textSize.on (textXS.on(…), textPx(11).on(…)), which carries its line height",
 					fset.Position(call.Pos()))
 			case isUI(sel, "Overlay", "DialogBase") && !callsAny(call, bodied):

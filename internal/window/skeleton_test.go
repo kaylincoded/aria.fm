@@ -15,6 +15,10 @@ func skeletonProbe(t *testing.T, w, n int) (*Shell, *image.RGBA) {
 	RegisterFonts()
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { fn() })
+	// The window's width, which the shell's view keeps in s.winW and the
+	// rows read in 1.0 where v0.11's read c.Size(): the probe draws them
+	// without the view (aria.fm-gt8g).
+	s.winW = float32(w)
 	tt := ui.NewTester(func() {
 		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Background(style.RGB(0, 0, 0))).Children(func() {
 			s.skeletonRows(n)

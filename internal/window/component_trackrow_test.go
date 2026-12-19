@@ -517,8 +517,10 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	for _, x := range tt.Texts() {
 		seen[x]++
 	}
-	// A link's name is on screen twice, as its label and as its text.
-	if seen[second] != 4 || seen[third] != 2 || seen["…"] != 1 {
+	// A link's name is on screen once: v0.11's Texts listed it twice, as
+	// its label and as its text, where 1.0's lists a label naming an
+	// element by what it shows as its text alone (aria.fm-gt8g).
+	if seen[second] != 2 || seen[third] != 1 || seen["…"] != 1 {
 		t.Errorf("622 wide: the row should show all three artists and the bar cut after the second: %q ×%d, %q ×%d, ellipsis ×%d",
 			second, seen[second], third, seen[third], seen["…"])
 	}
