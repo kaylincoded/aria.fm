@@ -24,7 +24,7 @@ import (
 // came from) was cut by the owner on 2026-12-11, with the two columns of
 // Recents that said how a play ended; the chart has the row to itself.
 
-// statsRecapState is what the Recap tab keeps between frames.
+// statsRecapState is what the Recap tab keeps while the page is up.
 type statsRecapState struct {
 	kind history.PeriodKind
 	// back is how many periods before the running one is shown.
@@ -58,56 +58,90 @@ const statsTopMin = 260
 // height (aria.fm-9y11; a page column each made them 240 across at 1689).
 const statsNewMin = 140
 
-func (s *Shell) statsRecap(st *statsState, w float32) {
-	c := ui.Current()
+// statsRecapAnswer is what the Recap tab shows: the last Recap that
+// arrived and the period it is of, the period asked for, and the failure
+// while it has not come. It reads the Shell, so it is called in a binding
+// or a handler, and it asks beside the main thread the first time.
+func (s *Shell) statsRecapAnswer(st *statsState) (r *history.Recap, of, p history.Period, err error) {
 	rs := &st.recap
-	px := libraryPadX(w)
 	// The listener's calendar is the clock's own zone, and its weeks
 	// begin on Monday, as the Overview's weekdays do.
-	today := c.Now()
-	p := history.PeriodAt(rs.kind, today, today.Location(), time.Monday)
+	today := s.now
+	p = history.PeriodAt(rs.kind, today, today.Location(), time.Monday)
 	for range rs.back {
 		p = p.Prev()
 	}
 	// The day is in the key: a page left open past midnight asks again.
 	key := st.asks(fmt.Sprintf("stats:recap:%d:%d:%s", rs.kind, rs.back, today.Format(time.DateOnly)))
 	q := history.RecapQuery{Period: p, Now: today, Tracks: statsTopTracks, New: statsCards}
-	got, done, err := load(s, key, func(b Backend) (*history.Recap, error) { return b.StatsRecap(q) })
-	if done && err == nil && got != nil {
+	got, done, e := load(s, key, func(b Backend) (*history.Recap, error) { return b.StatsRecap(q) })
+	if done && e == nil && got != nil {
 		rs.shown, rs.of = got, p
 	}
-	r, of := rs.shown, rs.of
-
-	var tracks []history.TopItem
-	if r != nil {
-		tracks = r.Tracks
+	if done {
+		err = e
 	}
-	s.statsFrame(st, w, func() { s.statsPlayButton(tracks) }, func() {
+	return rs.shown, rs.of, p, err
+}
+
+// statsRecapControls are the Recap tab's controls: the lengths a Recap
+// can be of, and the stepper.
+func (s *Shell) statsRecapControls(st *statsState) {
+	rs := &st.recap
+	ui.DynamicOn(s.statsSM(), func(sm bool) {
 		s.statsGroup("recap-kind", func() {
 			for _, kd := range statsKinds {
-				if s.statsChoice(w, "kind-"+kd.one, kd.label, rs.kind == kd.kind) {
+				s.statsChoice(sm, "kind-"+kd.one, kd.label, s.when(func() bool { return rs.kind == kd.kind }), func() {
 					rs.kind, rs.back = kd.kind, 0
-				}
+				})
 			}
 		})
-		s.statsStepper(rs, p, r)
-	}, func() {
-		ui.ScrollView().Key("stats-recap-scroll").Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop, px+scrollGutter, 48, px)).Children(func() {
-			ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
-				switch {
-				case r == nil && done && err != nil:
+	})
+	s.statsStepper(st)
+}
+
+// statsRecapKey is what the Recap tab's body is made from: it is made
+// anew when one of them changes.
+type statsRecapKey struct {
+	phase int
+	r     *history.Recap
+	of    history.Period
+	words string
+}
+
+func (s *Shell) statsRecap(st *statsState) {
+	rs := &st.recap
+	key := bind(s, func() statsRecapKey {
+		r, of, _, err := s.statsRecapAnswer(st)
+		switch {
+		case r == nil && err != nil:
+			return statsRecapKey{phase: statsPhaseFailed, words: formatError(err, "Could not read the history")}
+		case r == nil:
+			return statsRecapKey{phase: statsPhaseLoading}
+		case r.Held == 0:
+			return statsRecapKey{phase: statsPhaseEmpty}
+		case r.Totals.Count == 0:
+			return statsRecapKey{phase: statsPhaseQuiet, r: r, of: of}
+		}
+		return statsRecapKey{phase: statsPhaseShown, r: r, of: of}
+	})
+	ui.ScrollView().Key("stats-recap-scroll").Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
+		ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
+			ui.DynamicOn(key, func(k statsRecapKey) {
+				switch k.phase {
+				case statsPhaseFailed:
 					s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
-						"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
-				case r == nil:
+						"Couldn't read your listening history", k.words, nil)
+				case statsPhaseLoading:
 					s.skeletonRows(8)
-				case r.Held == 0:
+				case statsPhaseEmpty:
 					s.emptyState("stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
-				case r.Totals.Count == 0:
+				case statsPhaseQuiet:
 					s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
-						statsQuiet(r, of), "Earlier "+statsKinds[of.Kind].one+"s may have more.", nil)
+						statsQuiet(k.r, k.of), "Earlier "+statsKinds[k.of.Kind].one+"s may have more.", nil)
 				default:
-					s.statsRecapBody(rs, r, of, w)
+					s.statsRecapBody(rs, k.r, k.of)
 				}
 			})
 		})
@@ -118,29 +152,33 @@ func (s *Shell) statsRecap(st *statsState, w float32) {
 // and the way to the one after. Nothing is after the running period, and
 // nothing before the one the oldest play is in. The period's name has one
 // width, so the two buttons stay where they are as it changes.
-func (s *Shell) statsStepper(rs *statsRecapState, p history.Period, r *history.Recap) {
-	step := func(key, label, glyph string, off bool) bool {
-		return s.statsStep(key, label, glyph, statsControl, off)
-	}
+func (s *Shell) statsStepper(st *statsState) {
+	rs := &st.recap
+	first := s.when(func() bool {
+		r, _, p, _ := s.statsRecapAnswer(st)
+		return r == nil || r.Held == 0 || p.Start.UnixMilli() <= r.FirstMs
+	})
+	name := s.text(func() string {
+		_, _, p, _ := s.statsRecapAnswer(st)
+		return statsPeriodName(p, true)
+	})
 	ui.Row().Key("stats-stepper").Style(style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-		first := r == nil || r.Held == 0 || p.Start.UnixMilli() <= r.FirstMs
-		if step("earlier", "Earlier", "chevron-left", first) {
-			rs.back++
-		}
-		textLG.on(ui.Text(statsPeriodName(p, true))).Style(style.Width(200), style.NoShrink(true), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
-		if step("later", "Later", "chevron-right", rs.back == 0) {
-			rs.back--
-		}
+		s.statsStep("earlier", "Earlier", "chevron-left", statsControl, first, func() { rs.back++ })
+		textLG.on(ui.Text(name)).Style(style.Width(200), style.NoShrink(true), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
+		s.statsStep("later", "Later", "chevron-right", statsControl, s.when(func() bool { return rs.back == 0 }), func() { rs.back-- })
 	})
 }
 
-// statsRecapBody is the tab under its header.
-func (s *Shell) statsRecapBody(rs *statsRecapState, r *history.Recap, p history.Period, w float32) {
-	lead := textSize{30, 39}
-	if w < bpMD {
-		lead = textSize{22, 30}
-	}
-	lead.on(ui.Text(statsLead(r, p)).Key("stats-lead")).Style(style.FontWeight(300), style.MaxWidth(880), style.FontFeatures("tnum"))
+// statsRecapBody is the tab under its header, of one Recap: a new Recap
+// makes it anew.
+func (s *Shell) statsRecapBody(rs *statsRecapState, r *history.Recap, p history.Period) {
+	ui.DynamicOn(bind(s, func() bool { return s.winW < bpMD }), func(narrow bool) {
+		lead := textSize{30, 39}
+		if narrow {
+			lead = textSize{22, 30}
+		}
+		lead.on(ui.Text(statsLead(r, p)).Key("stats-lead")).Style(style.FontWeight(300), style.MaxWidth(880), style.FontFeatures("tnum"))
+	})
 
 	before := statsBefore(r, p)
 	moved := func(label string, now, was int64) statsTotal {
@@ -158,70 +196,74 @@ func (s *Shell) statsRecapBody(rs *statsRecapState, r *history.Recap, p history.
 		}
 		return cell
 	}
-	s.statsBand("stats-recap-totals", w, []statsTotal{
+	s.statsBand("stats-recap-totals", []statsTotal{
 		moved("Minutes", r.Totals.Ms/60_000, r.Previous.Ms/60_000),
 		moved("Plays", int64(r.Totals.Count), int64(r.Previous.Count)),
 		first("Tracks", r.Totals.Tracks, r.Firsts.Tracks),
 		first("Artists", r.Totals.Artists, r.Firsts.Artists),
 	}, []int{2, 2})
 
-	s.statsTops(r, w)
+	s.statsTops(r)
 
 	s.statsRecapChart(r, p)
 
-	s.statsNewToYou(rs, r, w)
+	s.statsNewToYou(rs, r)
 }
 
 // statsNewToYou is the artists heard for the first time in the period: a
 // row of them, and with more than a row "Show all", which opens the rest
-// in place and turns to "Show less" (aria.fm-9y11).
-func (s *Shell) statsNewToYou(rs *statsRecapState, r *history.Recap, w float32) {
+// in place and turns to "Show less" (aria.fm-9y11). All of them are in
+// one grid, and the ones past what is shown are hidden, so a resize or
+// "Show all" makes none of them anew.
+func (s *Shell) statsNewToYou(rs *statsRecapState, r *history.Recap) {
 	k := &s.k
 	if len(r.New) == 0 {
 		return
 	}
-	room := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
-	cols := max(s.statsColumns(w), int((room+statsRowGap)/(statsNewMin+statsRowGap)))
-	shown := min(len(r.New), cols)
-	if rs.newAll {
-		shown = len(r.New)
-	}
+	cols := ui.NewMemo(bind(s, func() int {
+		return max(s.statsColumns(), int((s.statsInner()+statsRowGap)/(statsNewMin+statsRowGap)))
+	}))
+	shown := bind(s, func() int {
+		if rs.newAll {
+			return len(r.New)
+		}
+		return min(len(r.New), cols.Get())
+	})
 	ui.Column().Key("stats-section-new").Style(style.Gap(14)).Children(func() {
 		ui.Row().Key("stats-new-heading").Style(style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			textLG.on(ui.RichText(func() {
-				ui.Text("New to you").Style(style.TextColor(k.Foreground))
-				ui.Text(" · " + plural(r.Firsts.Artists, "artist") + " you had not played before").Style(style.TextColor(k.MutedForeground))
+				ui.Text("New to you").Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+				ui.Text(" · " + plural(r.Firsts.Artists, "artist") + " you had not played before").Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 			})).Style(style.FontFeatures("tnum"), style.MinWidth(0))
-			if len(r.New) <= cols {
-				return
-			}
-			words, label := "Show all "+comma(len(r.New)), "Show all "+comma(len(r.New))+" new artists"
-			if rs.newAll {
-				words, label = "Show less", "Show less"
-			}
-			b := ui.ButtonBase().Key("stats-new-all").Style(style.NoShrink(true), style.Cursor(style.CursorPointer)).Label(label)
-			ink := k.MutedForeground
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): this handler changes rs.newAll, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			b.OnClick(func() {
-				rs.newAll = !rs.newAll
+			words := s.text(func() string {
+				if rs.newAll {
+					return "Show less"
+				}
+				return "Show all " + comma(len(r.New))
 			})
-			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
+			label := s.text(func() string {
+				if rs.newAll {
+					return "Show less"
+				}
+				return "Show all " + comma(len(r.New)) + " new artists"
+			})
+			ui.Show(func() bool { return len(r.New) > cols.Get() }, func() {
+				ui.ButtonBase().Key("stats-new-all").Group().Style(style.NoShrink(true), style.Cursor(style.CursorPointer)).Label(label).
+					OnClick(s.act(func() { rs.newAll = !rs.newAll })).
+					Children(func() {
+						text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
+							s.statsHover(func(k *theme.Tokens) style.Attr { return style.GroupHover(style.TextColor(k.Foreground)) }), style.NoWrap(true))
+					})
 			})
 		})
-		ui.Column().Key("stats-new-rows").Style(style.Gap(statsRowGap)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for row := 0; row*cols < shown; row++ {
-				from := row * cols
-				s.statsCardRow("stats-new-"+itoa(row), cols, min(cols, shown-from), func(i int) {
-					it := &r.New[from+i]
-					s.statsArtist("stats-new-"+itoa(from+i), it, func() {
-						textSM.on(ui.Text(it.Name)).Style(style.Margin(10, 0, 0, 0), style.SingleLine(true), style.MinWidth(0))
+		ui.Column().Key("stats-new-rows").Style(style.Columns(func() style.TrackList { return style.Repeat(cols.Get(), style.Fr(1)) }), style.Gap(statsRowGap), style.Align(style.Start)).Children(func() {
+			for i := range r.New {
+				ui.Show(func() bool { return i < shown() }, func() {
+					ui.Column().Key(i).Style(style.MinWidth(0)).Children(func() {
+						it := &r.New[i]
+						s.statsArtist("stats-new-"+itoa(i), it, func() {
+							textSM.on(ui.Text(it.Name)).Style(style.Margin(10, 0, 0, 0), style.SingleLine(true), style.MinWidth(0))
+						})
 					})
 				})
 			}
@@ -229,11 +271,18 @@ func (s *Shell) statsNewToYou(rs *statsRecapState, r *history.Recap, w float32) 
 	})
 }
 
+// statsTopsFit is how the tops are laid out: abreast or under each other,
+// and how wide their pictures are.
+type statsTopsFit struct {
+	abreast bool
+	side    float32
+}
+
 // statsTops are the period's first artist, track and album, each with its
 // picture, its plays and how long they lasted. The artist and the album
 // open their pages; the track plays, and the period's top tracks after it.
 // They stand abreast where each has statsTopMin, and under each other below.
-func (s *Shell) statsTops(r *history.Recap, w float32) {
+func (s *Shell) statsTops(r *history.Recap) {
 	const gap = 12
 	type top struct {
 		label string
@@ -256,24 +305,28 @@ func (s *Shell) statsTops(r *history.Recap, w float32) {
 	if len(tops) == 0 {
 		return
 	}
-	inner := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
-	side := float32(96)
-	if w < bpSM {
-		side = 64
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if n := float32(len(tops)); inner >= n*statsTopMin+(n-1)*gap {
-		ui.Row().Key("stats-tops").Style(style.Gap(gap), style.Align(style.Stretch)).Children(func() {
+	fit := bind(s, func() statsTopsFit {
+		side := float32(96)
+		if s.winW < bpSM {
+			side = 64
+		}
+		n := float32(len(tops))
+		return statsTopsFit{abreast: s.statsInner() >= n*statsTopMin+(n-1)*gap, side: side}
+	})
+	ui.DynamicOn(fit, func(f statsTopsFit) {
+		if f.abreast {
+			ui.Row().Key("stats-tops").Style(style.Gap(gap), style.Align(style.Stretch)).Children(func() {
+				for _, t := range tops {
+					ui.Column().Key(t.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() { t.draw(t.label, t.it, f.side) })
+				}
+			})
+			return
+		}
+		ui.Column().Key("stats-tops").Style(style.Gap(gap)).Children(func() {
 			for _, t := range tops {
-				ui.Column().Key(t.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() { t.draw(t.label, t.it, side) })
+				t.draw(t.label, t.it, f.side)
 			}
 		})
-		return
-	}
-	ui.Column().Key("stats-tops").Style(style.Gap(gap)).Children(func() {
-		for _, t := range tops {
-			t.draw(t.label, t.it, side)
-		}
 	})
 }
 
@@ -281,98 +334,86 @@ func (s *Shell) statsTops(r *history.Recap, w float32) {
 // left of the label, the name and the note.
 func (s *Shell) statsTop(label string, it *history.TopItem, off bool, side float32, cover func()) ui.Element {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := ui.ButtonBase().Key("stats-top-"+label).Style(style.Grow(1), style.Justify(style.Start), style.Align(style.Center), style.Padding(20), style.Gap(18), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Label(label + ": " + it.Name).Disabled(off)
+	muted := s.color(func() style.Color { return k.MutedForeground })
+	b := ui.ButtonBase().Key("stats-top-"+label).Style(style.Grow(1), style.Justify(style.Start), style.Align(style.Center), style.Padding(20), style.Gap(18), style.Radius(roundMD), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border }))).Label(label + ": " + it.Name).Disabled(off).DimDisabled(false)
 	if !off {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		b.Cursor(style.CursorPointer)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(theme.WithAlpha(k.Foreground, 0.03))
-		}
+		b.Style(style.Cursor(style.CursorPointer), s.statsHover(func(k *theme.Tokens) style.Attr {
+			return style.Hover(style.Background(theme.WithAlpha(k.Foreground, 0.03)))
+		}))
 	}
 	b.Children(func() {
 		ui.Column().Style(style.Width(side), style.NoShrink(true)).Children(cover)
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text10.on(ui.Text(strings.ToUpper(label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground))
+			text10.on(ui.Text(strings.ToUpper(label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(muted))
 			textXL.on(ui.Text(it.Name)).Style(style.SingleLine(true), style.MinWidth(0))
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			textXS.on(ui.Text(plural(it.Count, "play")+" · "+statsListened(it.Ms))).
-				Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
+				Style(style.FontFeatures("tnum"), style.TextColor(muted), style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 	return b
 }
 
 func (s *Shell) statsTopArtist(label string, it *history.TopItem, side float32) {
-	k := &s.k
 	id := refID(it.Ref)
-	var ar *types.Artist
-	if id != "" {
-		ar, _, _ = load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
-	}
-	url := ""
-	if ar != nil {
-		url = artURL(ar.Images, "large")
-	}
 	b := s.statsTop(label, it, id == "", side, func() {
-		s.cardCover(url, it.Name, roundFull, false, false, func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(thinIcon("user", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
-		})
+		s.statsCover(func() string {
+			if ar := s.statsArtistOf(id); ar != nil {
+				return artURL(ar.Images, "large")
+			}
+			return ""
+		}, it.Name, roundFull, "user")
 	})
 	if id == "" {
 		return
 	}
-	b.OnClick(func() {
-		if ar != nil {
+	b.OnClick(s.act(func() {
+		if ar := s.statsArtistOf(id); ar != nil {
 			s.hintArtist(ar)
 		}
 		s.navArtist(id)
+	}))
+	s.statsMenuPress(b, func() {
+		if ar := s.statsArtistOf(id); ar != nil {
+			s.openArtistMenu(b, ar)
+		}
 	})
-	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-	if ar != nil && b.RightClicked() {
-		s.openArtistMenu(b, ar)
-	}
 }
 
 func (s *Shell) statsTopAlbum(label string, it *history.TopItem, side float32) {
 	id := refID(it.Ref)
-	al := s.statsAlbum(id)
-	b := s.statsTop(label, it, id == "", side, func() { s.statsAlbumCover(al, it.Name) })
+	b := s.statsTop(label, it, id == "", side, func() { s.statsAlbumCover(id, it.Name) })
 	if id == "" {
 		return
 	}
-	b.OnClick(func() {
-		if al != nil {
+	b.OnClick(s.act(func() {
+		if al := s.statsAlbum(id); al != nil {
 			s.hintAlbum(al)
 		}
 		s.navAlbum(id)
+	}))
+	s.statsMenuPress(b, func() {
+		if al := s.statsAlbum(id); al != nil {
+			s.openAlbumMenu(b, al)
+		}
 	})
-	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-	if al != nil && b.RightClicked() {
-		s.openAlbumMenu(b, al)
-	}
 }
 
 // statsTopTrack wears its album's cover.
 func (s *Shell) statsTopTrack(label string, it *history.TopItem, tracks []history.TopItem, side float32) {
-	al := s.statsAlbum(refID(it.AlbumRef))
-	b := s.statsTop(label, it, false, side, func() { s.statsAlbumCover(al, it.Name) })
-	b.OnClick(func() {
+	b := s.statsTop(label, it, false, side, func() { s.statsAlbumCover(refID(it.AlbumRef), it.Name) })
+	b.OnClick(s.act(func() {
 		s.playTrackList(statsTrackURIs(tracks), it.Ref)
-	})
-	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-	if b.RightClicked() {
+	}))
+	s.statsMenuPress(b, func() {
 		t := statsTrack(s, it)
 		s.openMenu(b, func() []menuItem { return s.trackMenu(t) })
-	}
+	})
 }
 
 // statsAlbum is the album of an id, once it has been read; nil until then
-// and for no id.
+// and for no id. It reads the Shell, so it is called in a binding or a
+// handler.
 func (s *Shell) statsAlbum(id string) *types.Album {
 	if id == "" {
 		return nil
@@ -381,15 +422,15 @@ func (s *Shell) statsAlbum(id string) *types.Album {
 	return al
 }
 
-func (s *Shell) statsAlbumCover(al *types.Album, alt string) {
-	url := ""
-	if al != nil {
-		url = artURL(al.Images, "large")
-	}
-	s.cardCover(url, alt, roundSM, false, false, func() {
-		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(s.k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(thinIcon("disc-3", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(s.k.MutedForeground, 0.4)))
-	})
+// statsAlbumCover is the cover of the album of an id, the disc glyph until
+// the album is read.
+func (s *Shell) statsAlbumCover(id, alt string) {
+	s.statsCover(func() string {
+		if al := s.statsAlbum(id); al != nil {
+			return artURL(al.Images, "large")
+		}
+		return ""
+	}, alt, roundSM, "disc-3")
 }
 
 // statsRecapChart is the listening time of each day of a week or a month,

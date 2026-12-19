@@ -21,6 +21,11 @@ func init() { registerPage("stats", (*Shell).statsPage) }
 // source is the canvas the owner approved on 2026-12-11 (aria.fm-wl67.4),
 // drawn with this package's own parts: the Library's header, tabs and
 // filter (statsFrame, aria.fm-wl67.21), the card grid, the track row.
+//
+// In mygo 1.0 (aria.fm-gt8g) the page is made once. What it shows follows
+// the Shell's revision: the log is read beside the main thread (load) from
+// inside bindings, and a part that changes shape (a tab, a phase, an
+// answer, a breakpoint) is a ui.DynamicOn keyed by what decides it.
 
 // statsView is the period and the order the Stats pages show. The
 // Overview and the rankings opened from it share one (aria.fm-wl67.19):
@@ -52,25 +57,27 @@ func (v *statsView) ranges(today time.Time) (cur, prev history.Range, hasPrev bo
 	return cur, prev, hasPrev, itoa(int(v.span))
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// statsState is what the Stats page keeps between frames.
+// statsState is what the Stats page keeps for as long as the window does.
 type statsState struct {
 	// The period and the order are the window's (statsView).
 	*statsView
-	// seen is the view's rev the page last drew.
+	// seen is the view's rev month was last stepped under: a new period
+	// starts the day calendar at its latest month (monthNow).
 	seen int
 	// shown is the last Overview that arrived: it stays up while the next
 	// one loads, so changing the period or coming back to the page does
 	// not blank it.
 	shown *history.Overview
-	// gen is the nav's move count at the last frame. A new visit reads the
-	// log again: plays have been recorded since.
+	// gen is the nav's move count the page last read the log at. A new
+	// visit reads the log again: plays have been recorded since.
 	gen int
-	// recorded is the shell's count of plays recorded, at the last frame:
-	// a play recorded while the page is open is read in at once
-	// (aria.fm-wl67.26).
+	// recorded is the shell's count of plays recorded, as the page last
+	// read the log: a play recorded while the page is open is read in at
+	// once (aria.fm-wl67.26).
 	recorded int
-	scroll   ui.ScrollState
+	// scroll is where the Overview is scrolled, kept across its tab's
+	// mounts (TrackScroll).
+	scroll *ui.ScrollState
 	// tab is the tab in front, and recents the Recents tab's own state
 	// (page_stats_recents.go).
 	tab     string
@@ -85,11 +92,21 @@ type statsState struct {
 	asked bool
 	// keys are the cache keys the page has read since its last refresh.
 	keys []string
-	// genres is the last genre list that arrived, kept as shown is, and
-	// genresAt when it was last asked for again while it was still being
-	// gathered (page_stats_genres.go).
-	genres   *history.Genres
-	genresAt time.Time
+	// genres is the last genre list that arrived, kept as shown is
+	// (page_stats_genres.go), and genresWait the timer that asks for one
+	// still being gathered again.
+	genres     *history.Genres
+	genresWait func()
+}
+
+// monthNow is how many months back the day calendar shows, at most
+// months: none under a period it was not stepped under.
+func (st *statsState) monthNow(months int) int {
+	m := st.month
+	if st.seen != st.rev {
+		m = 0
+	}
+	return min(max(m, 0), months)
 }
 
 // statsSpans are the period choices, in order.
@@ -137,115 +154,305 @@ const statsTotalMin = 160
 // it is set smaller (aria.fm-wl67.28).
 const statsTileMin = 140
 
-// statsColumns is how many artist or album cards stand in a row, the
-// page's px in from either side and statsRowGap apart (cardColumns).
-func (s *Shell) statsColumns(w float32) int {
-	return s.cardColumns(w, libraryPadX(w), statsRowGap)
+// statsInner is the width the page's content has: the page's, less its
+// padding and the scroll bar's gutter. It reads the Shell, so it is read
+// in a binding.
+func (s *Shell) statsInner() float32 {
+	return s.pageWidth() - 2*libraryPadX(s.winW) - scrollGutter
 }
 
-func (s *Shell) statsPage(r route, w float32) {
-	c := ui.Current()
-	st := pageState(s, r, func() *statsState { return &statsState{statsView: &s.statsView} })
-	// A new period starts the day calendar at its latest month.
-	if st.seen != st.rev {
-		st.seen, st.month = st.rev, 0
+// statsColumns is how many artist or album cards stand in a row, the
+// page's px in from either side and statsRowGap apart, as cardColumns
+// counts every card grid's. It reads the Shell, so it is read in a
+// binding.
+func (s *Shell) statsColumns() int {
+	return cardsAcross(s.statsInner(), statsRowGap)
+}
+
+// statsPad is a page's padding with the page's px at either side, and the
+// scroll bar's gutter at its right, as a binding: px steps at sm.
+func (s *Shell) statsPad(top, bottom float32) func() style.Edges {
+	return bind(s, func() style.Edges {
+		px := libraryPadX(s.winW)
+		return style.Pad(top, px+scrollGutter, bottom, px)
+	})
+}
+
+// statsSM is whether the window is sm wide or wider, as a binding: the
+// page's layout steps there.
+func (s *Shell) statsSM() func() bool {
+	return s.when(func() bool { return s.winW >= bpSM })
+}
+
+// statsHover is style states in the theme's colors as they stand: a
+// state's attributes are constants, so the states are made again as a
+// theme fades in.
+func (s *Shell) statsHover(states func(k *theme.Tokens) style.Attr) style.Attr {
+	k := &s.k
+	return style.Dynamic(bind(s, func() style.Attr { return states(k) }))
+}
+
+// statsMeasure is the width of one line of text in the app's sans at px
+// and weight (0 for the body's), in the body's tracking.
+func statsMeasure(text string, px float32, weight int) float32 {
+	st := style.Of(style.Font(fontSans), style.FontSize(px), style.LetterSpacing(bodyTracking))
+	if weight != 0 {
+		st = style.Of(st, style.FontWeight(style.Weight(weight)))
 	}
+	return ui.ShapeText(text, st, 0).Width
+}
+
+// statsMenuPress opens a menu on a press of the secondary button, as a
+// handler: open changes the Shell's state.
+func (s *Shell) statsMenuPress(el ui.Element, open func()) {
+	el.OnMenuPress(func(ui.Point) { s.act(open)() })
+}
+
+// statsMoves is what makes a Stats page read the log again: the nav's
+// moves, the plays recorded, and whether the page is the one in front.
+type statsMoves struct {
+	gen, recorded int
+	front         bool
+}
+
+// statsWatchMoves calls apply with the moves as they change; apply reports
+// whether it forgot what the page read, and then the page reads it again.
+// A page that is covered reads nothing again until it is in front.
+func (s *Shell) statsWatchMoves(r route, apply func(m statsMoves) bool) {
+	first := true
+	ui.Watch(bind(s, func() statsMoves {
+		return statsMoves{gen: s.nav.gen, recorded: s.recorded, front: s.nav.current().slot() == r.slot()}
+	}), func(m, _ statsMoves) {
+		changed := m.front && apply(m)
+		// The first time is as the page is made, before any binding reads
+		// what it forgot.
+		if changed && !first {
+			s.touch()
+		}
+		first = false
+	})
+}
+
+func (s *Shell) statsPage(r route) {
+	st := pageState(s, r, func() *statsState { return &statsState{statsView: &s.statsView} })
+	if st.scroll == nil {
+		st.scroll = ui.NewScrollState()
+	}
+	st.recents.mount()
 	// Opened from another page for one name, an artist's or an album's:
 	// Recents, narrowed to it (aria.fm-wl67.8).
 	if r.id != "" && !st.asked {
 		st.asked = true
 		st.openRecents(s, 0)
-		st.recents.text = r.id
+		st.recents.setText(r.id)
 	}
-	// A new visit reads the log again: plays have been recorded since.
-	if st.gen != s.nav.gen {
-		st.gen, st.recorded = s.nav.gen, s.recorded
-		st.refresh(s)
-	}
-	// A play recorded while the page is open is counted where it stands,
-	// and the Recents list keeps as much of itself as it had read.
-	if st.recorded != s.recorded {
-		st.recorded = s.recorded
-		pages := st.recents.pages
-		st.refresh(s)
-		st.recents.pages = pages
-	}
-	switch st.tab {
-	case statsTabRecents:
-		s.statsRecents(st, w)
-		return
-	case statsTabRecap:
-		s.statsRecap(st, w)
-		return
-	}
-	px := libraryPadX(w)
+	s.statsWatchMoves(r, func(m statsMoves) bool {
+		switch {
+		case st.gen != m.gen:
+			// A new visit reads the log again: plays have been recorded
+			// since.
+			st.gen, st.recorded = m.gen, m.recorded
+			st.refresh(s)
+			return true
+		case st.recorded != m.recorded:
+			// A play recorded while the page is open is counted where it
+			// stands, and the Recents list keeps as much of itself as it
+			// had read.
+			st.recorded = m.recorded
+			pages := st.recents.pages
+			st.refresh(s)
+			st.recents.pages = pages
+			return true
+		}
+		return false
+	})
+	tab := bind(s, func() string { return st.tab })
+	s.statsFrame(st, func() {
+		ui.DynamicOn(tab, func(t string) {
+			switch t {
+			case statsTabOverview:
+				s.statsPlayButton(bind(s, func() []history.TopItem {
+					if o := st.answer(s).o; o != nil {
+						return o.Tracks
+					}
+					return nil
+				}))
+			case statsTabRecap:
+				s.statsPlayButton(bind(s, func() []history.TopItem {
+					if r, _, _, _ := s.statsRecapAnswer(st); r != nil {
+						return r.Tracks
+					}
+					return nil
+				}))
+			}
+		})
+	}, func() {
+		ui.DynamicOn(tab, func(t string) {
+			switch t {
+			case statsTabRecents:
+				s.statsRecentsControls(st)
+			case statsTabRecap:
+				s.statsRecapControls(st)
+			default:
+				// Neither choice moves the page: the header stays where it
+				// is, so a list can be watched as its period or its order
+				// changes.
+				s.statsChoices(st.statsView)
+			}
+		})
+	}, func() {
+		ui.DynamicOn(tab, func(t string) {
+			switch t {
+			case statsTabRecents:
+				s.statsRecents(st)
+			case statsTabRecap:
+				s.statsRecap(st)
+			default:
+				s.statsOverviewBody(st)
+			}
+		})
+	})
+}
+
+// statsAnswer is what the Overview shows: the last Overview that arrived
+// and the genres, the failure while none has, and the period they are of.
+type statsAnswer struct {
+	o      *history.Overview
+	err    error
+	cur    history.Range
+	genres *history.Genres
+	gkey   string
+}
+
+// answer reads the Overview and the genres for the period and the order,
+// beside the main thread the first time each is asked for. It reads the
+// Shell, so it is called in a binding or a handler.
+func (st *statsState) answer(s *Shell) statsAnswer {
 	// The listener's calendar is the clock's own zone.
-	today := c.Now()
-	loc := today.Location()
+	today := s.now
 	cur, prev, hasPrev, period := st.ranges(today)
 	// The day is in the key: a page left open past midnight asks again.
 	key := st.asks(fmt.Sprintf("stats:overview:%s:%d:%s", period, st.by, today.Format(time.DateOnly)))
 	q := history.OverviewQuery{
-		Range: cur, Prev: prev, HasPrev: hasPrev, By: st.by, Loc: loc,
+		Range: cur, Prev: prev, HasPrev: hasPrev, By: st.by, Loc: today.Location(),
 		Artists: statsCards, Tracks: statsTopTracks, Albums: statsCards,
 	}
 	o, done, err := load(s, key, func(b Backend) (*history.Overview, error) { return b.StatsOverview(q) })
 	if done && err == nil && o != nil {
 		st.shown = o
 	}
-	o = st.shown
+	a := statsAnswer{o: st.shown, cur: cur}
+	if st.shown == nil && done {
+		a.err = err
+	}
 	// The genres are asked for by themselves: they are read again while
 	// artists are still being asked about, and the rest of the page is
 	// not (aria.fm-wl67.12).
-	gkey := st.asks(fmt.Sprintf("stats:genres:%s:%d:%s", period, st.by, today.Format(time.DateOnly)))
+	a.gkey = st.asks(fmt.Sprintf("stats:genres:%s:%d:%s", period, st.by, today.Format(time.DateOnly)))
 	gq := history.GenresQuery{Filter: cur.Filter(), By: st.by, Limit: statsGenreRows}
-	g, gdone, gerr := load(s, gkey, func(b Backend) (*history.Genres, error) { return b.StatsGenres(gq) })
+	g, gdone, gerr := load(s, a.gkey, func(b Backend) (*history.Genres, error) { return b.StatsGenres(gq) })
 	if gdone {
 		st.genres = nil
 		if gerr == nil {
 			st.genres = g
 		}
 	}
-	if gdone && st.genres != nil && st.genres.Pending > 0 {
-		if st.genresAt.IsZero() {
-			st.genresAt = today
-		}
-		if left := statsGenresEvery - today.Sub(st.genresAt); left <= 0 {
-			st.genresAt = today
-			s.forget(gkey)
-			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-			c.Invalidate()
-		} else {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(left)
-		}
-	}
+	a.genres = st.genres
+	return a
+}
 
-	var tracks []history.TopItem
-	if o != nil {
-		tracks = o.Tracks
+// The Overview's phases, which its body is made anew between.
+const (
+	statsPhaseLoading = iota
+	statsPhaseFailed
+	statsPhaseEmpty
+	statsPhaseQuiet
+	statsPhaseShown
+)
+
+// statsOverviewKey is what the Overview's body is made for: the phase,
+// and in it the answer and what the page says of it. A new answer makes
+// the body anew, as each frame drew the answer in hand.
+type statsOverviewKey struct {
+	phase  int
+	o      *history.Overview
+	genres *history.Genres
+	cur    history.Range
+	by     history.Order
+	before string
+	words  string // the failure, or the quiet period
+	day    string
+}
+
+// statsOverviewBody is the Overview under the header: what scrolls.
+func (s *Shell) statsOverviewBody(st *statsState) {
+	// A genre list still being gathered is read again as often as a batch
+	// of artists is asked about, for as long as it is shown
+	// (aria.fm-wl67.12).
+	type gathering struct {
+		key string
+		g   *history.Genres
 	}
-	s.statsFrame(st, w, func() { s.statsPlayButton(tracks) }, func() {
-		// Neither choice moves the page: the header stays where it is, so
-		// a list can be watched as its period or its order changes.
-		s.statsChoices(st.statsView, w, today)
-	}, func() {
-		ui.ScrollView().Key("stats-scroll").TrackScroll(&st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop, px+scrollGutter, 48, px)).Children(func() {
-			ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
-				switch {
-				case o == nil && done && err != nil:
+	ui.Watch(bind(s, func() gathering {
+		a := st.answer(s)
+		if a.genres == nil || a.genres.Pending <= 0 {
+			return gathering{}
+		}
+		return gathering{a.gkey, a.genres}
+	}), func(v, _ gathering) {
+		if st.genresWait != nil {
+			st.genresWait()
+			st.genresWait = nil
+		}
+		if v.g == nil {
+			return
+		}
+		st.genresWait = ui.Current().After(statsGenresEvery, s.act(func() {
+			st.genresWait = nil
+			s.forget(v.key)
+		}))
+	})
+	ui.OnCleanup(func() {
+		if st.genresWait != nil {
+			st.genresWait()
+			st.genresWait = nil
+		}
+	})
+	key := bind(s, func() statsOverviewKey {
+		a := st.answer(s)
+		today := s.now
+		k := statsOverviewKey{cur: a.cur, by: st.by, day: today.Format(time.DateOnly)}
+		switch o := a.o; {
+		case o == nil && a.err != nil:
+			k.phase, k.words = statsPhaseFailed, formatError(a.err, "Could not read the history")
+		case o == nil:
+			k.phase = statsPhaseLoading
+		case o.Held == 0:
+			k.phase = statsPhaseEmpty
+		case o.Totals.Count == 0:
+			k.phase, k.words = statsPhaseQuiet, st.quiet(today)
+		default:
+			k.phase, k.o, k.genres, k.before = statsPhaseShown, o, a.genres, st.before()
+		}
+		return k
+	})
+	ui.ScrollView().Key("stats-scroll").TrackScroll(st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
+		ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
+			ui.DynamicOn(key, func(k statsOverviewKey) {
+				switch k.phase {
+				case statsPhaseFailed:
 					s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
-						"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
-				case o == nil:
+						"Couldn't read your listening history", k.words, nil)
+				case statsPhaseLoading:
 					s.skeletonRows(8)
-				case o.Held == 0:
+				case statsPhaseEmpty:
 					s.emptyState("stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
-				case o.Totals.Count == 0:
+				case statsPhaseQuiet:
 					s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
-						"Nothing played "+st.quiet(today)+".", "A longer period has more.", nil)
+						"Nothing played "+k.words+".", "A longer period has more.", nil)
 				default:
-					s.statsOverview(st, o, cur, today, w)
+					s.statsOverview(st, k)
 				}
 			})
 		})
@@ -254,75 +461,80 @@ func (s *Shell) statsPage(r route, w float32) {
 
 // statsChoices are the period's choices and the order's: the controls of
 // the Overview, and of a ranking opened from it.
-func (s *Shell) statsChoices(v *statsView, w float32, today time.Time) {
-	s.statsGroup("period", func() {
-		for _, sp := range statsSpans {
-			if s.statsChoice(w, "span-"+itoa(int(sp.span)), sp.label, !v.custom && v.span == sp.span) {
-				v.span, v.custom = sp.span, false
-				v.rev++
+func (s *Shell) statsChoices(v *statsView) {
+	ui.DynamicOn(s.statsSM(), func(sm bool) {
+		s.statsGroup("period", func() {
+			for _, sp := range statsSpans {
+				s.statsChoice(sm, "span-"+itoa(int(sp.span)), sp.label, s.when(func() bool { return !v.custom && v.span == sp.span }), func() {
+					v.span, v.custom = sp.span, false
+					v.rev++
+				})
 			}
+			// The fifth choice, where the five fit in one group.
+			if sm {
+				s.statsCustom(v, sm)
+			}
+		})
+		// A narrow window has no room for five, less still for a period's
+		// name: there the fifth stands beside the group, in one of its
+		// own, and goes under it when it must.
+		if !sm {
+			s.statsGroup("period-own", func() { s.statsCustom(v, sm) })
 		}
-		// The fifth choice, where the five fit in one group.
-		if w >= bpSM {
-			s.statsCustom(v, w, today)
-		}
-	})
-	// A narrow window has no room for five, less still for a period's
-	// name: there the fifth stands beside the group, in one of its
-	// own, and goes under it when it must.
-	if w < bpSM {
-		s.statsGroup("period-own", func() { s.statsCustom(v, w, today) })
-	}
-	s.statsGroup("rank-by", func() {
-		if s.statsChoice(w, "by-plays", "Plays", v.by == history.ByCount) {
-			v.by = history.ByCount
-		}
-		if s.statsChoice(w, "by-time", "Time", v.by == history.ByTime) {
-			v.by = history.ByTime
-		}
+		s.statsGroup("rank-by", func() {
+			s.statsChoice(sm, "by-plays", "Plays", s.when(func() bool { return v.by == history.ByCount }), func() { v.by = history.ByCount })
+			s.statsChoice(sm, "by-time", "Time", s.when(func() bool { return v.by == history.ByTime }), func() { v.by = history.ByTime })
+		})
 	})
 }
 
 // statsCustom is the period group's last choice: a period of the
 // listener's own. It opens the calendar, and once a period is shown it
 // reads as that period and opens the calendar on it again.
-func (s *Shell) statsCustom(st *statsView, w float32, today time.Time) {
+func (s *Shell) statsCustom(st *statsView, sm bool) {
 	k := &s.k
-	label := "Custom"
-	if st.custom {
-		label = periodWords(st.from, st.to, today)
-	}
+	label := s.text(func() string {
+		if st.custom {
+			return periodWords(st.from, st.to, s.now)
+		}
+		return "Custom"
+	})
 	pad := float32(12)
-	if w < bpSM {
+	if !sm {
 		pad = 8
 	}
-	b := ui.ButtonBase().Key("stats-span-custom").Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center)).Label(label)
-	ink := k.MutedForeground
+	var b ui.Element
 	// Lit once it is the period shown; while its calendar is open and a
 	// preset still is, it is only brighter.
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case st.custom:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(k.Accent)
-		ink = k.Foreground
-	case b.Hovered() || s.datesOpenFor("stats-custom"):
-		ink = k.Foreground
-	}
+	b = ui.ButtonBase().Key("stats-span-custom").Group().Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center),
+		style.Background(s.color(func() style.Color {
+			if st.custom {
+				return k.Accent
+			}
+			return style.Transparent
+		}))).Label(label)
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		text13.on(ui.Text(label)).Style(style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
+		text13.on(ui.Text(label)).Style(style.FontFeatures("tnum"), style.NoWrap(true),
+			style.TextColor(s.color(func() style.Color {
+				if st.custom || s.datesOpenFor("stats-custom") {
+					return k.Foreground
+				}
+				return k.MutedForeground
+			})),
+			s.statsHover(func(k *theme.Tokens) style.Attr { return style.GroupHover(style.TextColor(k.Foreground)) }))
 	})
-	b.OnClick(func() {
+	b.OnClick(s.act(func() {
 		var from, to time.Time
 		if st.custom {
 			from, to = st.from, st.to
 		}
 		s.openDates(b, "stats-custom", true, from, to, func(from, to time.Time) {
-			st.custom, st.from, st.to = true, from, to
-			st.rev++
+			s.act(func() {
+				st.custom, st.from, st.to = true, from, to
+				st.rev++
+			})()
 		})
-	})
+	}))
 }
 
 // before is what the period's totals are compared with, and quiet the
@@ -386,13 +598,12 @@ const statsControl = 36
 // them on a narrow window. The header is not part of what scrolls, so the
 // period, the order, the tabs and the filter are in reach from anywhere
 // down the page. side and controls are the tab's own; body is what
-// scrolls.
-func (s *Shell) statsFrame(st *statsState, w float32, side, controls, body func()) {
+// scrolls. The frame is made once; the tab's parts follow the tab in
+// front.
+func (s *Shell) statsFrame(st *statsState, side, controls, body func()) {
 	k := &s.k
-	px := libraryPadX(w)
 	ui.Column().Key("stats-page").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key("stats-header").Style(style.NoShrink(true), style.Padding(24, px+scrollGutter, 16, px), style.Background(k.Background)).Children(func() {
+		ui.Column().Key("stats-header").Style(style.NoShrink(true), style.Padding(s.statsPad(24, 16)), style.Background(s.color(func() style.Color { return k.Background }))).Children(func() {
 			// As high with a button beside the title as without: the
 			// tabs under it are where they were on every tab. The title
 			// stands at the row's top, where the Library's does.
@@ -402,128 +613,128 @@ func (s *Shell) statsFrame(st *statsState, w float32, side, controls, body func(
 					side()
 				}
 			})
-			tabs := func() {
-				row := ui.Row().Key("stats-tabs").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center))
-				if w >= bpSM {
-					// Beside controls of any height, the tabs are level.
-					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-					row.Height(statsControl)
+			ui.DynamicOn(s.statsSM(), func(sm bool) {
+				tabs := func() {
+					row := ui.Row().Key("stats-tabs").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center))
+					if sm {
+						// Beside controls of any height, the tabs are level.
+						row.Style(style.Height(statsControl))
+					}
+					row.Children(func() {
+						s.statsTab(st, "stats-tab-overview", "Overview", statsTabOverview, func() { st.tab = statsTabOverview })
+						// Recents opens on now, and returns to it when asked
+						// again.
+						s.statsTab(st, "stats-tab-recents", "Recents", statsTabRecents, func() { st.openRecents(s, 0) })
+						s.statsTab(st, "stats-tab-recap", "Recap", statsTabRecap, func() { st.tab = statsTabRecap })
+					})
 				}
-				row.Children(func() {
-					// TODO(mygo 1.0): this handler changes st.tab, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					s.tabPill("stats-tab-overview", "Overview", st.tab == statsTabOverview, w).OnClick(func() {
-						st.tab = statsTabOverview
+				if !sm {
+					ui.Column().Key("stats-controls").Style(style.Gap(8)).Children(func() {
+						tabs()
+						ui.Row().Key("stats-own").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(controls)
 					})
-					// Recents opens on now, and returns to it when asked again.
-					s.tabPill("stats-tab-recents", "Recents", st.tab == statsTabRecents, w).OnClick(func() {
-						st.openRecents(s, 0)
-					})
-					s.tabPill("stats-tab-recap", "Recap", st.tab == statsTabRecap, w).OnClick(func() {
-						st.tab = statsTabRecap
-					})
-				})
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if w < bpSM {
-				ui.Column().Key("stats-controls").Style(style.Gap(8)).Children(func() {
+					return
+				}
+				// The tab's controls go under the tabs together where they
+				// do not fit beside them.
+				ui.Row().Key("stats-controls").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 					tabs()
+					ui.Spacer()
 					ui.Row().Key("stats-own").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(controls)
 				})
-				return
-			}
-			// The tab's controls go under the tabs together where they do
-			// not fit beside them.
-			ui.Row().Key("stats-controls").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				tabs()
-				ui.Spacer()
-				ui.Row().Key("stats-own").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(controls)
 			})
 		})
 		body()
 	})
 }
 
-// statsGroup is a bordered set of choices of which one is on.
-func (s *Shell) statsGroup(key string, choices func()) {
-	// TODO(mygo 1.0): .BorderColor(s.k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("stats-"+key).Style(style.NoShrink(true), style.Height(statsControl), style.Padding(3), style.Gap(2), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.k.Border), style.Align(style.Stretch)).Children(choices)
+// statsTab is one of the page's tabs: the Library's pill, lit while its
+// tab is in front, and pick run on a click.
+func (s *Shell) statsTab(st *statsState, key, label, tab string, pick func()) {
+	ui.DynamicOn(s.when(func() bool { return st.tab == tab }), func(on bool) {
+		s.tabPill(key, label, on).OnClick(s.act(pick))
+	})
 }
 
-// statsChoice is one choice in a statsGroup, and reports a click that
-// changes the group.
-func (s *Shell) statsChoice(w float32, key, label string, on bool) bool {
+// statsGroup is a bordered set of choices of which one is on.
+func (s *Shell) statsGroup(key string, choices func()) {
+	k := &s.k
+	ui.Row().Key("stats-"+key).Style(style.NoShrink(true), style.Height(statsControl), style.Padding(3), style.Gap(2), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })), style.Align(style.Stretch)).Children(choices)
+}
+
+// statsChoice is one choice in a statsGroup: lit while on, and choose run
+// on a click that changes the group. sm is whether the window is sm wide.
+func (s *Shell) statsChoice(sm bool, key, label string, on func() bool, choose func()) {
 	k := &s.k
 	// Closer together on a narrow window, as the tabs are: the periods
 	// and the order share a line at 420.
 	pad := float32(12)
-	if w < bpSM {
+	if !sm {
 		pad = 8
 	}
-	b := ui.ButtonBase().Key("stats-"+key).Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center)).Label(label)
-	ink := k.MutedForeground
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case on:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(k.Accent)
-		ink = k.Foreground
-	case b.Hovered():
-		ink = k.Foreground
-	}
+	b := ui.ButtonBase().Key("stats-"+key).Group().Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center),
+		style.Background(s.color(func() style.Color {
+			if on() {
+				return k.Accent
+			}
+			return style.Transparent
+		}))).Label(label)
+	b.OnClick(s.act(func() {
+		if !on() {
+			choose()
+		}
+	}))
 	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		text13.on(ui.Text(label)).Style(style.TextColor(ink), style.NoWrap(true))
+		text13.on(ui.Text(label)).Style(style.NoWrap(true),
+			style.TextColor(s.color(func() style.Color {
+				if on() {
+					return k.Foreground
+				}
+				return k.MutedForeground
+			})),
+			s.statsHover(func(k *theme.Tokens) style.Attr { return style.GroupHover(style.TextColor(k.Foreground)) }))
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	return b.Clicked() && !on
 }
 
-// statsPlayButton plays the period's top tracks, in rank order. It is as
-// wide for 5 tracks as for 50, and a period with none keeps its place
-// empty: the controls beside it stay where they are from one period to
-// the next (aria.fm-wl67.20).
-func (s *Shell) statsPlayButton(tracks []history.TopItem) {
-	label := ""
-	if len(tracks) > 0 {
-		label = "Play top " + itoa(len(tracks))
+// statsPlayButton plays tracks, the period's top tracks in rank order. It
+// is as wide for 5 tracks as for 50, and a period with none keeps its
+// place empty: the controls beside it stay where they are from one period
+// to the next (aria.fm-wl67.20). tracks is a binding.
+func (s *Shell) statsPlayButton(tracks func() []history.TopItem) {
+	label := func() string {
+		if n := len(tracks()); n > 0 {
+			return "Play top " + itoa(n)
+		}
+		return ""
 	}
-	if s.statsPlay("stats-play", label, "Play top 00") {
-		s.playTrackList(statsTrackURIs(tracks), "")
-	}
+	s.statsPlay("stats-play", label, "Play top 00", func() {
+		s.playTrackList(statsTrackURIs(tracks()), "")
+	})
 }
 
 // statsPlay is the Stats pages' play button, as wide as widest needs
 // whatever label reads. No label draws nothing and keeps the button's
-// room. It reports a click.
-func (s *Shell) statsPlay(key, label, widest string) bool {
+// room. label is a binding, and play runs on a click.
+func (s *Shell) statsPlay(key string, label func() string, widest string, play func()) {
 	k := &s.k
 	const padL, padR, glyph, gap, high = statsPlayPadL, statsPlayPadR, statsPlayGlyph, statsPlayGap, statsControl
 	words := statsPlayWords(widest)
 	width := statsPlayWidth(widest)
-	if label == "" {
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key(key+"-none").Style(style.Width(width), style.Height(high), style.NoShrink(true))
-		return false
-	}
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := ui.ButtonBase().Key(key).Style(style.NoShrink(true), style.Width(width), style.Height(high), style.Padding(0, padR, 0, padL), style.Align(style.Center), style.Radius(roundFull)).Label(label)
-	bg := k.Primary
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		bg = theme.WithAlpha(k.Primary, 0.9)
-	}
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	b.Background(bg).Children(func() {
-		ui.Row().Style(style.Grow(1), style.Gap(gap), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(solidIcon("play")).Style(style.FontSize(glyph), style.TextColor(k.PrimaryFg))
-			// TODO(mygo 1.0): .Width(words) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text13.on(ui.Text(label)).Style(style.Width(words), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.TextColor(k.PrimaryFg), style.NoWrap(true))
+	ui.Show(func() bool { return label() != "" }, func() {
+		ui.ButtonBase().Key(key).Style(style.NoShrink(true), style.Width(width), style.Height(high), style.Padding(0, padR, 0, padL), style.Align(style.Center), style.Radius(roundFull),
+			style.Background(s.color(func() style.Color { return k.Primary })),
+			s.statsHover(func(k *theme.Tokens) style.Attr {
+				return style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9)))
+			})).
+			Label(label).OnClick(s.act(play)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.Gap(gap), style.Align(style.Center)).Children(func() {
+				ui.Icon(solidIcon("play")).Style(style.FontSize(glyph), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+				text13.on(ui.Text(label)).Style(style.Width(words), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })), style.NoWrap(true))
+			})
 		})
+	}, func() {
+		ui.Box().Key(key+"-none").Style(style.Width(width), style.Height(high), style.NoShrink(true))
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	return b.Clicked()
 }
 
 // The play button's parts: its padding, its glyph and the room between
@@ -536,10 +747,7 @@ const (
 // statsPlayWords is the room the play button gives its words, and
 // statsPlayWidth the button's own width, for the longest it will read.
 func statsPlayWords(widest string) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	words, _ := c.MeasureText(0, ui.Span{Text: widest, Style: style.Of(style.Font(fontSans), style.FontSize(text13.px), style.LetterSpacing(bodyTracking))})
-	return float32(math.Ceil(float64(words))) + 2
+	return float32(math.Ceil(float64(statsMeasure(widest, text13.px, 0)))) + 2
 }
 
 func statsPlayWidth(widest string) float32 {
@@ -547,25 +755,25 @@ func statsPlayWidth(widest string) float32 {
 }
 
 // statsStep is a square button with a chevron: a step to the period, the
-// month or the day before or after. It reports a click, and none when off.
-func (s *Shell) statsStep(key, label, glyph string, size float32, off bool) bool {
+// month or the day before or after. off is a binding; step runs on a
+// click, and an off step takes none.
+func (s *Shell) statsStep(key, label, glyph string, size float32, off func() bool, step func()) {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := ui.ButtonBase().Key("stats-"+key).Style(style.NoShrink(true), style.Width(size), style.Height(size), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border), style.Justify(style.Center), style.Align(style.Center)).Label(label).Disabled(off)
-	ink := k.MutedForeground
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case off:
-		ink = theme.WithAlpha(k.MutedForeground, 0.35)
-	case b.Hovered():
-		ink = k.Foreground
-	}
-	b.Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(icon(glyph)).Style(style.FontSize(16), style.TextColor(ink))
+	// The chevron takes the button's ink: muted, bright under the pointer,
+	// and faint while off, which wins over the pointer.
+	ui.ButtonBase().Key("stats-"+key).Style(style.NoShrink(true), style.Width(size), style.Height(size), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })), style.Justify(style.Center), style.Align(style.Center),
+		style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
+		s.statsHover(func(k *theme.Tokens) style.Attr {
+			return style.Of(style.Hover(style.TextColor(k.Foreground)), style.Disabled(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.35))))
+		})).
+		Label(label).Disabled(off).DimDisabled(false).
+		OnClick(s.act(func() {
+			if !off() {
+				step()
+			}
+		})).Children(func() {
+		ui.Icon(icon(glyph)).Style(style.FontSize(16))
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	return !off && b.Clicked()
 }
 
 func statsTrackURIs(tracks []history.TopItem) []string {
@@ -577,37 +785,41 @@ func statsTrackURIs(tracks []history.TopItem) []string {
 }
 
 // statsOverview is the page under its header: the totals, the three top
-// lists, and when the listening happened.
-func (s *Shell) statsOverview(st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
-	cols := s.statsColumns(w)
-	s.statsTotals(st, o, w)
+// lists, and when the listening happened, for the answer k holds. It is
+// made anew for each answer; what follows the window's width is a binding.
+func (s *Shell) statsOverview(st *statsState, k statsOverviewKey) {
+	o, by := k.o, k.by
+	today := ui.Untrack(func() time.Time { return s.now })
+	cols := ui.NewMemo(bind(s, s.statsColumns))
+	s.statsTotals(o, k.before)
 	// Each list is the head of a ranking: where there is more of it, its
-	// heading ends with the way to all of it (aria.fm-wl67.19).
-	if n := min(len(o.Artists), cols); n > 0 {
-		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
-			s.statsCardRow("stats-artists", cols, n, func(i int) { s.statsArtistCard(&o.Artists[i], i+1, st.by) })
+	// heading ends with the way to all of it (aria.fm-wl67.19). The rows
+	// hold every card they have and show as many as the row has columns.
+	if len(o.Artists) > 0 {
+		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, func() int { return min(len(o.Artists), cols.Get()) }, func() {
+			s.statsCardRow("stats-artists", cols.Get, len(o.Artists), func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
 		})
 	}
 	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-		s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(st, o, n, w) })
+		s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, func() int { return n }, func() { s.statsTracks(o.Tracks, n, by) })
 	}
-	if n := min(len(o.Albums), cols); n > 0 {
-		s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
-			s.statsCardRow("stats-albums", cols, n, func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, st.by) })
+	if len(o.Albums) > 0 {
+		s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, func() int { return min(len(o.Albums), cols.Get()) }, func() {
+			s.statsCardRow("stats-albums", cols.Get, len(o.Albums), func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, by) })
 		})
 	}
-	if st.genres != nil {
-		s.statsGenres(st.genres, st.by, w)
+	if k.genres != nil {
+		s.statsGenres(k.genres, by)
 	}
-	s.statsCharts(st, o, cur, today, w)
+	s.statsCharts(st, o, k.cur, today)
 }
 
 // statsSection is one of the Overview's top lists under its heading: the
-// shown first of a ranking of total. With more of the ranking than the
-// list shows, the heading ends with "Show all" and how long the ranking
-// is, which opens it as a page. A note stands after the title in the
-// quieter ink, and is what gives way where the line is short.
-func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total, shown int, body func()) {
+// shown first of a ranking of total, shown a binding. With more of the
+// ranking than the list shows, the heading ends with "Show all" and how
+// long the ranking is, which opens it as a page. A note stands after the
+// title in the quieter ink, and is what gives way where the line is short.
+func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total int, shown func() int, body func()) {
 	k := &s.k
 	ui.Column().Key("stats-section-" + string(kind)).Style(style.Gap(gap)).Children(func() {
 		ui.Row().Key("stats-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
@@ -616,42 +828,35 @@ func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float
 			} else {
 				ui.Row().Key("stats-heading-words").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Align(style.Baseline)).Children(func() {
 					textLG.on(ui.Text(title)).Style(style.NoWrap(true), style.NoShrink(true))
-					// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					text13.on(ui.Text(" · "+note)).Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
+					text13.on(ui.Text(" · "+note)).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
 				})
 			}
-			if total <= shown {
-				return
-			}
 			words := "Show all " + comma(total)
-			// The link says of what, for whoever cannot see where it stands.
-			b := ui.ButtonBase().Key("stats-all").Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(words + " " + string(kind))
-			ink := k.MutedForeground
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
-			})
-			b.OnClick(func() {
-				s.navigate(route{kind: "stats-top", id: string(kind)})
+			ui.Show(func() bool { return total > shown() }, func() {
+				// The link says of what, for whoever cannot see where it
+				// stands.
+				ui.ButtonBase().Key("stats-all").Group().Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).
+					Label(words + " " + string(kind)).
+					OnClick(s.act(func() { s.navigate(route{kind: "stats-top", id: string(kind)}) })).
+					Children(func() {
+						text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
+							s.statsHover(func(k *theme.Tokens) style.Attr { return style.GroupHover(style.TextColor(k.Foreground)) }), style.NoWrap(true))
+					})
 			})
 		})
 		body()
 	})
 }
 
-// statsCardRow is one row of cards, cols wide: a row the period cannot
-// fill keeps its columns' width.
-func (s *Shell) statsCardRow(key string, cols, n int, card func(i int)) {
-	ui.Row().Key(key).Style(style.Gap(statsRowGap), style.Align(style.Start)).Children(func() {
-		for col := range cols {
-			ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-				if col < n {
-					card(col)
-				}
+// statsCardRow is one row of cards, cols wide (a binding): a row the
+// period cannot fill keeps its columns' width. It holds all n cards and
+// shows the first cols of them, so a change of cols shows or hides the
+// ones at its end rather than making the row anew.
+func (s *Shell) statsCardRow(key string, cols func() int, n int, card func(i int)) {
+	ui.Column().Key(key).Style(style.Columns(func() style.TrackList { return style.Repeat(cols(), style.Fr(1)) }), style.Gap(statsRowGap), style.Align(style.Start)).Children(func() {
+		for i := range n {
+			ui.Show(func() bool { return i < cols() }, func() {
+				ui.Column().Key(i).Style(style.MinWidth(0)).Children(func() { card(i) })
 			})
 		}
 	})
@@ -679,10 +884,10 @@ type statsTotal struct {
 
 // statsTotals is the Overview's band of five numbers, each over how it
 // moved against the range before: Minutes the hero and four beside it
-// (aria.fm-wl67.28).
-func (s *Shell) statsTotals(st *statsState, o *history.Overview, w float32) {
+// (aria.fm-wl67.28). before is what they are compared with.
+func (s *Shell) statsTotals(o *history.Overview, before string) {
 	t, p := o.Totals, o.Previous
-	before := " " + st.before()
+	before = " " + before
 	moved := func(label string, glyph *ui.SVG, now, was int64) statsTotal {
 		cell := statsTotal{label: label, value: now, rest: before, glyph: glyph}
 		if change, ok := history.Change(now, was); ok && o.HasPrevious {
@@ -696,7 +901,7 @@ func (s *Shell) statsTotals(st *statsState, o *history.Overview, w float32) {
 	}
 	minutes := moved("Minutes", icon("clock"), t.Ms/60_000, p.Ms/60_000)
 	minutes.hero = true
-	s.statsBand("stats-totals", w, []statsTotal{
+	s.statsBand("stats-totals", []statsTotal{
 		minutes,
 		moved("Plays", solidIcon("play"), int64(t.Count), int64(p.Count)),
 		moved("Tracks", quarterNote(), int64(t.Tracks), int64(p.Tracks)),
@@ -715,24 +920,17 @@ const (
 	statsPillPadX = 8
 )
 
-// statsBand is a band of totals: one row where each column is
-// statsTotalMin wide or more (statsTileMin for tiles), the hero taking two
-// columns and the gap between them, and below that the rows of narrow,
-// each complete.
-//
-// The cards are one height whatever the period and whatever moved
-// (aria.fm-wl67.20): the line under a number is always there and is one
-// line. A number with nothing to say of it leaves the line empty: nothing
-// to report is not reported. Where a card cannot hold a whole line, "+18%
-// vs the 4 weeks before", it gives the word alone and says the rest when
-// pointed at; the Overview's small tiles always do, and its hero spells
-// the line out only in a row of all five.
-//
-// How many stand in a row follows the room the page has, not the numbers,
-// so a period with longer numbers is laid out as any other; a number too
-// long for its card is set smaller on the same line, never cut short.
-func (s *Shell) statsBand(key string, w float32, cells []statsTotal, narrow []int) {
-	c := ui.Current()
+// statsBandFit is how a band of totals stands in the room it has: in one
+// row or in the rows of narrow, its numbers' size and the hero's, and
+// which change lines are spelled out.
+type statsBandFit struct {
+	one                  bool
+	size, hero           float32
+	spelled, heroSpelled bool
+}
+
+// statsBandFitOf fits cells, a band of totals, to a page inner wide.
+func statsBandFitOf(cells []statsTotal, narrow []int, inner float32) statsBandFit {
 	const gap, padX = 12, 20
 	tiled := cells[0].glyph != nil
 	span := func(ce statsTotal) float32 {
@@ -741,7 +939,6 @@ func (s *Shell) statsBand(key string, w float32, cells []statsTotal, narrow []in
 		}
 		return 1
 	}
-	inner := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
 	var cols float32
 	for _, ce := range cells {
 		cols += span(ce)
@@ -754,7 +951,7 @@ func (s *Shell) statsBand(key string, w float32, cells []statsTotal, narrow []in
 	if inner < cols*least+(cols-1)*gap {
 		rows = narrow
 	}
-	one := len(rows) == 1
+	f := statsBandFit{one: len(rows) == 1}
 	// Each card's room, the narrowest of its kind: a row's columns share
 	// what its gaps leave, and a card takes its span of them and the gaps
 	// between.
@@ -776,75 +973,99 @@ func (s *Shell) statsBand(key string, w float32, cells []statsTotal, narrow []in
 		}
 		next += n
 	}
-	measure := func(text string, px float32, weight int) float32 {
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		need, _ := c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(px), style.FontWeight(style.Weight(weight)), style.LetterSpacing(bodyTracking))})
-		return need
-	}
 	// The pill a change is drawn in, and the arrow before it.
 	pillW := func(ce statsTotal) float32 {
 		if ce.word == "" {
 			return 0
 		}
-		return statsArrow + statsArrowGap + measure(ce.word, textXS.px, 500) + 2*statsPillPadX
+		return statsArrow + statsArrowGap + statsMeasure(ce.word, textXS.px, 500) + 2*statsPillPadX
 	}
 	// The numbers share one size: the largest at which the longest fits.
 	// Their line is one height whatever the size: a smaller number leaves
 	// the card as tall. The hero's is its own, beside its change.
-	size, hero := textSize{line: 44}, textSize{line: 60}
 	top := float32(36)
 	if tiled {
 		top = 40
 	}
-	size.px = statsFit(room, top, func(px float32) float32 {
+	f.size = statsFit(room, top, func(px float32) float32 {
 		var widest float32
 		for _, ce := range cells {
 			if !ce.hero {
-				widest = max(widest, measure(comma(int(ce.value)), px, 300))
+				widest = max(widest, statsMeasure(comma(int(ce.value)), px, 300))
 			}
 		}
 		return widest
 	})
-	spelled := true
+	f.spelled = true
 	for _, ce := range cells {
 		if ce.hero {
 			reserve := float32(0)
 			if ce.word != "" {
 				reserve = 12 + pillW(ce)
 			}
-			hero.px = statsFit(heroRoom-reserve, 56, func(px float32) float32 { return measure(comma(int(ce.value)), px, 300) })
+			f.hero = statsFit(heroRoom-reserve, 56, func(px float32) float32 { return statsMeasure(comma(int(ce.value)), px, 300) })
+			// The hero says against what only in a row of all five, and
+			// where the whole line fits beside its number.
+			if f.one && ce.word != "" {
+				need := statsMeasure(comma(int(ce.value)), f.hero, 300) + 12 + pillW(ce) + 8 + statsMeasure(strings.TrimSpace(ce.rest), text13.px, 0)
+				f.heroSpelled = need <= heroRoom
+			}
 			continue
 		}
-		if ce.word != "" && measure(ce.word+ce.rest, textXS.px, 0) > room {
-			spelled = false
+		if ce.word != "" && statsMeasure(ce.word+ce.rest, textXS.px, 0) > room {
+			f.spelled = false
 		}
 	}
-	// The hero says against what only in a row of all five, and where the
-	// whole line fits beside its number.
-	heroSpelled := func(ce statsTotal) bool {
-		if !one || ce.word == "" {
-			return false
-		}
-		need := measure(comma(int(ce.value)), hero.px, 300) + 12 + pillW(ce) + 8 + measure(strings.TrimSpace(ce.rest), text13.px, 0)
-		return need <= heroRoom
-	}
+	return f
+}
+
+// statsBand is a band of totals: one row where each column is
+// statsTotalMin wide or more (statsTileMin for tiles), the hero taking two
+// columns and the gap between them, and below that the rows of narrow,
+// each complete.
+//
+// The cards are one height whatever the period and whatever moved
+// (aria.fm-wl67.20): the line under a number is always there and is one
+// line. A number with nothing to say of it leaves the line empty: nothing
+// to report is not reported. Where a card cannot hold a whole line, "+18%
+// vs the 4 weeks before", it gives the word alone and says the rest when
+// pointed at; the Overview's small tiles always do, and its hero spells
+// the line out only in a row of all five.
+//
+// How many stand in a row follows the room the page has, not the numbers,
+// so a period with longer numbers is laid out as any other; a number too
+// long for its card is set smaller on the same line, never cut short. The
+// band is made anew only where that fit changes, not at each step of a
+// resize.
+func (s *Shell) statsBand(key string, cells []statsTotal, narrow []int) {
+	const gap, padX = 12, 20
+	tiled := cells[0].glyph != nil
+	inner := ui.NewMemo(bind(s, s.statsInner))
+	fit := ui.NewMemo(func() statsBandFit { return statsBandFitOf(cells, narrow, inner.Get()) })
 	ui.Column().Key(key).Style(style.Gap(gap)).Children(func() {
-		next := 0
-		for ri, n := range rows {
-			ui.Row().Key(ri).Style(style.Gap(gap), style.Align(style.Stretch)).Children(func() {
-				for _, ce := range cells[next : next+n] {
-					switch {
-					case ce.hero:
-						s.statsTile(ce, hero, padX, heroSpelled(ce))
-					case tiled:
-						s.statsTile(ce, size, padX, false)
-					default:
-						s.statsCard(ce, size, padX, spelled)
+		ui.DynamicOn(fit.Get, func(f statsBandFit) {
+			rows := []int{len(cells)}
+			if !f.one {
+				rows = narrow
+			}
+			size, hero := textSize{px: f.size, line: 44}, textSize{px: f.hero, line: 60}
+			next := 0
+			for ri, n := range rows {
+				ui.Row().Key(ri).Style(style.Gap(gap), style.Align(style.Stretch)).Children(func() {
+					for _, ce := range cells[next : next+n] {
+						switch {
+						case ce.hero:
+							s.statsTile(ce, hero, padX, f.heroSpelled)
+						case tiled:
+							s.statsTile(ce, size, padX, false)
+						default:
+							s.statsCard(ce, size, padX, f.spelled)
+						}
 					}
-				}
-			})
-			next += n
-		}
+				})
+				next += n
+			}
+		})
 	})
 }
 
@@ -852,24 +1073,25 @@ func (s *Shell) statsBand(key string, w float32, cells []statsTotal, narrow []in
 // line under it, the word alone where the line does not fit.
 func (s *Shell) statsCard(ce statsTotal, size textSize, padX float32, spelled bool) {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground))
+	muted := s.color(func() style.Color { return k.MutedForeground })
+	ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
+		text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(muted))
 		size.on(ui.Text(comma(int(ce.value)))).Style(style.FontWeight(300), style.FontFeatures("tnum"), style.SingleLine(true))
 		ui.Row().Key("moved").Style(style.Height(textXS.line), style.MinWidth(0)).Children(func() {
 			if ce.word == "" {
 				return
 			}
-			ink := k.MutedForeground
-			if ce.strong {
-				ink = k.Foreground
-			}
-			spans := []ui.Span{{Text: ce.word, Style: style.TextColor(ink)}}
-			if spelled {
-				spans = append(spans, ui.Span{Text: ce.rest, Style: style.TextColor(k.MutedForeground)})
-			}
-			line := textXS.on(ui.Spans(spans)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0))
+			line := textXS.on(ui.RichText(func() {
+				ui.Text(ce.word).Style(style.TextColor(s.color(func() style.Color {
+					if ce.strong {
+						return k.Foreground
+					}
+					return k.MutedForeground
+				})))
+				if spelled {
+					ui.Text(ce.rest).Style(style.TextColor(muted))
+				}
+			})).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0))
 			if !spelled {
 				line.Tooltip(ce.word + ce.rest)
 			}
@@ -889,9 +1111,7 @@ func (s *Shell) statsTile(ce statsTotal, size textSize, padX float32, spelled bo
 	// hero is two columns and a gap whatever they are.
 	slot := ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
 	if ce.hero {
-		// TODO(mygo 1.0): .Basis is an attribute now: put s.Basis(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-		slot.Grow(2).Basis(gap)
+		slot.Style(style.Grow(2), style.Basis(gap))
 	}
 	slot.Children(func() { s.statsTileBody(ce, size, padX, spelled) })
 }
@@ -899,31 +1119,23 @@ func (s *Shell) statsTile(ce statsTotal, size textSize, padX float32, spelled bo
 // statsTileBody is the tile in its slot.
 func (s *Shell) statsTileBody(ce statsTotal, size textSize, padX float32, spelled bool) {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	tile := ui.Column().Key("tile").Style(style.Height(statsTileH), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Justify(style.SpaceBetween), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border))
+	tile := ui.Column().Key("tile").Style(style.Height(statsTileH), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Justify(style.SpaceBetween), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })))
 	if ce.hero {
-		// TODO(mygo 1.0): .LinearGradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		tile.Clip().LinearGradient(ui.LinearGradient{
-			From: lerpColor(k.Card, k.Primary, 0.14), To: k.Card, Angle: 135, End: 0.6,
-		})
+		tile.Style(style.Overflow(style.Clip), style.Dynamic(bind(s, func() style.Attr {
+			return ui.GradientFill(ui.LinearGradient{From: lerpColor(k.Card, k.Primary, 0.14), To: k.Card, Angle: 135, End: 0.6})
+		})))
 	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		tile.Background(k.Card)
+		tile.Style(style.Background(s.color(func() style.Color { return k.Card })))
 	}
 	tile.Children(func() {
 		if ce.hero {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Primary, 0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(thinIcon("clock", 1)).Style(style.FontSize(150), style.Position(style.Absolute), style.Right(-34), style.Bottom(-40), style.TextColor(theme.WithAlpha(k.Primary, 0.16)))
+			ui.Icon(thinIcon("clock", 1)).Style(style.FontSize(150), style.Position(style.Absolute), style.Right(-34), style.Bottom(-40), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Primary, 0.16) })))
 		}
 		ui.Row().Key("head").Style(style.Gap(10), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Primary, 0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Key("chip").Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Radius(9), style.Background(theme.WithAlpha(k.Primary, 0.14)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(ce.glyph).Style(style.FontSize(16), style.TextColor(k.Primary))
+			ui.Row().Key("chip").Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Radius(9), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Primary, 0.14) })), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				ui.Icon(ce.glyph).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return k.Primary })))
 			})
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
+			text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
 		})
 		number := func() {
 			size.on(ui.Text(comma(int(ce.value)))).Style(style.FontWeight(300), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
@@ -958,22 +1170,22 @@ func (s *Shell) statsMoved(ce statsTotal, spelled bool) {
 		if ce.word == "" {
 			return
 		}
-		ink, tint, arrow := k.Positive, k.PositiveTint, "arrow-up-right"
+		arrow := "arrow-up-right"
+		ink := s.color(func() style.Color { return k.Positive })
+		tint := s.color(func() style.Color { return k.PositiveTint })
 		if ce.dir < 0 {
-			ink, tint, arrow = k.Negative, k.NegativeTint, "arrow-down-right"
+			arrow = "arrow-down-right"
+			ink = s.color(func() style.Color { return k.Negative })
+			tint = s.color(func() style.Color { return k.NegativeTint })
 		}
 		ui.Row().Key("change").Style(style.Gap(statsArrowGap), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(thinIcon(arrow, 2.5)).Style(style.FontSize(statsArrow), style.TextColor(ink))
-			// TODO(mygo 1.0): .Background(tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Key("pill").Style(style.Height(statsPillH), style.Padding(0, statsPillPadX, 0, statsPillPadX), style.Radius(statsPillH/2), style.Background(tint), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				textXS.on(ui.Text(ce.word)).Style(style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink), style.NoWrap(true))
 			})
 		})
 		if spelled {
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text13.on(ui.Text(strings.TrimSpace(ce.rest))).Style(style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
+			text13.on(ui.Text(strings.TrimSpace(ce.rest))).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
 		}
 	})
 }
@@ -1033,13 +1245,35 @@ func refID(ref string) string {
 // the name the plays.
 func (s *Shell) statsCardLines(rank int, name, stat string) {
 	k := &s.k
+	muted := s.color(func() style.Color { return k.MutedForeground })
 	ui.Row().Style(style.Margin(10, 0, 0, 0), style.Gap(8), style.Align(style.Baseline)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		text11.on(ui.Text(itoa(rank))).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
+		text11.on(ui.Text(itoa(rank))).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(muted), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 			textSM.on(ui.Text(name)).Style(style.SingleLine(true), style.MinWidth(0))
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text11.on(ui.Text(stat)).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
+			text11.on(ui.Text(stat)).Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(muted), style.SingleLine(true), style.MinWidth(0))
+		})
+	})
+}
+
+// statsArtistOf is the artist of an id once it has been read, read beside
+// the main thread the first time: nil until then and for no id. It reads
+// the Shell, so it is called in a binding or a handler.
+func (s *Shell) statsArtistOf(id string) *types.Artist {
+	if id == "" {
+		return nil
+	}
+	ar, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	return ar
+}
+
+// statsCover is a card's cover, its picture's address a binding that
+// reads the Shell: the card shows the fallback glyph until the address is
+// known, and its picture from then on.
+func (s *Shell) statsCover(url func() string, alt string, radius float32, glyph string) {
+	k := &s.k
+	ui.DynamicOn(bind(s, url), func(u string) {
+		s.cardCover(u, alt, radius, false, false, func() {
+			ui.Icon(thinIcon(glyph, 1.25)).Style(style.FontSize(28), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
 		})
 	})
 }
@@ -1053,37 +1287,30 @@ func (s *Shell) statsArtistCard(it *history.TopItem, rank int, by history.Order)
 
 // statsArtist is an artist as a card: the picture, and under it lines.
 func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
-	k := &s.k
 	id := refID(it.Ref)
-	var ar *types.Artist
+	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
 	if id != "" {
-		ar, _, _ = load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
-	}
-	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "")
-	if id != "" {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		b.Cursor(style.CursorPointer)
-		b.OnClick(func() {
-			if ar != nil {
+		b.Style(style.Cursor(style.CursorPointer))
+		b.OnClick(s.act(func() {
+			if ar := s.statsArtistOf(id); ar != nil {
 				s.hintArtist(ar)
 			}
 			s.navArtist(id)
+		}))
+		s.statsMenuPress(b, func() {
+			if ar := s.statsArtistOf(id); ar != nil {
+				s.openArtistMenu(b, ar)
+			}
 		})
-		// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-		if ar != nil && b.RightClicked() {
-			s.openArtistMenu(b, ar)
-		}
-	}
-	url := ""
-	if ar != nil {
-		url = artURL(ar.Images, "large")
 	}
 	b.Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-			s.cardCover(url, it.Name, roundFull, false, false, func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(thinIcon("user", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
-			})
+			s.statsCover(func() string {
+				if ar := s.statsArtistOf(id); ar != nil {
+					return artURL(ar.Images, "large")
+				}
+				return ""
+			}, it.Name, roundFull, "user")
 			lines()
 		})
 	})
@@ -1091,51 +1318,54 @@ func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 
 // statsAlbumCard is one of the top albums.
 func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) {
-	k := &s.k
 	id := refID(it.Ref)
-	var al *types.Album
+	b := ui.ButtonBase().Key("stats-album-" + itoa(rank)).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
 	if id != "" {
-		al, _, _ = load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
-	}
-	b := ui.ButtonBase().Key("stats-album-" + itoa(rank)).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "")
-	if id != "" {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		b.Cursor(style.CursorPointer)
-		b.OnClick(func() {
-			if al != nil {
+		b.Style(style.Cursor(style.CursorPointer))
+		b.OnClick(s.act(func() {
+			if al := s.statsAlbum(id); al != nil {
 				s.hintAlbum(al)
 			}
 			s.navAlbum(id)
+		}))
+		s.statsMenuPress(b, func() {
+			if al := s.statsAlbum(id); al != nil {
+				s.openAlbumMenu(b, al)
+			}
 		})
-		// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-		if al != nil && b.RightClicked() {
-			s.openAlbumMenu(b, al)
-		}
-	}
-	url := ""
-	if al != nil {
-		url = artURL(al.Images, "large")
 	}
 	b.Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-			s.cardCover(url, it.Name, roundSM, false, false, func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(thinIcon("disc-3", 1.25)).Style(style.FontSize(28), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
-			})
+			s.statsCover(func() string {
+				if al := s.statsAlbum(id); al != nil {
+					return artURL(al.Images, "large")
+				}
+				return ""
+			}, it.Name, roundSM, "disc-3")
 			s.statsCardLines(rank, it.Name, statsStat(it, by))
 		})
 	})
 }
 
-// statsTracks is the top ten as track rows, each behind its rank and
-// showing its plays where a track list shows the length. From lg they
-// stand two to a row, read across, as the canvas has them.
-func (s *Shell) statsTracks(st *statsState, o *history.Overview, n int, w float32) {
-	uris := statsTrackURIs(o.Tracks)
-	per := statsTracksPer(w)
-	ui.Column().Key("stats-tracks").Style(style.Gap(2)).Children(func() {
-		for i := 0; i < n; i += per {
-			s.statsTrackLine(o.Tracks[:n], uris, i, per, st.by, w)
+// statsTracks is the top n of items as track rows, each behind its rank
+// and showing its plays where a track list shows the length. From lg they
+// stand two to a row, read across, as the canvas has them: a grid whose
+// columns follow the width, so a step across lg moves the rows and makes
+// none anew.
+func (s *Shell) statsTracks(items []history.TopItem, n int, by history.Order) {
+	items = items[:n]
+	uris := statsTrackURIs(items)
+	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.winW) }))
+	ui.Column().Key("stats-tracks").Style(
+		style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
+		style.GapX(func() float32 {
+			if per.Get() > 1 {
+				return 40
+			}
+			return 0
+		}), style.GapY(2), style.Align(style.Center)).Children(func() {
+		for i := range n {
+			s.statsTrackItem(items, uris, i, by)
 		}
 	})
 }
@@ -1148,66 +1378,82 @@ func statsTracksPer(w float32) int {
 	return 2
 }
 
-// statsTrackLine is one line of a ranking of tracks: the per from
-// items[from], side by side, each behind its rank. A line the ranking
-// cannot fill keeps its columns' width. A row plays uris from itself.
-func (s *Shell) statsTrackLine(items []history.TopItem, uris []string, from, per int, by history.Order, w float32) {
+// statsTrackRowKey is what a ranked track's row is made for: whether it
+// is the track playing, and whether its cover is in hand.
+type statsTrackRowKey struct {
+	current, playing, pending, cover bool
+}
+
+// statsTrackItem is items[i] of a ranking of tracks, behind its rank. A
+// row plays uris from itself.
+func (s *Shell) statsTrackItem(items []history.TopItem, uris []string, i int, by history.Order) {
 	k := &s.k
-	cur := ""
-	if s.st.track != nil {
-		cur = s.st.track.URI
-	}
 	// As wide as the longest rank the ranking reaches.
 	rank := float32(18)
 	if len(items) > 99 {
 		rank = 24
 	}
-	ui.Row().Key(from).Style(style.Gap(40), style.Align(style.Center)).Children(func() {
-		for i := from; i < from+per; i++ {
-			if i >= len(items) {
-				ui.Column().Key(i).Style(style.Grow(1), style.Basis(0))
-				continue
-			}
-			it := &items[i]
-			t := statsTrack(s, it)
-			ui.Row().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
-				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-					s.trackRow("stats-track-"+itoa(i), t, trackRowOpts{
-						current:   cur == t.URI,
-						playing:   cur == t.URI && s.st.playing,
-						pending:   s.pendingPlayURI == t.URI,
-						hideAlbum: true,
-						trailing:  statsStat(it, by),
-						onPlay:    func(uri string) { s.playTrackList(uris, uri) },
-					}, w)
-				})
-			})
+	it := &items[i]
+	ui.Row().Key(i).Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+		text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+			s.statsTrackRow("stats-track-"+itoa(i), it, by, func(uri string) { s.playTrackList(uris, uri) })
+		})
+	})
+}
+
+// statsTrackRow is a top track as a track row, made anew as it starts or
+// stops playing and as its cover arrives.
+func (s *Shell) statsTrackRow(key string, it *history.TopItem, by history.Order, play func(uri string)) {
+	ui.DynamicOn(bind(s, func() statsTrackRowKey {
+		t := statsTrack(s, it)
+		cur := ""
+		if s.st.track != nil {
+			cur = s.st.track.URI
 		}
+		return statsTrackRowKey{
+			current: cur == t.URI,
+			playing: cur == t.URI && s.st.playing,
+			pending: s.pendingPlayURI == t.URI,
+			cover:   len(t.Album.Images) > 0,
+		}
+	}), func(rk statsTrackRowKey) {
+		t := ui.Untrack(func() *types.Track { return statsTrack(s, it) })
+		s.trackRow(key, t, trackRowOpts{
+			current:   rk.current,
+			playing:   rk.playing,
+			pending:   rk.pending,
+			hideAlbum: true,
+			trailing:  statsStat(it, by),
+			onPlay:    play,
+		})
 	})
 }
 
 // statsTrack is a top track as the track row takes one. Its cover is its
-// album's, which the album page's cache has or fetches.
+// album's, which the album page's cache has or fetches. It reads the
+// Shell, so it is called in a binding or a handler.
 func statsTrack(s *Shell, it *history.TopItem) *types.Track {
 	t := &types.Track{ID: refID(it.Ref), URI: it.Ref, Name: it.Name, DurationMs: int(it.DurationMs)}
 	for _, a := range it.Artists {
 		t.Artists = append(t.Artists, types.Artist{ID: refID(a.Ref), URI: a.Ref, Name: a.Name})
 	}
 	t.Album = types.Album{ID: refID(it.AlbumRef), URI: it.AlbumRef, Name: it.AlbumName}
-	if id := t.Album.ID; id != "" {
-		if al, _, _ := load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) }); al != nil {
-			t.Album.Images = al.Images
-		}
+	if al := s.statsAlbum(t.Album.ID); al != nil {
+		t.Album.Images = al.Images
 	}
 	return t
 }
 
 // statsCharts are the three cards on when the listening happened: the hour
 // of the day, the day of the week, and each day of the period. The first
-// two count plays; the days are shaded by the time listened.
-func (s *Shell) statsCharts(st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
+// two count plays; the days are shaded by the time listened. The calendar
+// stands beside the two bar charts from md, which share a column: it is as
+// tall as the pair. On a narrow window the three stack. Which is a binding
+// of the cards' row, so a step across md moves the cards and makes none
+// anew.
+func (s *Shell) statsCharts(st *statsState, o *history.Overview, cur history.Range, today time.Time) {
+	k := &s.k
 	hours := make([]int, 24)
 	for h := range hours {
 		hours[h] = o.Dates.Hours[h].Count
@@ -1218,49 +1464,53 @@ func (s *Shell) statsCharts(st *statsState, o *history.Overview, cur history.Ran
 		week[i] = o.Dates.Weekdays[(i+1)%7].Count
 	}
 	days := statsSpanOf(o, cur, today)
-	card := func(key, title, note string, chart func()) ui.Element {
-		return s.statsChartCard(key, title, note, chart)
-	}
-	byHour := func() ui.Element {
-		return card("hours", "Time of day", "most at "+statsHour(statsPeak(hours)), func() {
-			s.statsBars("Plays by hour of day", hours, 3, statsHour)
-			s.statsAxis(style.SpaceBetween, "12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
-		})
-	}
-	byWeekday := func() ui.Element {
-		return card("weekdays", "Day of week", "most on "+statsWeekday(statsPeak(week)), func() {
-			s.statsBars("Plays by weekday", week, 10, statsWeekday)
-			s.statsAxis(style.SpaceAround, "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
-		})
-	}
-	// across is the card's width; the calendar inside it has that less
-	// the card's padding and border.
-	byDay := func(across float32) ui.Element {
-		return card("days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", func() {
-			s.statsCalendar(st, days, across-2*statsCardPad-2)
-			// TODO(mygo 1.0): .TextColor(s.k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text("Choose a day to see what you played.")).Style(style.TextColor(s.k.MutedForeground))
-		})
-	}
-	// The calendar stands beside the two bar charts, which share a
-	// column: it is as tall as the pair. On a narrow window the three
-	// stack.
-	room := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
-	ui.Column().Key("stats-charts").Style(style.Gap(12)).Children(func() {
-		if w < bpMD {
-			byHour()
-			byWeekday()
-			byDay(room)
-			return
+	md := ui.NewMemo(bind(s, func() bool { return s.winW >= bpMD }))
+	// across is the calendar card's width: the content's below md, and
+	// 40% of it within the card's limits from md.
+	across := ui.NewMemo(bind(s, func() float32 {
+		room := s.statsInner()
+		if s.winW < bpMD {
+			return room
 		}
-		across := float32(math.Round(float64(min(max(room*0.4, statsCalMin), statsCalMax))))
-		ui.Row().Key("clocks").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Key("stats-bars").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(12)).Children(func() {
-				byHour().Grow(1)
-				byWeekday().Grow(1)
-			})
-			byDay(across).Width(across).Shrink(0)
+		return float32(math.Round(float64(min(max(room*0.4, statsCalMin), statsCalMax))))
+	}))
+	ui.Row().Key("stats-charts").Style(style.Direction(func() style.Axis {
+		if md.Get() {
+			return style.Horizontal
+		}
+		return style.Vertical
+	}), style.Gap(12), style.Align(style.Stretch)).Children(func() {
+		ui.Column().Key("stats-bars").Style(style.Grow(func() float32 {
+			if md.Get() {
+				return 1
+			}
+			return 0
+		}), style.Basis(func() style.Length {
+			if md.Get() {
+				return 0
+			}
+			return style.Auto
+		}), style.MinWidth(0), style.Gap(12)).Children(func() {
+			s.statsChartCard("hours", "Time of day", "most at "+statsHour(statsPeak(hours)), func() {
+				s.statsBars("Plays by hour of day", hours, 3, statsHour)
+				s.statsAxis(style.SpaceBetween, "12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
+			}).Style(style.Grow(1))
+			s.statsChartCard("weekdays", "Day of week", "most on "+statsWeekday(statsPeak(week)), func() {
+				s.statsBars("Plays by weekday", week, 10, statsWeekday)
+				s.statsAxis(style.SpaceAround, "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+			}).Style(style.Grow(1))
 		})
+		// The calendar inside its card has the card's width less its
+		// padding and border.
+		s.statsChartCard("days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", func() {
+			s.statsCalendar(st, days, func() float32 { return across.Get() - 2*statsCardPad - 2 })
+			textXS.on(ui.Text("Choose a day to see what you played.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+		}).Style(style.Width(func() style.Length {
+			if md.Get() {
+				return style.Px(across.Get())
+			}
+			return style.Auto
+		}), style.NoShrink(true))
 	})
 }
 
@@ -1274,12 +1524,11 @@ const (
 // statsChartCard is a bordered card: its title, what stands out, a chart.
 func (s *Shell) statsChartCard(key, title, note string, chart func()) ui.Element {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	card := ui.Column().Key("stats-chart-"+key).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border))
+	card := ui.Column().Key("stats-chart-"+key).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })))
 	card.Children(func() {
 		text15.on(ui.RichText(func() {
-			ui.Text(title).Style(style.TextColor(k.Foreground))
-			ui.Text(" · " + note).Style(style.TextColor(k.MutedForeground))
+			ui.Text(title).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+			ui.Text(" · " + note).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 		})).Style(style.FontFeatures("tnum"))
 		chart()
 	})
@@ -1299,25 +1548,26 @@ func (s *Shell) statsBarsOf(label string, counts []int, gap float32, tip func(i 
 	ui.Row().Style(style.Height(statsBars), style.Gap(gap), style.Align(style.End)).Label(label).Children(func() {
 		for i, n := range counts {
 			high := float32(2)
-			ink := theme.WithAlpha(k.Foreground, 0.45)
 			if top > 0 {
 				high = max(2, float32(math.Round(float64(n)/float64(top)*statsBars)))
 			}
-			if n == top && top > 0 {
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): .Background(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key(i).Style(style.Grow(1), style.Basis(0), style.Height(high), style.Radius(2), style.Background(ink)).Tooltip(tip(i))
+			peak := n == top && top > 0
+			ui.Box().Key(i).Style(style.Grow(1), style.Basis(0), style.Height(high), style.Radius(2), style.Background(s.color(func() style.Color {
+				if peak {
+					return k.Foreground
+				}
+				return theme.WithAlpha(k.Foreground, 0.45)
+			}))).Tooltip(tip(i))
 		}
 	})
 }
 
 // statsAxis is the row of labels under a bar chart.
 func (s *Shell) statsAxis(justify style.Alignment, labels ...string) {
+	k := &s.k
 	ui.Row().Style(style.Justify(justify)).Children(func() {
 		for _, l := range labels {
-			// TODO(mygo 1.0): .TextColor(s.k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text10.on(ui.Text(l)).Style(style.Font(fontMono), style.TextColor(s.k.MutedForeground))
+			text10.on(ui.Text(l)).Style(style.Font(fontMono), style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 		}
 	})
 }
@@ -1351,3 +1601,38 @@ func statsWeekday(i int) string { return time.Weekday((i + 1) % 7).String() }
 
 // statsMinutes is a listening time in minutes: 87 min.
 func statsMinutes(ms int64) string { return comma(int(ms/60_000)) + " min" }
+
+// statsReadOn asks for more of a list read a page at a time, with more,
+// while can says there is more and nothing is on its way: as the
+// listener's scrolling brings the rows in view within ahead of its end,
+// and while what it has does not fill it, as the list asked each frame its
+// last row in view was near its end. A list has nothing to scroll until
+// it is filled. more changes the Shell's state.
+func statsReadOn[T any, K comparable](s *Shell, l *ui.ListElement[T, K], scroll *ui.ScrollState, ahead int, can func() bool, more func()) {
+	l.NearEnd(ahead).EndReached(func(int) {
+		s.act(func() {
+			if can() {
+				more()
+			}
+		})()
+	})
+	first := true
+	ui.Watch(bind(s, func() bool { return scroll.MaxY() <= 0 && can() }), func(short, _ bool) {
+		if !short {
+			first = false
+			return
+		}
+		if first {
+			// As the list is made: once it has been laid out.
+			first = false
+			ui.Current().After(0, s.act(func() {
+				if scroll.MaxY() <= 0 && can() {
+					more()
+				}
+			}))
+			return
+		}
+		more()
+		s.touch()
+	})
+}
