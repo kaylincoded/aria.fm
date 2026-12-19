@@ -27,31 +27,41 @@ type themeFade struct {
 }
 
 // fadeTheme applies ref as applyTheme does, then fades the tokens to it
-// from where they were.
+// from where they were, frame by frame while the fade runs.
 func (s *Shell) fadeTheme(ref string) {
 	from := s.k
 	s.applyTheme(ref)
-	s.theme().fade = &themeFade{from: from, to: s.k, at: s.now}
+	t := s.theme()
+	t.fade = &themeFade{from: from, to: s.k, at: s.now}
 	s.k = from
+	// The fade moves on the window's frame clock, which runs only while a
+	// fade does (aria.fm-gt8g): the loop stops when stepThemeFade says the
+	// fade has ended, and the next fade starts it again.
+	if t.fadeLoop == nil {
+		t.fadeLoop = ui.OnFrame(func(f ui.Frame) bool { return s.stepThemeFade(f.Now) })
+	} else {
+		t.fadeLoop.Start()
+	}
 }
 
-// stepThemeFade sets the tokens for this frame of a cross-fade, and asks
-// for the next one until it ends.
-func (s *Shell) stepThemeFade() {
-	c := ui.Current()
+// stepThemeFade sets the tokens for the frame at now of a cross-fade, and
+// says whether the fade goes on into the next frame. Each step is a write:
+// the revision after it shows the tokens.
+func (s *Shell) stepThemeFade(now time.Time) bool {
 	t := s.theme()
 	f := t.fade
 	if f == nil {
-		return
+		return false
 	}
-	p := float32(c.Now().Sub(f.at)) / float32(themeFadeDur)
+	p := float32(now.Sub(f.at)) / float32(themeFadeDur)
 	if p >= 1 || reduceMotion() {
 		s.k, t.fade = f.to, nil
-		return
+		s.touch()
+		return false
 	}
 	s.k = lerpTokens(f.from, f.to, themeFadeEase(max(p, 0)))
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(16 * time.Millisecond)
+	s.touch()
+	return true
 }
 
 func lerpColor(a, b style.Color, t float32) style.Color {
@@ -59,8 +69,9 @@ func lerpColor(a, b style.Color, t float32) style.Color {
 		return a
 	}
 	l := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: l(a.R, b.R), G: l(a.G, b.G), B: l(a.B, b.B), A: l(a.A, b.A)}
+	// style.RGBA, not a literal: a literal leaves the color unset, and a
+	// style ignores it.
+	return style.RGBA(l(a.R, b.R), l(a.G, b.G), l(a.B, b.B), float32(l(a.A, b.A))/255)
 }
 
 // lerpTokens blends every token, field for field.

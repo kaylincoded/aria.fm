@@ -30,10 +30,12 @@ var sessionKeeps = map[string]bool{
 // featureSlot is the key featureState keeps name's state under.
 func featureSlot(name string) string { return route{kind: "feature:" + name}.slot() }
 
-// watchSession ends the session on the frame the account is found signed
-// out, having been signed in the frame before: whatever signed it out —
+// watchSession ends the session after the write that finds the account
+// signed out, having been signed in before it: whatever signed it out —
 // signOut, Preferences' Sign out, session:state, connect:revoked — the
-// reset is this one, as the 0.8.x app's was the one unmount.
+// reset is this one, as the 0.8.x app's was the one unmount. housekeep runs
+// it after every write (reactive.go), so it writes fields directly and
+// never calls touch or act (aria.fm-gt8g).
 func (s *Shell) watchSession() {
 	if s.wasSignedIn && !s.acct.signedIn {
 		s.resetSession()
