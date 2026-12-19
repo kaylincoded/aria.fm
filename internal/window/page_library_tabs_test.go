@@ -401,3 +401,29 @@ func TestLibraryKeepsItsPlaceUnderAnotherPage(t *testing.T) {
 		t.Errorf("back on Albums the grid is at Y %v, was %v", got, gy)
 	}
 }
+
+// A session's end replaces Liked Songs, places and all (resetSession), while
+// the Library is the page in front: the Songs list goes on with places of
+// its own, and the next revision reads no ScrollState that was never made
+// (aria.fm-gt8g).
+func TestLibraryOutlivesASessionReset(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.post(func() {
+		s.resetSession()
+		s.touch()
+	})
+	settle(tt)
+	s.post(func() {
+		s.songs.total++ // any write: a revision after the reset
+		s.touch()
+	})
+	settle(tt)
+	if s.songs.list == nil || s.libraryLists().songsList == nil {
+		t.Fatal("after the reset the Songs tab has no list")
+	}
+	s.libraryLists().songsList.ScrollTo(3, style.Start)
+	settle(tt)
+	if s.songs.list.Y() == 0 && len(s.songs.tracks) > 10 {
+		t.Error("after the reset the Songs list scrolls a ScrollState it doesn't keep")
+	}
+}
