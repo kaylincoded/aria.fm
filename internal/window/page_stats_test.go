@@ -1064,7 +1064,12 @@ func TestStatsPageShots(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("at %d wide, no day was played: %q", w, texts)
 		}
-		// Stacked on a narrow window, the calendar is past the fold.
+		// Stacked on a narrow window, the calendar is past the fold. The
+		// pointer is moved there first, as a wheel's pointer always is:
+		// 1.0's Tester.Wheel sends the scroll alone, where v0.11's took
+		// its point as the pointer's, so the shot lost the hovered row and
+		// the scroll bar the pointer shows (aria.fm-gt8g.27).
+		tt.MoveTo(ui.Point{X: float32(w) / 2, Y: 1000})
 		for range 6 {
 			tt.Wheel(ui.Point{X: float32(w) / 2, Y: 1000}, 0, 600, true, 0)
 			arrive(tt)

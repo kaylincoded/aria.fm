@@ -1,11 +1,13 @@
 package window
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/whatsnew"
 	"aria.fm/pkg/types"
 )
@@ -143,5 +145,52 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 			t.Errorf("%s: %q is %.1f wide when it fits and %.1f when it overflows; the 0.8.x app's is %d narrower then, its scrollbar's room",
 				c.surface, c.label, width[0], width[1], scrollGutter)
 		}
+	}
+}
+
+// A panel whose content shrinks to fit inside a scroller of the same size
+// lets go of the gutter its overflow brought: the queue drained to one
+// track behind what plays, the devices down to two. The gutter held while
+// the scroller's size stayed, as the Preferences pane's did across its
+// tabs before it was given its tab as the release key (aria.fm-gt8g.19).
+func TestPanelsLetGoOfTheGutterWhenTheirContentFits(t *testing.T) {
+	for _, c := range []struct {
+		panel, label string
+		open         func(s *Shell)
+		shrink       func(s *Shell)
+	}{
+		{"queue", "Hollow Static", func(s *Shell) { s.queueOpen = true }, func(s *Shell) {
+			s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3], Queue: []types.Track{fixtureQueued}, Queued: 1, QueuedAt: []int{0}})
+		}},
+		{"devices", "Kitchen speaker", func(s *Shell) { s.showPanel(panelDevices) }, func(s *Shell) {
+			s.cache[devicesKey] = &loaded{v: &app.Devices{Here: fixtureHere, List: slices.Clone(fixtureDeviceList[:2])}, done: true}
+		}},
+	} {
+		t.Run(c.panel, func(t *testing.T) {
+			s, tt, _ := newTestShell(t, 1280, 330, false)
+			poke(s, func() { c.open(s) })
+			arrive(tt)
+			r, ok := tt.Find(c.label)
+			if !ok {
+				t.Fatalf("no %q: %q", c.label, tt.Texts())
+			}
+			// Setup: the panel overflows at this height.
+			tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 40)
+			settle(tt)
+			if r2, ok := tt.Find(c.label); ok && r2.Y == r.Y {
+				t.Fatalf("setup: the %s panel doesn't overflow at 330 high", c.panel)
+			}
+			poke(s, func() { c.shrink(s) })
+			arrive(tt)
+			r2, ok := tt.Find(c.label)
+			if !ok {
+				t.Fatalf("after the content shrank, no %q: %q", c.label, tt.Texts())
+			}
+			shot(t, tt, "gutter-"+c.panel+"-shrunk")
+			if !near1(r2.W, r.W+scrollGutter) {
+				t.Errorf("%q is %.1f wide while the %s panel overflows and %.1f once its content fits; it should take back the gutter's %d",
+					c.label, r.W, c.panel, r2.W, scrollGutter)
+			}
+		})
 	}
 }

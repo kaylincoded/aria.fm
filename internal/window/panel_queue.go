@@ -281,7 +281,17 @@ func (s *Shell) queueSections(st *queuePanel) {
 		})
 	})
 	el := textSM.on(list.Element).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16), style.Gap(listGap))
-	gutter := s.gutterWhileOverflowing("queue-list", el)
+	// The gutter an overflow brought is let go when the rows change, as
+	// the Preferences pane's is with its tab: a queue that drains to fit
+	// in a panel of the same size kept it (aria.fm-gt8g.19).
+	gutter := s.gutterWhileOverflowing("queue-list", el, func() any {
+		var b strings.Builder
+		for _, it := range items() {
+			b.WriteString(it.key)
+			b.WriteByte(0)
+		}
+		return b.String()
+	})
 	el.Style(style.PaddingRight(func() float32 { return 16 + gutter() }))
 }
 
