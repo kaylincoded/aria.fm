@@ -95,12 +95,7 @@ func fixtureOn(s *Shell, now time.Time, idle bool) {
 // bumps the revision after it: what a test that sets Shell state directly
 // does so the window shows it, as v0.11 showed it on the next frame. Then
 // settle (aria.fm-gt8g).
-func poke(s *Shell, fn func()) {
-	s.post(func() {
-		fn()
-		s.touch()
-	})
-}
+func poke(s *Shell, fn func()) { s.post(s.act(fn)) }
 
 // checksReactivity fails t, when it ends, on what 1.0 reports as a view
 // that will not follow its state: a signal read once in a view body, an

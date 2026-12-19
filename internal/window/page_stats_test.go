@@ -107,12 +107,6 @@ func arrive(tt *ui.Tester) {
 	settle(tt)
 }
 
-// poke writes Shell state as a handler does, on the window's next frame,
-// so the revision after it shows it: a field set straight from the test
-// bumps nothing, and nothing would follow it (PORTING-1.0.md,
-// aria.fm-gt8g).
-func poke(s *Shell, fn func()) { s.post(s.act(fn)) }
-
 // scrollToEnd scrolls a list to its end with the wheel, at the middle of
 // the window, as ScrollToEnd on v0.11's list state did. A 1.0 list reads on
 // (EndReached) only as the user scrolls, not as the app does, so the test
