@@ -96,6 +96,10 @@ func TestHeroCrossfadesBetweenArtists(t *testing.T) {
 	if h.fade.from != "" {
 		t.Fatalf("the outgoing hero %q outlived the fade", h.fade.from)
 	}
+	// The page's other loads (the stats pill) land, as v0.11's
+	// frameWithoutClock had landed them all before the switch was looked
+	// at: the end is the settled page (aria.fm-gt8g.26).
+	settle(tt)
 	end := heroTint(tt)
 	shot(t, tt, "hero-crossfade-end")
 	if d, step := switched-old, 3+0.2*math.Abs(end-old); d > step || d < -step {
