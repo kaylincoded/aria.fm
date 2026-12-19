@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
@@ -75,7 +76,7 @@ func (g *groupedResults) only(kind string) groupedResults {
 
 // searchRead is what a tab has read of its kind's own list: the pages put
 // together, how many they are, and where the next begins. A page is put
-// in once, when it lands, so a long list costs a frame nothing. end is a
+// in once, when it lands, so a long list costs a rebuild nothing. end is a
 // page that named no next. uid is the listener the playlists' ownership
 // was read for.
 type searchRead struct {
@@ -129,10 +130,11 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 			break
 		}
 		if err != nil {
-			// What is in hand stays; the failure is said once.
+			// What is in hand stays; the failure is said once, by the
+			// page, which toasts what is left in p.failed.
 			if p.moreErr != key {
 				p.moreErr = key
-				s.toast(formatError(err, "Could not load more results"), toastError, "")
+				p.failed = formatError(err, "Could not load more results")
 			}
 			failed = true
 			break
@@ -245,20 +247,41 @@ func (s *Shell) openTopResult(g *groupedResults, query string) {
 	}
 }
 
+// searchTrackRow is one of the search's track rows. What the row shows
+// of the player (current, playing, pending) is followed by keying the
+// row on it: a row is made anew when its own state changes, and no other
+// row is (aria.fm-gt8g).
+func (s *Shell) searchTrackRow(key string, t *types.Track) {
+	type rowState struct{ current, playing, pending bool }
+	ui.DynamicOn(bind(s, func() rowState {
+		cur := s.st.track != nil && s.st.track.URI == t.URI
+		return rowState{current: cur, playing: cur && s.st.playing, pending: s.pendingPlayURI == t.URI}
+	}), func(st rowState) {
+		s.trackRow(key, t, trackRowOpts{
+			current:      st.current,
+			playing:      st.playing,
+			pending:      st.pending,
+			onPlay:       func(uri string) { s.act(func() { s.playTrack(uri, t.Album.URI) })() },
+			onAddToQueue: func(uri string) { s.act(func() { s.addToQueue(uri) })() },
+		})
+	})
+}
+
 // searchAllView is the All tab: the top result with the first tracks
 // beside it, then a line each of artists, albums and playlists. A kind
 // with nothing is left out, and a heading ends in "Show all" only where
-// its tab has more than is shown here.
-func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string, w float32) {
+// its tab has more than is shown here. It is made for one answer (g and
+// query are fixed while it shows); what follows the window's width is
+// keyed by how many cards fit and whether the tracks stand beside the
+// card, so a resize only makes it anew when one of those changes.
+func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string) {
 	if searchTopKind(g, query) == "" {
 		s.noResults("results", query)
 		return
 	}
-	room := s.pageWidth(w) - 48 - scrollGutter
-	cols := cardsAcross(room, cardGap)
-	cur := ""
-	if s.st.track != nil {
-		cur = s.st.track.URI
+	type layout struct {
+		cols   int
+		beside bool
 	}
 	top := func() {
 		ui.Column().Key("search-top").Style(style.Gap(12)).Children(func() {
@@ -268,58 +291,52 @@ func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string, w
 	}
 	// beside is the tracks next to the card, where they take the room the
 	// card leaves; under it they are as high as their rows.
-	tracks := func(w float32, beside bool) {
+	tracks := func(beside bool) {
 		n := min(len(g.tracks), searchTopTracks)
 		if n == 0 {
 			return
 		}
 		col := ui.Column().Key("search-tracks").Style(style.Gap(12), style.MinWidth(0))
 		if beside {
-			// TODO(mygo 1.0): .Basis is an attribute now: put s.Basis(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-			col.Grow(1).Basis(0)
+			col.Style(style.Grow(1), style.Basis(0))
 		}
 		col.Children(func() {
 			s.searchHeading(p, "Tracks", "track", len(g.tracks) > n)
 			ui.Column().Key("rows").Style(style.Gap(listGap)).Children(func() {
 				for i := range n {
-					t := &g.tracks[i]
-					s.trackRow("search-all-"+itoa(i), t, trackRowOpts{
-						current:      cur == t.URI,
-						playing:      cur == t.URI && s.st.playing,
-						pending:      s.pendingPlayURI == t.URI,
-						onPlay:       func(uri string) { s.playTrack(uri, t.Album.URI) },
-						onAddToQueue: s.addToQueue,
-					}, w)
+					s.searchTrackRow("search-all-"+itoa(i), &g.tracks[i])
 				}
 			})
 		})
 	}
-	ui.Column().Key("search-all").Style(style.Gap(28)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if room >= searchBeside {
-			ui.Row().Key("search-lead").Style(style.Gap(32), style.Align(style.Start)).Children(func() {
-				ui.Column().Key("search-top-col").Style(style.Width(searchTopWidth), style.NoShrink(true)).Children(top)
-				// The rows have the page less the card: what they show
-				// goes by the room they have, not the window's.
-				tracks(w-searchTopWidth-32, true)
-			})
-		} else {
-			top()
-			tracks(w, false)
-		}
-		for _, shelf := range [][2]string{{"artist", "Artists"}, {"album", "Albums"}, {"playlist", "Playlists"}} {
-			kind := shelf[0]
-			total := g.count(kind)
-			n := min(total, cols)
-			if n == 0 {
-				continue
+	ui.DynamicOn(bind(s, func() layout {
+		room := s.pageWidth() - 48 - scrollGutter
+		return layout{cols: cardsAcross(room, cardGap), beside: room >= searchBeside}
+	}), func(l layout) {
+		cols := l.cols
+		ui.Column().Key("search-all").Style(style.Gap(28)).Children(func() {
+			if l.beside {
+				ui.Row().Key("search-lead").Style(style.Gap(32), style.Align(style.Start)).Children(func() {
+					ui.Column().Key("search-top-col").Style(style.Width(searchTopWidth), style.NoShrink(true)).Children(top)
+					tracks(true)
+				})
+			} else {
+				top()
+				tracks(false)
 			}
-			ui.Column().Key("search-shelf-" + kind).Style(style.Gap(14)).Children(func() {
-				s.searchHeading(p, shelf[1], kind, total > n)
-				searchCardLine(cols, n, func(i int) { s.searchCard(g, kind, i) })
-			})
-		}
+			for _, shelf := range [][2]string{{"artist", "Artists"}, {"album", "Albums"}, {"playlist", "Playlists"}} {
+				kind := shelf[0]
+				total := g.count(kind)
+				n := min(total, cols)
+				if n == 0 {
+					continue
+				}
+				ui.Column().Key("search-shelf-" + kind).Style(style.Gap(14)).Children(func() {
+					s.searchHeading(p, shelf[1], kind, total > n)
+					searchCardLine(cols, n, func(i int) { s.searchCard(g, kind, i) })
+				})
+			}
+		})
 	})
 }
 
@@ -333,20 +350,12 @@ func (s *Shell) searchHeading(p *searchState, title, kind string, more bool) {
 			return
 		}
 		// The link says of what, for whoever cannot see where it stands.
-		b := ui.ButtonBase().Key("search-all-"+kind).Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("Show all " + strings.ToLower(title))
-		ink := k.MutedForeground
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			ink = k.Foreground
-		}
-		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text13.on(ui.Text("Show all")).Style(style.TextColor(ink), style.NoWrap(true))
-		})
-		// TODO(mygo 1.0): this handler changes p.kind, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		b.OnClick(func() {
-			p.kind = kind
-		})
+		ui.ButtonBase().Key("search-all-"+kind).Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("Show all " + strings.ToLower(title)).
+			OnClick(s.act(func() { p.kind = kind })).
+			Children(func() {
+				text13.on(ui.Text("Show all")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
+					style.GroupHover(style.TextColor(k.Foreground)), style.NoWrap(true))
+			}).Group()
 	})
 }
 
@@ -378,54 +387,56 @@ func (s *Shell) searchTopCard(g *groupedResults, query string) {
 	default:
 		return
 	}
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1), style.BorderColor(k.Border), style.Cursor(style.CursorPointer)).Label("Top result: " + name)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(theme.WithAlpha(k.Secondary, 0.4))
-	}
-	b.OnClick(func() {
+	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border })), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))).Label("Top result: " + name)
+	b.OnClick(s.act(func() {
 		s.openTopResult(g, query)
-	})
-	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-	if b.RightClicked() {
-		switch kind {
-		case "artist":
-			s.openArtistMenu(b, &g.artists[0])
-		case "track":
-			s.openTrackMenu(b, &g.tracks[0])
-		case "album":
-			s.openAlbumMenu(b, &g.albums[0])
-		case "playlist":
-			pl := &g.playlists[0]
-			s.openMenu(b, func() []menuItem {
-				return s.playlistMenu(pl, func() { s.editPlaylist(pl) }, func() { s.deletePlaylist(pl) })
-			})
+	}))
+	// A right-click opens the card's own menu.
+	b.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind != ui.PointerPress || ev.Button != 1 {
+			return
 		}
-	}
+		s.act(func() {
+			switch kind {
+			case "artist":
+				s.openArtistMenu(b, &g.artists[0])
+			case "track":
+				s.openTrackMenu(b, &g.tracks[0])
+			case "album":
+				s.openAlbumMenu(b, &g.albums[0])
+			case "playlist":
+				pl := &g.playlists[0]
+				s.openMenu(b, func() []menuItem {
+					return s.playlistMenu(pl, func() { s.editPlaylist(pl) }, func() { s.deletePlaylist(pl) })
+				})
+			}
+		})()
+	})
 	// The playing color is the playing track's, here as on its row.
-	ink := k.Foreground
-	if kind == "track" && s.st.track != nil && s.st.track.URI == g.tracks[0].URI {
-		ink = k.Primary
-	}
+	ink := s.color(func() style.Color {
+		if kind == "track" && s.st.track != nil && s.st.track.URI == g.tracks[0].URI {
+			return k.Primary
+		}
+		return k.Foreground
+	})
 	b.Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(14)).Children(func() {
 			radius := float32(roundSM)
 			if round {
 				radius = roundFull
 			}
-			// TODO(mygo 1.0): .Background(k.Secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key("cover").Style(style.Width(96), style.Height(96), style.NoShrink(true), style.Radius(radius), style.Background(k.Secondary), style.Overflow(style.Clip)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if bmp := s.art.sized(art, 96); bmp != nil {
-					ui.Image(bmp).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(name)
-				}
+			ui.Box().Key("cover").Style(style.Width(96), style.Height(96), style.NoShrink(true), style.Radius(radius),
+				style.Background(s.color(func() style.Color { return k.Secondary })), style.Overflow(style.Clip)).Children(func() {
+				// The picture shows once its bytes are in.
+				ui.Show(s.when(func() bool { return s.art.sized(art, 96) != nil }), func() {
+					ui.Image(s.art.sized(art, 96)).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(name)
+				})
 			})
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			text2XL.on(ui.Text(name).Key("name")).Style(style.FontWeight(300), style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
-			// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text10.on(ui.Text(strings.ToUpper(what)).Key("what")).Style(style.Height(12), style.Font(fontMono), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
+			text10.on(ui.Text(strings.ToUpper(what)).Key("what")).Style(style.Height(12), style.Font(fontMono), style.LetterSpacing(0.1*text10.px),
+				style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 }
