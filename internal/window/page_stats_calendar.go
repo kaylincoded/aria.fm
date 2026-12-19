@@ -105,137 +105,149 @@ func statsMonday(day time.Time) time.Time {
 	return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
 }
 
-// statsCalendar draws the span's days width across.
-func (s *Shell) statsCalendar(st *statsState, d statsSpan, width float32) {
-	k := &s.k
-	gap := float32(6)
-	full := (width-6*gap)/7 >= statsCalFull
-	if !full {
-		gap = 4
-	}
-	// A month's six weeks, and under a whole period the room a month's
-	// steps would take: the card is one height whatever the period.
-	high := float32(statsCalWeeks*statsCalRow) + (statsCalWeeks-1)*gap
+// statsCalendar draws the span's days width across, a binding: the days
+// are made anew only where width crosses statsCalFull, and a month's where
+// a step changes the month.
+func (s *Shell) statsCalendar(st *statsState, d statsSpan, width func() float32) {
+	full := ui.NewMemo(func() bool { return (width()-6*6)/7 >= statsCalFull })
 	whole := d.days() <= statsCalWhole
-	var from, month time.Time
-	weeks := statsCalWeeks
-	if whole {
-		from = statsMonday(d.first)
-		weeks = statsDaysBetween(from, statsMonday(d.last))/7 + 1
-		high += statsCalStep + statsCardGap
-	} else {
-		st.month = min(max(st.month, 0), d.months())
-		month = time.Date(d.last.Year(), d.last.Month()-time.Month(st.month), 1, 12, 0, 0, 0, d.last.Location())
-		from = statsMonday(month)
-		ui.Row().Key("stats-month").Style(style.Height(statsCalStep), style.Gap(8), style.Align(style.Center)).Children(func() {
-			if s.statsStep("month-earlier", "Earlier month", "chevron-left", statsCalStep, st.month >= d.months()) {
-				st.month++
-			}
-			textSM.on(ui.Text(month.Format("January 2006"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
-			if s.statsStep("month-later", "Later month", "chevron-right", statsCalStep, st.month == 0) {
-				st.month--
-			}
-		})
+	months := d.months()
+	month := func(back int) time.Time {
+		return time.Date(d.last.Year(), d.last.Month()-time.Month(back), 1, 12, 0, 0, 0, d.last.Location())
 	}
+	back := bind(s, func() int { return st.monthNow(months) })
+	ui.DynamicOn(full.Get, func(full bool) {
+		gap := float32(6)
+		if !full {
+			gap = 4
+		}
+		// A month's six weeks, and under a whole period the room a
+		// month's steps would take: the card is one height whatever the
+		// period.
+		high := float32(statsCalWeeks*statsCalRow) + (statsCalWeeks-1)*gap
+		if whole {
+			high += statsCalStep + statsCardGap
+		} else {
+			// A step goes from the month shown, which a new period puts
+			// back at the latest.
+			step := func(by int) func() {
+				return func() { st.seen, st.month = st.rev, st.monthNow(months)+by }
+			}
+			ui.Row().Key("stats-month").Style(style.Height(statsCalStep), style.Gap(8), style.Align(style.Center)).Children(func() {
+				s.statsStep("month-earlier", "Earlier month", "chevron-left", statsCalStep, s.when(func() bool { return back() >= months }), step(1))
+				textSM.on(ui.Text(s.text(func() string { return month(back()).Format("January 2006") }))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.SingleLine(true))
+				s.statsStep("month-later", "Later month", "chevron-right", statsCalStep, s.when(func() bool { return back() == 0 }), step(-1))
+			})
+		}
+		ui.Column().Key("stats-calendar").Style(style.Gap(gap)).Children(func() {
+			s.statsWeekdays(full, gap)
+			ui.Column().Key("stats-days").Style(style.Height(high), style.Gap(gap)).Children(func() {
+				if whole {
+					from := statsMonday(d.first)
+					weeks := statsDaysBetween(from, statsMonday(d.last))/7 + 1
+					s.statsDays(d, from, weeks, time.Time{}, full, gap)
+					return
+				}
+				ui.DynamicOn(back, func(back int) {
+					m := month(back)
+					s.statsDays(d, statsMonday(m), statsCalWeeks, m, full, gap)
+				})
+			})
+		})
+	})
+}
 
+// statsWeekdays is the row of the weekdays' names over the days: spelled
+// where the days are full, their first letters where not.
+func (s *Shell) statsWeekdays(full bool, gap float32) {
+	k := &s.k
 	heads := [7]string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+	ui.Row().Key("stats-weekdays").Style(style.Gap(gap)).Children(func() {
+		for i, head := range heads {
+			place := style.TextAlign(style.Center)
+			if full {
+				place = style.Padding(0, 0, 0, 6)
+			} else {
+				head = head[:1]
+			}
+			text10.on(ui.Text(head).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.LetterSpacing(0.1*text10.px), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.NoWrap(true), place)
+		}
+	})
+}
+
+// statsDays is weeks of days from the Monday from. Under a month (month
+// not zero) only that month's days are drawn.
+func (s *Shell) statsDays(d statsSpan, from time.Time, weeks int, month time.Time, full bool, gap float32) {
+	k := &s.k
+	whole := month.IsZero()
 	// corner sets a day's date in its corner, or in its middle where
 	// the day is narrow.
-	corner := func(e ui.Element) ui.Element {
-		if full {
-			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			return e.Padding(5, 6, 0, 6).Justify(style.Start).AlignItems(style.Start)
-		}
-		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		return e.Justify(style.Center).AlignItems(style.Center)
+	corner := style.Of(style.Justify(style.Center), style.Align(style.Center))
+	if full {
+		corner = style.Of(style.Padding(5, 6, 0, 6), style.Justify(style.Start), style.Align(style.Start))
 	}
 	size := textXS
 	if full {
 		size = text11
 	}
-	ui.Column().Key("stats-calendar").Style(style.Gap(gap)).Children(func() {
-		ui.Row().Key("stats-weekdays").Style(style.Gap(gap)).Children(func() {
-			for i, head := range heads {
-				if !full {
-					head = head[:1]
+	for week := range weeks {
+		ui.Row().Key(week).Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Gap(gap), style.Align(style.Stretch)).Children(func() {
+			for i := range 7 {
+				day := from.AddDate(0, 0, week*7+i)
+				date := day.Format(time.DateOnly)
+				// A month shows its own days only. The place of
+				// another month's day is as wide as a day: it has
+				// a day's padding and edge, and nothing in them.
+				if !whole && day.Month() != month.Month() {
+					ui.Row().Key("stats-none-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), corner, style.BorderWidth(1), style.BorderColor(style.Transparent))
+					continue
 				}
-				// TODO(mygo 1.0): .TextColor(k.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				label := text10.on(ui.Text(head).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.NoWrap(true))
-				if full {
-					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-					label.Padding(0, 0, 0, 6)
-				} else {
-					// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
-					label.TextAlign(style.Center)
+				text := itoa(day.Day())
+				if full && (day.Day() == 1 || whole && week == 0 && i == 0) {
+					text = day.Format("Jan 2")
 				}
-			}
-		})
-		// TODO(mygo 1.0): .Height(high) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key("stats-days").Style(style.Height(high), style.Gap(gap)).Children(func() {
-			for week := range weeks {
-				ui.Row().Key(week).Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Gap(gap), style.Align(style.Stretch)).Children(func() {
-					for i := range 7 {
-						day := from.AddDate(0, 0, week*7+i)
-						date := day.Format(time.DateOnly)
-						// A month shows its own days only. The place of
-						// another month's day is as wide as a day: it has
-						// a day's padding and edge, and nothing in them.
-						if !whole && day.Month() != month.Month() {
-							corner(ui.Row().Key("stats-none-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0))).BorderWidth(1).BorderColor(style.Color{})
-							continue
-						}
-						text := itoa(day.Day())
-						if full && (day.Day() == 1 || whole && week == 0 && i == 0) {
-							text = day.Format("Jan 2")
-						}
-						// A day outside the period, or yet to come, is
-						// outlined and cannot be chosen.
-						if !d.holds(day) {
-							// TODO(mygo 1.0): .BorderColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							corner(ui.Row().Key("stats-off-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.BorderWidth(1), style.BorderColor(k.Muted))).Children(func() {
-								// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
-							})
-							continue
-						}
-						// Brighter the more was listened to, and its date
-						// dark once the square is bright.
-						ms := d.ms[date]
-						ground, ink := k.Muted, k.Foreground
+				// A day outside the period, or yet to come, is
+				// outlined and cannot be chosen.
+				if !d.holds(day) {
+					ui.Row().Key("stats-off-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Muted })), corner).Children(func() {
+						size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })))
+					})
+					continue
+				}
+				// Brighter the more was listened to, and its date
+				// dark once the square is bright.
+				ms := d.ms[date]
+				alpha := float32(0)
+				if ms > 0 {
+					alpha = 0.1 + 0.8*float32(ms)/float32(d.top)
+				}
+				label := day.Format("Mon, Jan 2") + " · " + statsMinutes(ms)
+				// The outline is always there and shows under the
+				// pointer: one that came with the pointer took its
+				// width from the days beside it, and the row
+				// shifted.
+				ui.ButtonBase().Key("stats-day-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.Cursor(style.CursorPointer), corner,
+					style.Background(s.color(func() style.Color {
 						if ms > 0 {
-							alpha := 0.1 + 0.8*float32(ms)/float32(d.top)
-							ground = theme.WithAlpha(k.Foreground, alpha)
+							return theme.WithAlpha(k.Foreground, alpha)
+						}
+						return k.Muted
+					})),
+					style.BorderWidth(1), style.BorderColor(style.Transparent),
+					s.statsHover(func(k *theme.Tokens) style.Attr { return style.Hover(style.BorderColor(k.Foreground)) })).
+					Label(label).Tooltip(label).
+					// A day opens as a page of its own, which Back
+					// leaves for the Overview as it was.
+					OnClick(s.act(func() { s.navigate(route{kind: "stats-day", id: date}) })).
+					Children(func() {
+						size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color {
 							if alpha > 0.5 {
-								ink = k.Background
+								return k.Background
 							}
-						}
-						label := day.Format("Mon, Jan 2") + " · " + statsMinutes(ms)
-						// TODO(mygo 1.0): .Background(ground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						b := corner(ui.ButtonBase().Key("stats-day-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.Background(ground), style.Cursor(style.CursorPointer)).Label(label).Tooltip(label))
-						// The outline is always there and shows under the
-						// pointer: one that came with the pointer took its
-						// width from the days beside it, and the row
-						// shifted.
-						edge := style.Color{}
-						if b.Hovered() {
-							edge = k.Foreground
-						}
-						b.BorderWidth(1).BorderColor(edge)
-						// A day opens as a page of its own, which Back
-						// leaves for the Overview as it was.
-						if b.Clicked() {
-							s.navigate(route{kind: "stats-day", id: date})
-						}
-						b.Children(func() {
-							// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(ink))
-						})
-					}
-				})
+							return k.Foreground
+						})))
+					})
 			}
 		})
-	})
+	}
 }
