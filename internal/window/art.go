@@ -66,8 +66,8 @@ type artwork struct {
 	// most they have cost at once in this window, which room goes by.
 	// frame is the v0.11 count of views built, which MyGo 1.0 no longer
 	// has: nothing advances it, so it stays 0, and the books that still
-	// stamp it (artretry.go, albumpalette.go) read it so. What is on screen
-	// is what is referenced (refs).
+	// stamp it (artretry.go) read it so. What is on screen is what is
+	// referenced (refs), the palettes' guard included (albumpalette.go).
 	held  map[string]*artHeld
 	size  int64
 	limit int64

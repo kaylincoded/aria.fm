@@ -17,11 +17,11 @@ import (
 const paletteLimit = 256
 
 // paletteHeld is one cover's palette in the cache: p is nil while it
-// resolves or when the cover yields none, and tick and frame are when it was
-// last asked for, as a bitmap's are (artHeld).
+// resolves or when the cover yields none, and tick is when it was last
+// asked for, as a bitmap's is (artHeld).
 type paletteHeld struct {
-	p           *palette
-	tick, frame uint64
+	p    *palette
+	tick uint64
 }
 
 // palette returns the backdrop palette of the cover at url (lib/palette.ts's
@@ -38,7 +38,7 @@ func (a *artwork) palette(url string) *palette {
 			a.asking("palette:" + url)
 		}
 		a.tick++
-		h.tick, h.frame = a.tick, a.frame
+		h.tick = a.tick
 		a.palettes[url] = h
 		return h.p
 	}
@@ -76,21 +76,24 @@ func (a *artwork) palette(url string) *palette {
 // no longer has room for.
 func (a *artwork) holdPalette(url string, p *palette) {
 	a.tick++
-	a.palettes[url] = paletteHeld{p: p, tick: a.tick, frame: a.frame}
+	a.palettes[url] = paletteHeld{p: p, tick: a.tick}
 	a.trimPalettes()
 }
 
 // trimPalettes drops the palettes asked for longest ago until no more than
-// the limit are kept, leaving the ones the frame in front uses, as trim does
-// the bitmaps. A dropped one takes its place in the retry books with it,
-// and is extracted again when it is next asked for.
+// the limit are kept, leaving the ones of covers on screen, as trim leaves
+// their bitmaps: a cover a mounted element draws (take), the hero's among
+// them, keeps its palette. v0.11 told those by the frame they were last
+// asked on, which MyGo 1.0 no longer counts (aria.fm-gt8g). A dropped one
+// takes its place in the retry books with it, and is extracted again when
+// it is next asked for.
 func (a *artwork) trimPalettes() {
 	if len(a.palettes) <= a.paletteLimit {
 		return
 	}
 	var old []string
-	for url, h := range a.palettes {
-		if a.frame > 0 && h.frame+1 >= a.frame {
+	for url := range a.palettes {
+		if a.refs[url] > 0 {
 			continue
 		}
 		old = append(old, url)

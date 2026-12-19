@@ -501,16 +501,15 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 		}
 	}
 
-	// A window: every frame draws a hero with a's palette, and a cover is
-	// warmed under it in each. albumpalette.go still tells the frame in
-	// front by v0.11's frame count, which nothing in MyGo 1.0 advances (the
-	// shell's begin is gone, aria.fm-gt8g), so the test sets it as begin
-	// did: what it holds is that guard, not the shell driving it.
-	a.frame = 6
+	// A window: a hero draws a's cover, and covers are warmed under it.
+	// What tells the hero's palette is the reference its element takes on
+	// the cover (take), as it keeps the cover's bitmap; v0.11 told it by
+	// the frame it was last asked on, a count MyGo 1.0 does not keep
+	// (aria.fm-gt8g). It is not asked for again meanwhile: the reference
+	// alone keeps it.
+	release := a.take("a")
 	a.palette("a")
-	for i, url := range []string{"e", "f", "g", "h", "i"} {
-		a.frame = uint64(7 + i)
-		a.palette("a")
+	for _, url := range []string{"e", "f", "g", "h", "i"} {
 		load(url)
 	}
 	if a.palettes["a"].p == nil {
@@ -519,8 +518,8 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 	if got := len(a.palettes); got != 3 {
 		t.Errorf("%d palettes kept with a limit of 3", got)
 	}
-	// Two frames on, nothing draws it: it goes in its turn.
-	a.frame = 13
+	// The hero goes, and nothing draws the cover: it goes in its turn.
+	release()
 	load("j")
 	load("k")
 	if _, held := a.palettes["a"]; held {
