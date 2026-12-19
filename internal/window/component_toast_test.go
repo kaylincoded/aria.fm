@@ -266,7 +266,7 @@ func TestToastsStayOverTheDialogsOpenedAfterThem(t *testing.T) {
 		open func(s *Shell)
 	}{
 		{"preferences", func(s *Shell) { s.preferencesOpen = true }},
-		{"credits", func(s *Shell) { s.creditsFor = &types.Track{ID: "t1", URI: "spotify:track:t1", Name: "Song"} }},
+		{"credits", func(s *Shell) { s.creditsFor = &types.Track{ID: "t1", URI: "track:t1", Name: "Song"} }},
 		{"new playlist", func(s *Shell) { s.newPlaylistOpen = true }},
 		{"report", func(s *Shell) { s.openReport("") }},
 	} {
