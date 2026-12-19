@@ -218,18 +218,45 @@ func (s *Shell) drawToasts() {
 	})
 	size := c.Size()
 	ui.Show(func() bool { return len(shown()) > 0 }, func() {
-		ui.Overlay(func() {
-			// max-w-sm: 384 is the most the stack takes, not what it takes.
-			// It is as wide as its widest toast, and from right-4 it has the
-			// rest of the window to be that in (aria.fm-i24e.19.32).
-			s.body(ui.Column()).Style(style.Position(style.Absolute), style.Top(16), style.Right(16),
-				style.MaxWidth(func() float32 { return min(384, size.Get().Width-16) }), style.Gap(8)).Children(func() {
-				ui.For(shown, func(t toastShown) int { return t.id }, func(t toastShown) {
-					s.toastBox(t)
+		// MyGo stacks overlays in the order they open, where Toast.tsx's
+		// z-50 is over the dialogs below it whichever opened first. So the
+		// stack's layer opens again, on top, each time one of those
+		// dialogs opens; a toast has no entrance of its own to replay
+		// (aria.fm-gt8g).
+		ui.DynamicOn(bind(s, s.dialogsUnderToasts), func(dialogsUnder) {
+			ui.Overlay(func() {
+				// max-w-sm: 384 is the most the stack takes, not what it takes.
+				// It is as wide as its widest toast, and from right-4 it has the
+				// rest of the window to be that in (aria.fm-i24e.19.32).
+				s.body(ui.Column()).Style(style.Position(style.Absolute), style.Top(16), style.Right(16),
+					style.MaxWidth(func() float32 { return min(384, size.Get().Width-16) }), style.Gap(8)).Children(func() {
+					ui.For(shown, func(t toastShown) int { return t.id }, func(t toastShown) {
+						s.toastBox(t)
+					})
 				})
 			})
 		})
 	})
+}
+
+// dialogsUnder is which of the dialogs drawn under the toasts are open:
+// the overlays not in overToasts.
+type dialogsUnder struct {
+	preferences, report, credits, whatsNew bool
+	newPlaylist, editPlaylist, delPlaylist bool
+}
+
+func (s *Shell) dialogsUnderToasts() dialogsUnder {
+	op := featureState(s, "playlistops", newPlaylistOps)
+	return dialogsUnder{
+		preferences:  s.preferencesOpen,
+		report:       s.reportOpen(),
+		credits:      s.creditsFor != nil,
+		whatsNew:     s.whatsNewOpen(),
+		newPlaylist:  s.newPlaylistOpen,
+		editPlaylist: op.editing != nil,
+		delPlaylist:  op.deleting != nil,
+	}
 }
 
 // toastBox is one toast.

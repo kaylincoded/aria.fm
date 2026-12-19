@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
 )
 
 // Toast.tsx's stack is `fixed top-4 right-4 flex flex-col gap-2 max-w-sm`:
@@ -243,6 +245,41 @@ func TestToastsDrawUnderThePaletteAndTheSignOutConfirm(t *testing.T) {
 	settle(tt)
 	if r, _, _ := edge(tt); r != plainR {
 		t.Errorf("with Preferences open the toast's edge is red %d, want %d: Preferences is z-30, under the toasts", r, plainR)
+	}
+}
+
+// The modals under Toast.tsx's z-50 leave a toast on top whichever opened
+// first, the ones MyGo opens as dialogs included: MyGo stacks overlays in
+// the order they open (aria.fm-gt8g).
+func TestToastsStayOverTheDialogsOpenedAfterThem(t *testing.T) {
+	const msg = "Could not play: nope"
+	edge := func(tt *ui.Tester) uint8 {
+		box := toastBox(t, tt, msg)
+		return tt.Image().RGBAAt(int(box.X+box.W/2), int(box.Y)).R
+	}
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
+	settle(tt)
+	plainR := edge(tt)
+	for _, under := range []struct {
+		name string
+		open func(s *Shell)
+	}{
+		{"preferences", func(s *Shell) { s.preferencesOpen = true }},
+		{"credits", func(s *Shell) { s.creditsFor = &types.Track{ID: "t1", URI: "spotify:track:t1", Name: "Song"} }},
+		{"new playlist", func(s *Shell) { s.newPlaylistOpen = true }},
+		{"report", func(s *Shell) { s.openReport("") }},
+	} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		onShell(s, tt, func() { s.toast(msg, toastError, "") })
+		settle(tt)
+		onShell(s, tt, func() { under.open(s) })
+		settle(tt)
+		tt.Advance(400 * time.Millisecond)
+		settle(tt)
+		if r := edge(tt); r != plainR {
+			t.Errorf("with %s opened after the toast, its edge is red %d, want %d: the dialog covers the toast", under.name, r, plainR)
+		}
 	}
 }
 
