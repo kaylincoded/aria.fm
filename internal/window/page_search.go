@@ -98,6 +98,9 @@ type searchState struct {
 	loadingMore bool
 	more        bool
 	gap         float32
+	// list is the page's windowed list, for what moves it from outside
+	// its rows (a test scrolling it to its end).
+	list *ui.ListElement[searchItem, searchItem]
 }
 
 // searchItem is one row of the page's list: the head (the field and the
@@ -240,6 +243,7 @@ func (s *Shell) searchPage(r route) {
 			// Near the end of what is in hand the next page is asked for.
 			NearEnd(searchAhead).EndReached(func(int) { s.act(func() { s.searchMore(p) })() }).
 			Style(style.Grow(1), style.MinHeight(0), style.Padding(24, 24+scrollGutter, 24, 24), style.Gap(bind(s, func() float32 { return p.gap })))
+		p.list = list
 	})
 
 	// And on every later return: the page stays built under a detail
@@ -271,6 +275,18 @@ func (s *Shell) searchPage(r route) {
 		}
 		p.shown = shown
 	})
+	// A refocus asked for while the field's row is made is done at once;
+	// otherwise the row does it as it is made again.
+	ui.Watch(bind(s, func() bool { return p.refocus }), func(on, _ bool) {
+		if on && field.Valid() {
+			p.refocus = false
+			field.Focus()
+		}
+	})
+	// Enter does not outlive the page being left, nor does the page
+	// being taken down (a reset of the nav) leave it waiting for the next
+	// time the page is made.
+	ui.OnCleanup(func() { p.enter = false })
 	// A tab opens at its top.
 	ui.Watch(bind(s, func() string { return p.kind }), func(kind, _ string) {
 		if p.top != kind {
@@ -356,8 +372,13 @@ func (s *Shell) searchDrive(p *searchState) (changed bool) {
 		}
 		if n > 0 && (more || loadingMore) {
 			// Made again as each page lands, so that a tail still in view
-			// once a page is in asks for the next (searchTail).
+			// once a page is in asks for the next (searchTail): keyed by
+			// whether a page is on its way, as a provider serving fewer
+			// than a page can land one that leaves the count where it was.
 			tail = &searchItem{key: "more:" + p.kind, cols: cols, n: n}
+			if loadingMore {
+				tail.i = 1
+			}
 		}
 	}
 	if tail != nil {
