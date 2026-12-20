@@ -10,7 +10,7 @@
   "out": "dist/native",
   "macos": {
     "icon": "packaging/icon/icon.icns",
-    "minimumSystemVersion": "12.0",
+    "minimumSystemVersion": "13.0",
     "infoPlist": { "LSApplicationCategoryType": "public.app-category.music" }
   },
   "linux": {

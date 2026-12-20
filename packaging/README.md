@@ -327,8 +327,8 @@ takes the universal one, because there is no x86_64-only build.
 The literals in the cask come from the artifact and the config that makes it:
 the bundle is `aria.fm.app` (mygo names it after `name` in `mygo.json`),
 `CFBundleIdentifier` is `fm.aria.desktop` (`identifier`), and
-`LSMinimumSystemVersion` is 12.0 (`macos.minimumSystemVersion`), which is
-where `depends_on macos: ">= :monterey"` comes from. The zap paths come from
+`LSMinimumSystemVersion` is 13.0 (`macos.minimumSystemVersion`), which is
+where `depends_on macos: ">= :ventura"` comes from. The zap paths come from
 `internal/settings`, `internal/cache` and MyGo's logs and preferences paths
 rather than from the usual guesses; the cask comments each one. Re-read them
 from the first native dmg's `Info.plist` when bumping to it.

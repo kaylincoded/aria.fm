@@ -40,8 +40,9 @@ cask "aria-fm" do
     end
   end
 
-  # Info.plist of the shipped bundle says LSMinimumSystemVersion 12.0.
-  depends_on macos: ">= :monterey"
+  # Info.plist of the shipped bundle says LSMinimumSystemVersion 13.0: Go 1.27, which
+  # builds the app, runs on nothing older (aria.fm-rqom).
+  depends_on macos: ">= :ventura"
 
   app "aria.fm.app"
 
