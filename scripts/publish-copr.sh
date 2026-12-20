@@ -53,6 +53,9 @@ CHROOTS=(
 # builtin, and it keeps the wrapper from recursing into itself.
 GLAB_BIN="$(command -v glab)" || { echo "glab not found in PATH" >&2; exit 1; }
 glab() { env -u GITLAB_TOKEN "$GLAB_BIN" --repo "$GLAB_REPO" "$@"; }
+COPR_MR_PROJECT="cmdly%2Faria.fm"
+COPR_MR_WEB="https://gitlab.com/${GLAB_REPO}"
+. scripts/copr-mr.sh
 
 # -- step 1: the release's tarballs must exist before we can even build a
 # spec that references them; abort early with the tree untouched otherwise.
@@ -90,18 +93,25 @@ git show "origin/main:${SPEC}" | grep -q "^Version:[[:space:]]*${PKGVER}\$" || n
 git show "origin/main:${META}" | grep -q "<release version=\"${PKGVER}\" " || needs_bump=1
 
 if [ "$needs_bump" -eq 1 ]; then
-  scratch="$(mktemp -d)"
-  cleanup() { git worktree remove --force "$scratch" 2>/dev/null || true; rm -rf "$scratch"; }
+  branch="chore/packaging-rpm-${PKGVER}"
+  scratch=""
+  cleanup() { [ -n "$scratch" ] || return 0; git worktree remove --force "$scratch" 2>/dev/null || true; rm -rf "$scratch"; }
   trap cleanup EXIT
 
-  echo "==> bumping ${SPEC} + ${META} to ${PKGVER}"
-  git fetch -q origin main
-  # -B: the push needs the worktree on "$branch" (not detached), and -B rather
-  # than -b lets a re-run reset a branch left by a failed attempt.
-  branch="chore/packaging-rpm-${PKGVER}"
-  git worktree add --quiet -B "$branch" "$scratch" origin/main
-
-  python3 - "$scratch/$SPEC" "$scratch/$META" "$PKGVER" <<'PY'
+  # A re-run while the bump's MR is still open waits on that MR: bumping
+  # again makes a new commit its branch refuses (aria.fm-7shq).
+  mr_iid="$(copr_mr_open "$branch")"
+  if [ -n "$mr_iid" ]; then
+    echo "==> MR !${mr_iid} already carries the ${PKGVER} bump; waiting on it"
+    bump="$(copr_mr_sha "$mr_iid")"
+  else
+    scratch="$(mktemp -d)"
+    echo "==> bumping ${SPEC} + ${META} to ${PKGVER}"
+    git fetch -q origin main
+    # -B: the push needs the worktree on "$branch" (not detached), and -B rather
+    # than -b lets a re-run reset a branch left by a failed attempt.
+    git worktree add --quiet -B "$branch" "$scratch" origin/main
+    python3 - "$scratch/$SPEC" "$scratch/$META" "$PKGVER" <<'PY'
 import re, sys
 from datetime import date
 spec, meta, ver = sys.argv[1:4]
@@ -119,14 +129,11 @@ m = re.sub(r"(<releases>\n)", f'<releases>\n    <release version="{ver}" date="{
 open(meta, "w").write(m)
 PY
 
-  git -C "$scratch" add packaging/rpm/aria-fm.spec packaging/flatpak/fm.aria.Client.metainfo.xml
-  git -C "$scratch" commit -q -m "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}"
+    git -C "$scratch" add packaging/rpm/aria-fm.spec packaging/flatpak/fm.aria.Client.metainfo.xml
+    git -C "$scratch" commit -q -m "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}"
 
-  git -C "$scratch" push -q -u origin "$branch"
+    git -C "$scratch" push -q -u origin "$branch"
 
-  mr_iid="$(glab mr list --source-branch "$branch" --target-branch main --output json 2>/dev/null \
-    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["iid"] if d else "")')"
-  if [ -z "$mr_iid" ]; then
     url="$(glab mr create --source-branch "$branch" --target-branch main \
       --title "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}" \
       --description "Before COPR can build v${PKGVER}, the repo spec must say ${PKGVER}: \
@@ -134,24 +141,15 @@ COPR's SCM build clones the repo and rpkg fetches Source0/Source1 via spectool \
 using %{version}. The tag ships the previous version's spec, so the build must \
 target main after this lands. No source changes." | tail -1)"
     mr_iid="$(printf '%s\n' "$url" | grep -o '[0-9]\+$')"
+    bump="$(git -C "$scratch" rev-parse HEAD)"
   fi
-  # The project sets only_allow_merge_if_pipeline_succeeds, so an immediate
-  # merge 405s while CI runs. --yes because glab would otherwise prompt.
-  echo "==> merging MR !${mr_iid} (when the pipeline succeeds)"
-  if ! glab mr merge "$mr_iid" --when-pipeline-succeeds --yes >/dev/null 2>&1; then
-    # Older glab, or a pipeline that already finished: fall back to merging
-    # directly rather than failing the release over the flag's availability.
-    glab mr merge "$mr_iid" --yes >/dev/null || {
-      echo "could not merge MR !${mr_iid} — merge it by hand once its pipeline is green" >&2
-      echo "  https://gitlab.com/cmdly/aria.fm/-/merge_requests/${mr_iid}" >&2
-      exit 1
-    }
-  fi
+
+  echo "==> setting MR !${mr_iid} to merge when its pipeline succeeds"
+  copr_auto_merge "$mr_iid" || exit 1
 
   # Required: step 5 builds the default branch, so without the bump on main
   # COPR builds the previous version and reports success. The merge lands when
   # CI does, which takes minutes.
-  bump="$(git -C "$scratch" rev-parse HEAD)"
   echo "==> waiting for the bump to land on main (merges when CI is green)"
   landed=0
   for i in $(seq 1 120); do          # 120 x 10s = 20 minutes
