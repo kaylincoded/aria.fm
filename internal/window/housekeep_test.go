@@ -10,7 +10,7 @@ import "testing"
 func TestHousekeepOutsideTheWindowDoesNotPanic(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	settle(tt)
-	s.pendingPlayURI = "spotify:track:pending"
+	s.pendingPlayURI = "track:pending"
 	s.pendingClipboard = "copied"
 	defer func() {
 		if r := recover(); r != nil {
