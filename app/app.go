@@ -520,6 +520,9 @@ func (a *App) Pause() error {
 	a.mu.Lock()
 	a.unplayed = nil
 	a.mu.Unlock()
+	if id := a.remoteID(); id != "" {
+		return a.api.Pause(a.ctx, id)
+	}
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Pause(); err == nil {
 			return nil
@@ -534,6 +537,10 @@ func (a *App) Pause() error {
 // active Connect device; falls back to Web API Play (which also handles
 // the "no active device, transfer first" case via playWithRetry).
 func (a *App) Resume() error {
+	// Another device's resume is a play with nothing in it, on it.
+	if id := a.remoteID(); id != "" {
+		return a.playRemote(webapi.PlayOptions{DeviceID: id})
+	}
 	// A frozen snapshot or a stopped local player (aria.fm-2ve,
 	// aria.fm-bq4w) has nothing loaded for spirc to un-pause, so restart
 	// the pinned track at the pinned position instead.
@@ -594,7 +601,7 @@ func (a *App) PlayFromLibrary(trackURI string) error {
 	if err != nil {
 		return err
 	}
-	id := a.waitForDevice(2 * time.Second)
+	id := a.playDevice()
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}
@@ -618,7 +625,7 @@ func (a *App) ShuffleLibrary() error {
 	if err != nil {
 		return err
 	}
-	id := a.waitForDevice(2 * time.Second)
+	id := a.playDevice()
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}
@@ -689,7 +696,7 @@ func (a *App) Play(req types.PlayRequest) error {
 	a.clearRadio()
 	a.clearAutoplay()
 	a.clearUserQueued()
-	id := a.waitForDevice(2 * time.Second)
+	id := a.playDevice()
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}
@@ -718,6 +725,9 @@ func (a *App) Play(req types.PlayRequest) error {
 // Seek jumps to positionMs within the currently-playing track. Local
 // Spirc when this is the active device; Web API fallback otherwise.
 func (a *App) Seek(positionMs int) error {
+	if id := a.remoteID(); id != "" {
+		return a.api.Seek(a.ctx, positionMs, id)
+	}
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Seek(positionMs); err == nil {
 			return nil
@@ -835,6 +845,9 @@ func (a *App) reconcilePlayback() {
 // device; Web API fallback otherwise.
 func (a *App) Next() error {
 	defer a.reconcilePlayback()
+	if id := a.remoteID(); id != "" {
+		return a.api.Next(a.ctx, id)
+	}
 	a.noteAdvance()
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Next(); err == nil {
@@ -854,6 +867,9 @@ func (a *App) Next() error {
 // Local Spirc when this is the active device; Web API fallback otherwise.
 func (a *App) Previous() error {
 	defer a.reconcilePlayback()
+	if id := a.remoteID(); id != "" {
+		return a.api.Previous(a.ctx, id)
+	}
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Prev(); err == nil {
 			return nil
@@ -869,12 +885,18 @@ func (a *App) Previous() error {
 
 // SetRepeat sets the repeat mode. state is "track", "context", or "off".
 func (a *App) SetRepeat(state string) error {
+	if id := a.remoteID(); id != "" {
+		return a.api.SetRepeat(a.ctx, state, id)
+	}
 	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice,
 		func(ctx context.Context, id string) error { return a.api.SetRepeat(ctx, state, id) })
 }
 
 // SetShuffle toggles shuffle mode on this device.
 func (a *App) SetShuffle(on bool) error {
+	if id := a.remoteID(); id != "" {
+		return a.api.SetShuffle(a.ctx, on, id)
+	}
 	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice,
 		func(ctx context.Context, id string) error { return a.api.SetShuffle(ctx, on, id) })
 }
@@ -970,7 +992,15 @@ func (a *App) pollPlayback() {
 		a.freezePlayback()
 		return
 
-	case pollBlankRemote, pollBlankEnded:
+	case pollBlankRemote:
+		if a.remoteID() != "" {
+			a.mirrorRemote(in.ps)
+			return
+		}
+		a.blankPlayback()
+		return
+
+	case pollBlankEnded:
 		a.blankPlayback()
 		return
 

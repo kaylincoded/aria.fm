@@ -97,8 +97,9 @@ func TestMovingAwayDropsThePlayThatHadNotStarted(t *testing.T) {
 	}
 }
 
-// The sound is elsewhere when a poll finds another device playing, and
-// only when this computer's own id is known.
+// The sound is elsewhere when a poll finds another device active, playing
+// or paused (aria.fm-0hrx.42: a play goes there), and only when this
+// computer's own id is known.
 func TestWhereAPollFindsTheSound(t *testing.T) {
 	kitchen := types.Device{ID: "kitchen", Name: "Kitchen speaker", Type: "Speaker", IsActive: true}
 	there := &types.PlaybackState{Device: kitchen, IsPlaying: true}
@@ -113,7 +114,7 @@ func TestWhereAPollFindsTheSound(t *testing.T) {
 	}{
 		{"a poll that learned nothing", pollSkip, pollInputs{ariaDeviceID: "here", ps: there}, nil, false},
 		{"another device playing", pollBlankRemote, pollInputs{ariaDeviceID: "here", ps: there}, &kitchen, true},
-		{"another device paused", pollBlankRemote, pollInputs{ariaDeviceID: "here", ps: paused}, nil, true},
+		{"another device paused", pollBlankRemote, pollInputs{ariaDeviceID: "here", ps: paused}, &kitchen, true},
 		{"a device with no id", pollBlankRemote, pollInputs{ariaDeviceID: "here", ps: nameless}, nil, true},
 		{"this computer not registered yet", pollBlankRemote, pollInputs{ps: there}, nil, false},
 		{"playing here", pollPublish, pollInputs{ariaDeviceID: "here", ps: &types.PlaybackState{Device: types.Device{ID: "here"}, IsPlaying: true}}, nil, true},
@@ -173,7 +174,9 @@ func TestTheWindowHearsWhereTheSoundIsOnceEachChange(t *testing.T) {
 }
 
 // The poll is what finds the sound: another device playing is told to the
-// window, the bar is blanked as it was, and the sound back here is told too.
+// window, the bar mirrors it (aria.fm-0hrx.42; it was blanked before), a
+// device that takes no commands still blanks it, and the sound back here is
+// told too.
 func TestThePollTellsWhereTheSoundIs(t *testing.T) {
 	a, _, em, _ := lifecycleApp(t)
 	api := &scriptedPlayback{fakeAPI: newFakeAPI()}
@@ -189,10 +192,18 @@ func TestThePollTellsWhereTheSoundIs(t *testing.T) {
 	if dev, _ := data.(*types.Device); !ok || dev == nil || *dev != kitchen {
 		t.Fatalf("with the kitchen playing the window heard %+v (%v)", data, ok)
 	}
-	if state, ok := em.last("playback:state"); ok {
-		if ps, _ := state.(*types.PlaybackState); ps != nil && ps.Item != nil {
-			t.Errorf("the bar shows %+v while another device plays", ps.Item)
-		}
+	state, _ := em.last("playback:state")
+	if ps, _ := state.(*types.PlaybackState); ps == nil || ps.Item == nil || ps.Item.URI != track.URI || ps.Device.ID != "kitchen" {
+		t.Errorf("the bar shows %+v while the kitchen plays, want the kitchen's track", state)
+	}
+
+	restricted := kitchen
+	restricted.IsRestricted = true
+	api.set(&types.PlaybackState{Device: restricted, IsPlaying: true, Item: track})
+	a.pollPlayback()
+	state, _ = em.last("playback:state")
+	if ps, _ := state.(*types.PlaybackState); ps != nil && ps.Item != nil {
+		t.Errorf("the bar shows %+v while a device aria.fm cannot control plays", ps.Item)
 	}
 
 	api.set(&types.PlaybackState{Device: types.Device{ID: "here"}, IsPlaying: true, Item: track})

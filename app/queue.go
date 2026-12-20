@@ -73,6 +73,14 @@ func (a *App) withCounts(q *types.Queue) *types.Queue {
 // With no live session Spotify would accept and discard the add, so it is
 // parked locally until one exists (aria.fm-bq4w, aria.fm-2kfk).
 func (a *App) AddToQueue(uri string) error {
+	// Another device's queue is its own: an add goes straight to it.
+	if id := a.remoteID(); id != "" {
+		if err := a.api.AddToQueue(a.ctx, uri, id); err != nil {
+			return err
+		}
+		a.refreshQueueSoon()
+		return nil
+	}
 	a.mu.RLock()
 	live := a.cloudActive
 	a.mu.RUnlock()

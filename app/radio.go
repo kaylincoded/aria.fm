@@ -215,7 +215,7 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	if len(trackURIs) == 0 {
 		return radio.ErrNoStation
 	}
-	id := a.waitForDevice(2 * time.Second)
+	id := a.playDevice()
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}

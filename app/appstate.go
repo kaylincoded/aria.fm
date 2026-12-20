@@ -91,6 +91,10 @@ type playbackTrack struct {
 	// elsewhere is the device the last poll found the sound on, when that
 	// is not this one (devices.go, aria.fm-0hrx.5). Guarded by mu.
 	elsewhere *types.Device
+	// remote is the other device the last poll found active, playing or
+	// paused, that aria.fm is the remote of (remote.go, aria.fm-0hrx.42).
+	// Guarded by mu.
+	remote *types.Device
 }
 
 // queueTrack is the queue as App reports it: what was parked with nothing

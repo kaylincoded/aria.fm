@@ -11,10 +11,9 @@ import (
 // them, and one of them at most is the active one. The rest of this package
 // is about this computer being that one; this file is about the others.
 //
-// What it does not do yet: the transport, the seek bar, the volume and the
-// queue go on speaking to this computer's player while another device is
-// the active one. The poll blanks the bar then (pollBlankRemote), so there
-// is nothing here that pretends to control it.
+// While another device is the active one, aria.fm is its remote: plays,
+// the transport and the queue go to it, and the bar mirrors it (remote.go,
+// aria.fm-0hrx.42). The volume does not yet: it is this computer's own.
 
 // Devices is where the account's sound can go: every device the music
 // service lists, and which of them is this one.
@@ -96,7 +95,9 @@ func elsewhereOf(d pollDecision, in pollInputs) (dev *types.Device, known bool) 
 		if in.ariaDeviceID == "" {
 			return nil, false
 		}
-		if in.ps.Device.ID == "" || !in.ps.IsPlaying {
+		// Paused counts: a play goes there (remote.go), so the window says
+		// where it will go (aria.fm-0hrx.42).
+		if in.ps.Device.ID == "" {
 			return nil, true
 		}
 		dev := in.ps.Device
@@ -109,6 +110,9 @@ func elsewhereOf(d pollDecision, in pollInputs) (dev *types.Device, known bool) 
 func (a *App) noteElsewhere(d pollDecision, in pollInputs) {
 	if dev, known := elsewhereOf(d, in); known {
 		a.setElsewhere(dev)
+	}
+	if dev, known := remoteOf(d, in); known {
+		a.setRemote(dev)
 	}
 }
 
