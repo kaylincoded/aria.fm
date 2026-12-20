@@ -37,6 +37,19 @@ func (r *recordingEmitter) last(name string) (any, bool) {
 	return nil, false
 }
 
+// countOf is how many events named name went out.
+func (r *recordingEmitter) countOf(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, e := range r.events {
+		if e.name == name {
+			n++
+		}
+	}
+	return n
+}
+
 func (r *recordingEmitter) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

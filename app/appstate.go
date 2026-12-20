@@ -95,6 +95,9 @@ type playbackTrack struct {
 	// paused, that aria.fm is the remote of (remote.go, aria.fm-0hrx.42).
 	// Guarded by mu.
 	remote *types.Device
+	// remoteVolumeSetAt is when the slider last set remote's volume
+	// (remote.go, aria.fm-0hrx.43). Guarded by mu.
+	remoteVolumeSetAt time.Time
 }
 
 // queueTrack is the queue as App reports it: what was parked with nothing

@@ -742,12 +742,17 @@ func (a *App) Seek(positionMs int) error {
 // SetVolume sets the local playback volume in [0,100]; out-of-range values
 // are clamped. LOCAL ONLY: the cloud-side volume is pinned at 100%
 // (maybePinSpotifyVolume) and this attenuates at the audio device for
-// instant feedback. Persisted via scheduleVolumePersist.
+// instant feedback. Persisted via scheduleVolumePersist. While aria.fm is
+// the remote of another device it sets that device's volume instead
+// (aria.fm-0hrx.43).
 func (a *App) SetVolume(percent int) error {
 	if percent < 0 {
 		percent = 0
 	} else if percent > 100 {
 		percent = 100
+	}
+	if id := a.remoteID(); id != "" {
+		return a.setRemoteVolume(id, percent)
 	}
 	if a.audio != nil {
 		a.audio.SetVolume(float64(percent) / 100.0)

@@ -53,7 +53,9 @@ type AutoplayStarted struct{ Seed, Name string }
 // nothing: autoplay:stopped.
 type AutoplayStopped struct{}
 
-// VolumeChanged is the local volume, in percent: volume:local.
+// VolumeChanged is the slider's volume, in percent: volume:local. It is
+// this computer's, or while aria.fm is another device's remote, that
+// device's (aria.fm-0hrx.43).
 type VolumeChanged struct{ Percent int }
 
 // UpdateAvailable is a newer release the launch check found:
