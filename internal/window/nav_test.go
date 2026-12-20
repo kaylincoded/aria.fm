@@ -532,23 +532,28 @@ func TestBackAndForwardStandInTheStrip(t *testing.T) {
 	if got := s.nav.current(); got.kind != "album" || got.id != "al-1" || s.nav.canForward() {
 		t.Fatalf("Forward opened %+v", got)
 	}
-	// Alt+Right is Forward, and waits for an overlay as Alt+Left does.
+	// Alt+Right is Forward, and waits for an overlay as Alt+Left does. At
+	// 1280 a side panel docks beside the page, which stays in view, so it
+	// is no overlay there and Alt+Right goes on (aria.fm-krzw); Preferences
+	// is one. This checked the queue panel, which lay over the page.
 	tt.Key(ui.Alt, ui.KeyLeft)
 	settleMotion(tt)
-	s.showPanel(panelQueue)
-	settle(tt)
+	edit(s, tt, func() { s.preferencesOpen = true })
 	tt.Key(ui.Alt, ui.KeyRight)
 	settle(tt)
 	if got := s.nav.current(); got.kind != "library" {
-		t.Errorf("Alt+Right under the queue panel opened %+v", got)
+		t.Errorf("Alt+Right under Preferences opened %+v", got)
 	}
-	s.showPanel("")
+	edit(s, tt, func() { s.preferencesOpen = false })
+	s.showPanel(panelQueue)
 	settle(tt)
 	tt.Key(ui.Alt, ui.KeyRight)
 	settleMotion(tt)
 	if got := s.nav.current(); got.kind != "album" {
-		t.Errorf("Alt+Right left the page at %+v", got)
+		t.Errorf("Alt+Right beside the docked queue left the page at %+v", got)
 	}
+	s.showPanel("")
+	settle(tt)
 	// Below xs the pair follows the hamburger, where Back has stood.
 	_, tt, _ = newTestShell(t, 420, 800, false)
 	settle(tt)
