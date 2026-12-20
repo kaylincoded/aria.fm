@@ -15,7 +15,7 @@
 
 <p align="center">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" />
-  <img alt="MyGo 0.9" src="https://img.shields.io/badge/MyGo-0.9-7c8da0?style=flat-square" />
+  <img alt="MyGo 1.0 beta" src="https://img.shields.io/badge/MyGo-1.0%20beta-7c8da0?style=flat-square" />
   <img alt="librespot 0.8" src="https://img.shields.io/badge/librespot-0.8-1db954?style=flat-square&logo=spotify&logoColor=white" />
 </p>
 
@@ -32,16 +32,21 @@
 ## Highlights
 
 - **FFI-first transport.** Play, pause, seek, next, previous and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Web API is the fallback for when aria.fm isn't the active Connect device.
+- **A remote for your other devices.** The devices panel lists every Spotify Connect device on the account and moves the sound between them. While another device is playing, aria.fm is its remote, as Spotify's own apps are: a play, the transport, the queue and the volume slider act on that device, and the bar shows what it is playing.
+- **Your own listening stats.** aria.fm keeps a record of what you play, on your computer only, and Stats reads it: an Overview of totals and your top artists, tracks, albums and genres for any period, a Recents feed, a Recap, a calendar of your days, and a page for each artist and genre. Preferences ▸ History pauses the recording, exports it as JSON Lines or CSV, and deletes a range of dates or all of it.
+- **A Now playing panel.** Lyrics, the artist, the credits and what plays next for the current song, and what autoplay is basing its picks on. Side panels sit beside the page when the window has room and over it when it doesn't.
 - **Instant volume.** Local gain is applied *post-buffer*, so a slider drag is audible inside one frame. Left to librespot's SoftMixer, ~500ms of pre-buffered PCM would keep playing at the old level.
 - **Ten themes.** Catppuccin Mocha, Dracula, Everforest, Gruvbox Dark, Kanagawa, Nord, One Dark, Rosé Pine, Solarized Dark and Tokyo Night, alongside aria.fm's own. Each supplies its ground, text and accent; the ramp between them is derived, so a theme keeps aria.fm's proportions rather than an editor's. None ships until every piece of text clears WCAG AA against it.
 - **Synced lyrics.** Pulled from Spotify's `color-lyrics` endpoint, the same source the official client uses, and auto-scrolled in time with playback.
 - **Radio stations.** Start radio on any track, album, artist or playlist for an endless mix that refills as it drains, reached through librespot's autoplay engine rather than assembled as a playlist.
 - **Credits.** Performers, writers and producers for a track, from any right-click menu.
 - **Volume normalization.** Optional loudness matching between tracks. It also buys back the headroom a locally attenuated stream would otherwise lack.
-- **10-band equalizer.** An RBJ peaking-biquad cascade on the local output path, nine presets, trimmed for headroom so a boosted curve can't clip. It only affects local output and never touches the stream Spotify sees.
+- **10-band equalizer.** An RBJ peaking-biquad cascade on the local output path, nine presets plus curves of your own saved by name, trimmed for headroom so a boosted curve can't clip. It only affects local output and never touches the stream Spotify sees. Playback also has a volume level, mono output, and a switch that skips explicit songs.
 - **Offline cache.** librespot's encrypted-chunk cache with a configurable LRU cap, plus a capped cover-art cache that trims oldest-first.
 - **Linux system integration.** An MPRIS service, so media keys, the lockscreen and the desktop volume sliders route into the same FFI path the in-app controls use. On macOS the app has a Now Playing entry in Control Center and answers the media keys, through MyGo's `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` support.
-- **Fits any window.** A three-state sidebar (labeled, 56px icon rail, off-canvas below 520px), a single-row player bar, and narrow widths that relocate controls into a `⋯` sheet rather than dropping them.
+- **Fits any window.** A labeled sidebar you can drag between 224 and 360px wide, a 56px icon rail, and a drawer below 520px; a single-row player bar; and narrow widths that move controls into a `⋯` sheet rather than dropping them.
+- **Works from the keyboard.** A command palette (Ctrl/⌘+K), Back and Forward (Alt+←/→), the volume on Ctrl/⌘+↑/↓, and a track list that is one Tab stop: the arrows choose a song, Enter plays it, and Shift+F10 or the Menu key opens its menu. Dialogs keep the keyboard until they close.
+- **Report a problem from inside the app.** A form sends a bug report with only what you choose to include; see [Privacy](#privacy).
 - **Native, one process.** The whole interface is drawn natively with [MyGo](https://github.com/egoist/mygo) and calls the player core directly: no webview, no local HTTP server, no Node runtime. One executable per platform, and it builds cgo-free everywhere.
 - **Session resilience.** Auto-reconnect with backoff, retry on transient Spotify 5xx, and a strip that says so when aria.fm can't reach Spotify at all.
 - **License-clean.** aria.fm is MIT. What it links and embeds is MIT, Apache-2.0, BSD or ISC almost throughout; the audio decoders inside the playback library are MPL-2.0, used unmodified. Every license is in `THIRD-PARTY-NOTICES.txt`, in every package and in Preferences ▸ About; the deb also carries it as its copyright file (`cmd/finish-deb`). No GPL-adjacent Spotify client was used as an influence source.
@@ -188,30 +193,36 @@ flowchart LR
 
 ```
 aria.fm/
-├── app/                # App core: the service the UI calls, session FSM, poll loop
+├── app/                # App core: the service the UI calls, session FSM, poll loop, remote control
 ├── cmd/
-│   ├── aria.fm/        # The desktop app: main(), the native UI, its tests
-│   │                   #   (PORTING.md: how it was ported; PARITY.md: the parity ledger)
+│   ├── aria.fm/        # The desktop app: main(), flags, the -fixture data
+│   ├── finish-deb/     # Packaging step for the .deb
 │   └── *-smoke, *-probe  # Manual diagnostics (audio, auth, FFI, Web API, radio, updater)
 ├── internal/
+│   ├── window/         # The whole interface, drawn with MyGo's native ui package, and its tests
+│   │                   #   (PORTING.md: how it was ported; PARITY.md: the parity ledger)
 │   ├── boot/           # boot.Open: builds app.App from the subsystems below
 │   ├── audio/          # local output (oto/v3, purego ALSA): post-decode gain, drain-on-pause
 │   │   └── eq/         # 10-band peaking-biquad equalizer on the s16le path
 │   ├── cache/          # cache root, layout and usage stats (librespot owns the audio LRU)
+│   ├── history/        # the play log behind Stats: one SQLite row per finished stream
 │   ├── imgproxy/       # cover-art fetch with a host allowlist and a capped disk cache
 │   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd on linux/darwin)
+│   ├── logx/           # logging: log/slog, readable lines, a level per area
 │   ├── mpris/          # godbus MPRIS player (Linux)
 │   ├── nowplaying/     # what macOS Now Playing shows and when (the system side is MyGo's)
+│   ├── platform/       # what the app needs from the OS before and around the window
 │   ├── radio/          # autoplay station resolve + endless paging/dedup
-│   ├── repocheck/      # tests only: checks over the repository's own files
+│   ├── report/         # in-app bug reports: the form's draft, scrubbing, sending
 │   ├── secretstore/    # OS keyring backend for provider secrets
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, theme, …)
-│   ├── signinproof/    # the sign-in proof rig's redaction and verdict logic
 │   ├── store/          # SQLite metadata cache (warm library loads)
+│   ├── theme/          # color system: design tokens, the ten themes, contrast checks
+│   ├── tick/, work/    # repeating and one-shot background work, panics contained
 │   ├── updater/        # minisign-verified self-updater (GitLab releases)
-│   ├── upstream/       # time spent waiting on Spotify, for the perf gate
 │   ├── webapi/         # Typed Spotify Web API client, lyrics, credits
-│   └── whatsnew/       # "What's New" bullets from docs/releases front-matter
+│   ├── whatsnew/       # "What's New" bullets from docs/releases front-matter
+│   └── …               # test and proof support: repocheck, srctest, signinproof, liveproof, upstream
 ├── pkg/types/          # Shared DTOs between app and the UI
 ├── mygo.json           # MyGo packaging config (name, identifier, icons, out dir)
 ├── packaging/          # AUR · RPM/COPR · Flatpak · Homebrew cask, icons, metainfo
@@ -237,9 +248,9 @@ changed DTO or a removed method is a compile error rather than a silent break.
 |--------------|----------------------------------------------------------------------------|
 | Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI and ALSA)                      |
 | Core         | Go 1.27 (`app/`, `internal/`)                                              |
-| UI           | [MyGo](https://github.com/egoist/mygo) 0.9 native `ui` package (`internal/window`); GTK 3 on Linux, loaded through purego |
+| UI           | [MyGo](https://github.com/egoist/mygo) 1.0 (beta) native `ui` package (`internal/window`); GTK 3 on Linux, loaded through purego |
 | System bus   | godbus/dbus/v5 (MPRIS, Linux)                                              |
-| Storage      | modernc.org/sqlite (metadata cache), zalando/go-keyring (tokens)           |
+| Storage      | modernc.org/sqlite (metadata cache, play log), zalando/go-keyring (tokens) |
 | Build        | [go-task](https://taskfile.dev); `mygo build` packages every platform; the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
 
 ## Build
@@ -362,6 +373,17 @@ The feature baseline:
 - Queue panel; a What's New summary after each update, always reachable from Preferences
 - Self-update on AppImage, Windows and macOS; package-manager installs update through their package manager
 
+On `develop`, for the next release:
+
+- Stats, from a play log kept on your computer: Overview, Recents, Recap, a calendar of days, artist and genre pages, full rankings; the log can be paused, exported and pruned from Preferences ▸ History
+- A devices panel, and remote control of whichever device is playing: plays, the transport, the queue and the volume go to it
+- A Now playing panel: lyrics, the artist, credits, what plays next and what autoplay is based on
+- Side panels that dock beside the page; Back and Forward; a sidebar whose edge drags
+- A queue in three parts, with whole albums and playlists queueable; removing from the library offers Undo
+- Playback: a volume level, mono output, an explicit-song switch, saved equalizer curves; mute on the speaker icon; time left on the duration
+- In-app bug reports
+- Keyboard: track lists as one Tab stop with arrows, Enter and Shift+F10; dialogs that keep the keyboard
+
 Full history: [`docs/release-history.md`](docs/release-history.md).
 
 Deferred to post-v0: light mode, Windows code signing, Windows SMTC now-playing,
@@ -380,9 +402,17 @@ show and episode detail pages.
 
 ## Privacy
 
-aria.fm does not collect, store or transmit any personal information, and sends
-no telemetry to the project. Spotify authentication tokens are stored locally on
-your own machine. Full policy at [aria.fm/privacy](https://aria.fm/privacy.html).
+aria.fm sends no telemetry to the project. Your Spotify sign-in is stored in
+your system keyring, and the play history behind Stats in a file on your own
+computer; neither leaves it. Recording can be paused, and the history exported
+or deleted, from Preferences ▸ History.
+
+The one thing that goes to the project is a bug report, and only when you send
+one. It carries what you type, and only the extras you tick: an email address
+to reply to, the app's log with identifying details scrubbed out, a screenshot
+of the window, the song that was playing. It also says which OS release and
+kernel you are on, so a bug can be reproduced. Full policy at
+[aria.fm/privacy](https://aria.fm/privacy.html).
 
 macOS builds are Developer ID signed and notarized. Windows and Linux binaries
 carry no OS-level code signature, so verify those downloads come from the
