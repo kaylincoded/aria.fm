@@ -257,12 +257,17 @@ func (s *Shell) queueSections(st *queuePanel) {
 	})
 	// text-sm is the body's, so its text-[10px] headings stand in that
 	// line: 10 × 20/14, not the 15 of the document's.
+	var to *trackOptions
 	list := ui.List(items, func(it queueItem) string { return it.key }, func(it queueItem, r ui.ListRow) {
 		if it.key == "head" {
+			// What is playing heads the list; it is no option of it
+			// (aria.fm-q8sq).
+			r.Element().Role(ui.RoleGroup)
 			s.queueHead(st)
 			return
 		}
-		opts := trackRowOpts{dense: true, onPlay: s.playQueueAt}
+		r.Element().Label(it.t.Name)
+		opts := trackRowOpts{dense: true, onPlay: s.playQueueAt, list: to, listKey: it.key}
 		if it.row.heading == "" {
 			s.trackRow("q", it.t, opts)
 			return
@@ -280,6 +285,14 @@ func (s *Shell) queueSections(st *queuePanel) {
 			s.trackRow("q", it.t, opts)
 		})
 	})
+	to = selectTracks(s, list, queueListLabel, func() []string {
+		its := items()
+		ks := make([]string, len(its))
+		for i, it := range its {
+			ks[i] = it.key
+		}
+		return ks
+	}, func(key string) bool { return key != "head" })
 	el := textSM.on(list.Element).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16), style.Gap(listGap))
 	// The gutter an overflow brought is let go when the rows change, as
 	// the Preferences pane's is with its tab: a queue that drains to fit

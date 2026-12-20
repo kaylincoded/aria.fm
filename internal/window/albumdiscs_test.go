@@ -86,9 +86,13 @@ func TestATwoDiscAlbumSaysWhereEachDiscBegins(t *testing.T) {
 		t.Errorf("the rows are numbered %q, want %q", got, want)
 	}
 	// The heading is inside the panel, over its row and at the rows' inset.
+	// A track's name finds its option of the list (aria.fm-q8sq), the
+	// list's row, which holds a disc's heading over the track: so the
+	// heading is under the seventh's option and at the top of the
+	// eighth's, where it was between the two tracks' own rows.
 	head, row := place(t, tt, "DISC 2"), place(t, tt, "Deep Cut 8")
 	last := place(t, tt, "Deep Cut 7")
-	if head.Y < last.Y+last.H || head.Y+head.H > row.Y {
+	if head.Y < last.Y+last.H || head.Y < row.Y || head.Y+head.H > row.Y+row.H/2 {
 		t.Errorf("DISC 2 at %+v is not between the seventh track at %+v and the eighth at %+v", head, last, row)
 	}
 	shot(t, tt, "album-discs")
@@ -151,9 +155,12 @@ func TestMoreByTheAlbumsArtist(t *testing.T) {
 		t.Errorf("after the heading come %q, want %q", got, want)
 	}
 	// The last track's slice closes the panel: its 8 of padding and its
-	// edge are under the row, then the 40 above the heading.
+	// edge are under the row, then the 40 above the heading. The track's
+	// name finds its option of the list (aria.fm-q8sq), the whole slice,
+	// padding and edge included, where it found the row inside it: so
+	// the 40 is what stands between the option and the heading.
 	last, head := place(t, tt, "Deep Cut 11"), place(t, tt, "More by Dayseeker")
-	if gap := head.Y - (last.Y + last.H); gap < 48 {
+	if gap := head.Y - (last.Y + last.H); gap < 40 {
 		t.Errorf("the heading is %v under the last track; the panel did not close over it", gap)
 	}
 	shot(t, tt, "album-more-by")
@@ -256,7 +263,9 @@ func TestTheLineOverAnAlbumsName(t *testing.T) {
 		{"out eight days ago", day(0, 8), "ALBUM"},
 	} {
 		_, tt := albumShell(t, "al-0", func(f *fixture) { f.albumReleased = map[string]string{"al-0": c.released} })
-		if got := after(t, tt, "Forward", 1); got[0] != c.want {
+		// After the list's name, which a screen reader reads before its
+		// rows (aria.fm-q8sq): the header is its first row.
+		if got := after(t, tt, albumListLabel, 1); got[0] != c.want {
 			t.Errorf("%s (%s): the line over the name is %q, want %q", c.name, c.released, got[0], c.want)
 		}
 		if c.name == "its birthday" {

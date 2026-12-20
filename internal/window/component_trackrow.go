@@ -34,6 +34,22 @@ type trackRowOpts struct {
 	// played (aria.fm-wl67.8). Zero is a row that shows no count.
 	playsRoom float32
 	plays     func() string
+	// list makes the row an option of a track list under listKey: no stop
+	// of Tab itself nor anything in it, chosen by a press, ringed while
+	// the keys are on it (aria.fm-q8sq).
+	list    *trackOptions
+	listKey string
+	// option is the row's place in list, which trackRow fills in.
+	option *trackOption
+}
+
+// pointerOnly makes el, inside a track list's row, the pointer's: no stop
+// of Tab, and a press leaves the focus with the list (aria.fm-q8sq).
+func (o trackRowOpts) pointerOnly(el ui.Element) ui.Element {
+	if o.list == nil {
+		return el
+	}
+	return el.TabStop(false).KeepFocus()
 }
 
 // is reads an optional condition: nil is false.
@@ -116,7 +132,7 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 			}
 			return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))
 		}))
-	row.OnClick(s.act(func() {
+	play := s.act(func() {
 		switch w := why(); {
 		case is(o.current):
 			s.togglePlay()
@@ -126,8 +142,20 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 			s.askedTrack = t
 			o.onPlay(t.URI)
 		}
-	}))
+	})
 	menu := func(at ui.Point) { s.openTrackMenu(at, t) }
+	if o.list != nil {
+		// One option of the list's, which a screen reader reads for the
+		// row: the button is the pointer's.
+		o.option = o.list.option(o.listKey, play, s.menuByKey(row, menu))
+		o.pointerOnly(row).AccessHidden(true)
+		row.OnClick(func() {
+			o.option.choose()
+			play()
+		})
+	} else {
+		row.OnClick(play)
+	}
 	s.onRightClick(row, menu)
 	layout := bind(s, func() rowLayout {
 		sm, md := s.winW >= bpSM, s.winW >= bpMD
@@ -156,6 +184,12 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			// comes off each inset (aria.fm-i24e.19.48).
 			ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Primary })))
 		})
+		// The ring of the row the keys are on, over the row's edge, as the
+		// menu's keyed row has it (aria.fm-q8sq).
+		ui.Show(func() bool { return o.option.ring() }, func() {
+			ui.Box().Key("ring").Style(style.Position(style.Absolute), style.Left(-padX), style.Right(-padX), style.Top(-padY), style.Bottom(-padY),
+				style.BorderWidth(2), style.Radius(rounded), style.BorderColor(s.color(func() style.Color { return focusColor(k) })))
+		})
 		s.rowLead(t, o, size, why)
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 			titleInk := s.color(func() style.Color {
@@ -179,6 +213,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 					// row. A button keeps its size by default; this one
 					// shrinks, so a long title is what gives way to the E.
 					b := ui.ButtonBase().Key("title").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Name).Tooltip(t.Name)
+					o.pointerOnly(b)
 					if !o.wrapTitle {
 						// The button is inline in its column, so it sits in one
 						// of the column's own lines: the body's 24px, with the
@@ -215,7 +250,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			if !o.hideArtists {
 				// The row's menu, as a right-click on a link bubbles to the row.
 				s.artistLinks("artists", t.Artists, muted, o.highlight,
-					func(at ui.Point, _ *types.Artist) { menu(at) })
+					func(at ui.Point, _ *types.Artist) { menu(at) }, o.pointerOnly)
 			}
 		})
 		if fit.album {
@@ -224,6 +259,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				// main-axis child that didn't would draw a long name over
 				// the heart and the duration (aria.fm-i24e.19.14).
 				b := ui.ButtonBase().Key("album").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Album.Name)
+				o.pointerOnly(b)
 				b.OnClick(s.act(func() {
 					if t.Album.ID != "" {
 						s.hintAlbum(&t.Album)
@@ -242,11 +278,12 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 		}
 		// A right-click on the row's own buttons is the row's, as the
 		// contextmenu event bubbles to it (aria.fm-i24e.19.48).
-		s.onRightClick(s.likeButton("like", t.ID, 14, 6), menu)
+		s.onRightClick(o.pointerOnly(s.likeButton("like", t.ID, 14, 6)), menu)
 		if fit.queue {
-			// Shown as the row is hovered.
-			ui.Row().Key("add-queue-box").Style(style.NoShrink(true), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
-				b := s.glyphPad("add-queue", "list-plus", "Add to queue", 14, 6, s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }))
+			// Shown as the row is hovered, and while the keyboard is on it
+			// (aria.fm-upc2).
+			ui.Row().Key("add-queue-box").Style(style.NoShrink(true), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusWithin(style.Opacity(1))).Children(func() {
+				b := o.pointerOnly(s.glyphPad("add-queue", "list-plus", "Add to queue", 14, 6, s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 				b.OnClick(s.act(func() {
 					o.onAddToQueue(t.URI)
 				}))
@@ -548,7 +585,10 @@ func (s *Shell) eqGlyph(playing func() bool) {
 // that fit in the line's width are drawn and the rest are not
 // (aria.fm-i24e.19.48). The line's width is a reader, and the names are
 // made anew as how many fit, or the ink, changes (aria.fm-gt8g).
-func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Color, highlight string, menu func(at ui.Point, a *types.Artist)) {
+//
+// own, given, is applied to each name's button: a track list's row makes
+// them the pointer's (aria.fm-q8sq).
+func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Color, highlight string, menu func(at ui.Point, a *types.Artist), own ...func(ui.Element) ui.Element) {
 	k := &s.k
 	// One line of text in the TSX — names and ", " inline. Here each name
 	// is its own button, so the row lines them up on their baselines (a
@@ -586,6 +626,9 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 						textXS.on(ui.Text(",")).Style(style.TextColor(c), style.NoShrink(true), style.Margin(0, space, 0, 0))
 					}
 					b := ui.ButtonBase().Key(i).Group().Style(style.MinWidth(0), style.Radius(linkRadius)).Label(a.Name)
+					for _, fn := range own {
+						fn(b)
+					}
 					b.OnClick(s.act(func() {
 						s.hintArtist(a)
 						s.navArtist(a.ID)

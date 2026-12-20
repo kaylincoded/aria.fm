@@ -138,7 +138,7 @@ func (s *Shell) artistPage(r route) {
 		}
 		return items
 	})
-	list := s.detailList(st.scroll, rows, func(row detailRow) {
+	list := s.detailList(st.scroll, "", rows, func(row detailRow, _ rowAt) {
 		if build := builds[row.key]; build != nil {
 			build()
 		}
@@ -882,8 +882,9 @@ func (s *Shell) artistAlbumCard(key string, a *types.Album) {
 }
 
 // cardPlayHidden is a card's Play button away from the pointer: hidden,
-// and shown while the card is hovered.
-var cardPlayHidden = style.Of(style.Opacity(0), style.GroupHover(style.Opacity(1)))
+// and shown while the card is hovered or the keyboard is on the button
+// (aria.fm-upc2).
+var cardPlayHidden = style.Of(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusWithin(style.Opacity(1)))
 
 // relatedShown is what "Fans also like" shows: collapsed to two complete
 // rows, Show all revealing up to four, so no row is ever ragged at any

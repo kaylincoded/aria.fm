@@ -12,7 +12,10 @@ import (
 func TestTheMenuReadsAsAMenu(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	arrive(tt)
-	tabTo(t, tt, "Neon Grave")
+	// The keys on Neon Grave's row, its list being one stop of Tab
+	// (aria.fm-q8sq).
+	tabsTo(t, tt, libraryListLabel, 60)
+	chooseRow(t, tt, libraryListLabel, "Neon Grave")
 	tt.Key(ui.Shift, ui.KeyF10)
 	settle(tt)
 	if !s.menu.open {
