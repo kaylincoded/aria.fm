@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -75,19 +76,19 @@ func TestUnloadableSettingsAreAnnouncedOnce(t *testing.T) {
 		if kept, _ := os.ReadFile(rec.MovedTo); string(kept) != body {
 			t.Errorf("the file the notice names holds %q, want %q", kept, body)
 		}
-		// It waits for the listener, then goes for good.
-		tt.Advance(toastStickyTTL + toastTTL)
+		// It stays until it is dismissed: a sticky toast has no countdown
+		// (aria.fm-lyq1; it went 8s after the first sign of the listener).
+		tt.Advance(time.Minute)
 		settle(tt)
 		if len(toastTexts(tt, "Your settings file couldn't be read")) != 1 {
-			t.Errorf("signedIn=%v: the notice left before anyone was there to read it", signedIn)
+			t.Errorf("signedIn=%v: the notice left before anyone dismissed it", signedIn)
 		}
 		if len(s.toasts.items) == 1 {
-			handled(s, tt, func() { s.armToast(s.toasts.items[0].id, s.now) })
+			handled(s, tt, func() { s.dismissToast(s.toasts.items[0].id) })
 		}
-		tt.Advance(toastStickyTTL + 100)
 		settle(tt)
 		if n := len(toastTexts(tt, "Your settings file couldn't be read")); n != 0 {
-			t.Errorf("signedIn=%v: the notice is still up after its time", signedIn)
+			t.Errorf("signedIn=%v: the notice is still up after it was dismissed", signedIn)
 		}
 		// The next launch loads the defaults that were written: nothing to say.
 		if _, tt2, rec2 := noticeFor(t, dir, signedIn); rec2 != nil || len(tt2.Texts()) == 0 ||

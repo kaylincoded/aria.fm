@@ -174,6 +174,10 @@ func (s *Shell) keymap() {
 			s.nav.forward()
 		}
 	})
+	// F6 takes the focus to the newest toast, where Tab does not go, so its
+	// action can be reached before it leaves (aria.fm-lyq1). F6 is the
+	// desktop's key for the next region of a window.
+	on([]keyPress{{0, ui.KeyF6}}, func() { s.focusToast() })
 	// Alt+Shift+D is the devices panel, the chord the approved frame gives
 	// it (aria.fm-0hrx.5). Like the volume's it is no row of the table.
 	on([]keyPress{{ui.Alt | ui.Shift, ui.KeyD}}, func() {

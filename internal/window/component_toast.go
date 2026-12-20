@@ -33,9 +33,14 @@ type toastItem struct {
 	sticky bool
 	// until is when it leaves, on the window's clock: the step after a
 	// toast is pushed starts its countdown, so the end is told by the clock
-	// it was set from (aria.fm-i24e.26). Zero before that step, and while a
-	// sticky one waits for the listener.
+	// it was set from (aria.fm-i24e.26). Zero before that step, for a
+	// sticky one, which stays until it is dismissed, and while held.
 	until time.Time
+	// held is whether the pointer is on the toast or the focus in it; left
+	// is what its countdown had to go when it was taken hold of, given back
+	// when it is let go (aria.fm-lyq1, WCAG 2.2.1).
+	held bool
+	left time.Duration
 	// action and act are the one thing a toast may offer to do about what
 	// it says, as a word after the message: pressed, it runs act and the
 	// toast leaves (toastAction). The explicit toast's way to Preferences
@@ -49,6 +54,23 @@ type toastItem struct {
 type toasts struct {
 	items []toastItem
 	next  int
+	// reach is each toast's first button, its action or else its Dismiss,
+	// for F6 to take the focus to: the stack is a layer of its own, which
+	// Tab does not go into (aria.fm-lyq1).
+	reach map[int]ui.Element
+}
+
+// focusToast takes the focus to the newest toast's first button, so a
+// keyboard user can reach its action, or dismiss it, before it goes; the
+// focus in it holds it there. It reports whether there was one.
+func (s *Shell) focusToast() bool {
+	for i := len(s.toasts.items) - 1; i >= 0; i-- {
+		if el, ok := s.toasts.reach[s.toasts.items[i].id]; ok {
+			el.Focus(ui.FocusOptions{FocusVisible: true})
+			return true
+		}
+	}
+	return false
 }
 
 // toast pushes a message, as toast.push does; an identical one already
@@ -58,8 +80,9 @@ func (s *Shell) toast(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, false)
 }
 
-// toastSticky is pushSticky: it waits for a sign of the listener before its
-// countdown starts.
+// toastSticky is pushSticky: it stays until the listener dismisses it.
+// Toast.tsx armed an 8s countdown at the first keypress, so a notice could
+// leave unread; sticky means sticky (aria.fm-lyq1).
 func (s *Shell) toastSticky(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, true)
 }
@@ -72,7 +95,7 @@ func (s *Shell) toastAction(msg string, kind toastKind, icon, action string, act
 	id := s.addToast(msg, kind, icon, false)
 	for i := range s.toasts.items {
 		if t := &s.toasts.items[i]; t.id == id {
-			t.action, t.act, t.until = action, act, time.Time{}
+			t.action, t.act, t.until, t.left = action, act, time.Time{}, 0
 		}
 	}
 	return id
@@ -137,22 +160,17 @@ func (s *Shell) toastGlyph(icon string) (string, style.Color) {
 	return "x-circle", k.Destructive
 }
 
-// stepToasts starts each new toast's countdown, expires, and arms sticky
-// toasts at the first sign of the listener, a modifier held (mods). It
-// reports whether the list changed, and when the next toast leaves, zero
-// for none.
-func (s *Shell) stepToasts(now time.Time, mods bool) (changed bool, soonest time.Time) {
+// stepToasts starts each new toast's countdown and expires those whose
+// time is up; a sticky toast and one held have none. It reports whether
+// the list changed, and when the next toast leaves, zero for none.
+func (s *Shell) stepToasts(now time.Time) (changed bool, soonest time.Time) {
 	live := s.toasts.items[:0]
 	for _, t := range s.toasts.items {
-		if !t.sticky && t.until.IsZero() {
+		if !t.sticky && !t.held && t.left == 0 && t.until.IsZero() {
 			t.until = now.Add(toastTTL)
 			if t.act != nil {
 				t.until = now.Add(toastStickyTTL)
 			}
-			changed = true
-		}
-		if t.sticky && t.until.IsZero() && mods {
-			t.until = now.Add(toastStickyTTL)
 			changed = true
 		}
 		if !t.until.IsZero() && !now.Before(t.until) {
@@ -189,16 +207,15 @@ func (s *Shell) toastStack() (draw func()) {
 	cancel := func() {}
 	ui.OnCleanup(func() { cancel() })
 	type toastStep struct {
-		rev  uint64
-		due  int
-		mods bool
+		rev uint64
+		due int
 	}
 	ui.Watch(func() toastStep {
 		s.follow()
-		return toastStep{s.rev.Peek(), due.Get(), c.Modifiers() != 0}
+		return toastStep{s.rev.Peek(), due.Get()}
 	}, func(st, _ toastStep) {
 		now := c.Now()
-		changed, soonest := s.stepToasts(now, st.mods)
+		changed, soonest := s.stepToasts(now)
 		cancel()
 		cancel = func() {}
 		if !soonest.IsZero() {
@@ -251,18 +268,19 @@ func (s *Shell) toastBox(t toastShown) {
 		}
 		return k.Border
 	})
-	ink := s.color(func() style.Color {
-		if t.kind == toastError {
-			return k.Destructive
-		}
-		return k.Foreground
-	})
+	// The glyph and the border say it is an error; the words stay in the
+	// foreground, as the destructive red on the card was 3.87:1 (aria.fm-
+	// lyq1, WCAG 1.4.3).
+	ink := s.color(func() style.Color { return k.Foreground })
 	box := ui.Row().Key(id).Style(style.Padding(8, 12, 8, 12), style.Radius(roundMD), style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.Gap(8), style.Align(style.Start))
-	// The pointer on a sticky toast is a sign of the listener: its
-	// countdown starts.
-	box.OnHover(func(in bool) {
-		if in {
-			s.act(func() { s.armToast(id, s.now) })()
+	// The pointer on a toast or the focus in it holds it: its countdown
+	// stops while it is read or reached, and goes on from where it was
+	// once let go (aria.fm-lyq1).
+	hovered := ui.NewSignal(false)
+	box.OnHover(func(in bool) { hovered.Set(in) })
+	ui.Watch(func() bool { return hovered.Get() || box.FocusWithin() }, func(held, was bool) {
+		if held != was {
+			s.act(func() { s.holdToast(id, held, s.now) })()
 		}
 	})
 	box.Children(func() {
@@ -286,6 +304,7 @@ func (s *Shell) toastBox(t toastShown) {
 			a.Children(func() {
 				textXS.on(ui.Text(t.action)).Style(style.TextColor(ink), style.FontWeight(500), style.Underline(true))
 			})
+			s.reachToast(id, a)
 		}
 		x := ui.ButtonBase().Key("dismiss").Style(style.Padding(2), style.Margin(-2), style.Opacity(0.7), style.Hover(style.Opacity(1))).Label("Dismiss").Tooltip("Dismiss")
 		x.OnClick(s.act(func() {
@@ -294,13 +313,43 @@ func (s *Shell) toastBox(t toastShown) {
 		x.Children(func() {
 			ui.Icon(icon("x")).Style(style.FontSize(12), style.TextColor(ink))
 		})
+		if !t.acts || t.action == "" {
+			s.reachToast(id, x)
+		}
 	})
 }
 
-func (s *Shell) armToast(id int, now time.Time) {
+// reachToast keeps el as the button F6 takes the focus to in toast id,
+// for as long as it is drawn.
+func (s *Shell) reachToast(id int, el ui.Element) {
+	if s.toasts.reach == nil {
+		s.toasts.reach = map[int]ui.Element{}
+	}
+	s.toasts.reach[id] = el
+	ui.OnCleanup(func() {
+		if s.toasts.reach[id] == el {
+			delete(s.toasts.reach, id)
+		}
+	})
+}
+
+// toastResumeMin is the least a toast let go has left: one whose time was
+// nearly up when the pointer came to it is not snatched away as it leaves.
+const toastResumeMin = 2 * time.Second
+
+// holdToast takes hold of a toast's countdown, or lets it go on.
+func (s *Shell) holdToast(id int, held bool, now time.Time) {
 	for i := range s.toasts.items {
-		if t := &s.toasts.items[i]; t.id == id && t.until.IsZero() {
-			t.until = now.Add(toastStickyTTL)
+		t := &s.toasts.items[i]
+		if t.id != id || t.held == held {
+			continue
+		}
+		t.held = held
+		switch {
+		case held && !t.until.IsZero():
+			t.left, t.until = max(t.until.Sub(now), 0), time.Time{}
+		case !held && t.left > 0:
+			t.until, t.left = now.Add(max(t.left, toastResumeMin)), 0
 		}
 	}
 }
