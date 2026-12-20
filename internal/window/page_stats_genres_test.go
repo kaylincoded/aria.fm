@@ -392,11 +392,23 @@ func TestAGenresPagePlaysAndOpens(t *testing.T) {
 	if req := f.lastPlay.Load(); req == nil || !reflect.DeepEqual(req.URIs, uris) || req.OffsetURI != third.Ref {
 		t.Errorf("the third track's row asked for %+v, want %v from %s", req, uris, third.Ref)
 	}
-	// The tracks are the genre's, ranked: two to a line, the second
-	// beside the first.
-	one, two := place(t, tt, page.Tracks[0].Name), place(t, tt, page.Tracks[1].Name)
-	if two.Y != one.Y || two.X <= one.X {
-		t.Errorf("the first track is at %+v, the second at %+v", one, two)
+	// The tracks are the genre's, ranked: in two columns, numbered down
+	// the first and then down the second (aria.fm-38dv; they went across,
+	// 1 and 2 on the first line).
+	n := min(len(page.Tracks), 10) // the section shows ten; Play top plays them all
+	rows := (n + 1) / 2
+	at := func(i int) ui.Rect { return place(t, tt, page.Tracks[i].Name) }
+	first, top := at(0), at(rows)
+	if top.Y != first.Y || top.X <= first.X {
+		t.Errorf("track 1 is at %+v, track %d, the second column's first, at %+v", first, rows+1, top)
+	}
+	for i := 1; i < n; i++ {
+		if i == rows {
+			continue
+		}
+		if r, above := at(i), at(i-1); r.X != above.X || r.Y <= above.Y {
+			t.Errorf("track %d is at %+v, not under track %d at %+v", i+1, r, i, above)
+		}
 	}
 	second := &page.Artists[1]
 	tap(t, tt, second.Name)
