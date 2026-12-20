@@ -501,15 +501,22 @@ func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nest
 	if nested {
 		card = ui.ScrollView()
 	}
-	return textXS.on(s.body(card).Key(key).Style(style.MinWidth(minW), style.MaxWidth(maxW), style.Padding(6), style.Radius(roundMD),
+	// The card is a menu and its rows its items, a row with a check mark
+	// a checkable one that says whether it is on (aria.fm-sqdo).
+	return textXS.on(s.body(card).Key(key).Role(ui.RoleMenu).Style(style.MinWidth(minW), style.MaxWidth(maxW), style.Padding(6), style.Radius(roundMD),
 		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
 		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}))).Children(func() {
 		for i, it := range items {
 			if it.sep {
-				ui.Box().Key(i).Style(style.Height(1), style.Margin(4, -6, 4, -6), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.6) })))
+				ui.Box().Key(i).Role(ui.RoleSeparator).Style(style.Height(1), style.Margin(4, -6, 4, -6), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.6) })))
 				continue
 			}
 			row := ui.ButtonBase().Key(i).Style(style.Height(menuRowH), style.Padding(0, 8, 0, 8), style.Radius(6)).Label(it.label).Disabled(it.disabled).DimDisabled(false)
+			if it.check {
+				row.Role(ui.RoleMenuItemCheckBox).Checked(true)
+			} else {
+				row.Role(ui.RoleMenuItem)
+			}
 			switch {
 			case it.disabled:
 				row.Style(ui.LiveOpacity(0.4))
