@@ -15,7 +15,7 @@ func TestTheScrubberTakesOutWhatTheReviewFound(t *testing.T) {
 	s := Scrubber{UserID: "", Hostname: "nova", DeviceName: "aria.fm (nova)", Home: "/home/kaylin"}
 	cases := []struct{ name, in, secret string }{
 		// aria.fm-gxdu.8.3: the user id is unknown until /v1/me answers, and
-		// librespot's stored-credentials event names the account itself.
+		// the engine's stored-credentials event names the account itself.
 		{"librespot username, escaped JSON", `librespot event  name=connect:credentials-stored payload="{\"auth_data\":\"x\",\"auth_type\":1,\"username\":\"31ezqk5abcdefghijklmnop\"}"`, "31ezqk5abcdefghijklmnop"},
 		{"username key", `username=31ezqk5abcdefghijklmnop`, "31ezqk5abcdefghijklmnop"},
 		{"user_name key", `"user_name": "listener42"`, "listener42"},
@@ -41,7 +41,7 @@ func TestTheScrubberTakesOutWhatTheReviewFound(t *testing.T) {
 	}
 
 	// With no user id known, a name the log itself reveals anywhere is taken
-	// out everywhere: librespot names the account in its own lines too.
+	// out everywhere: the engine names the account in its own lines too.
 	log := strings.Join([]string{
 		`[INFO  librespot_core::session] Authenticated as '31ezqk5abcdefghijklmnop' !`,
 		`[WARN  librespot_core::dealer] failure during data parsing for hm://collection/collection/31ezqk5abcdefghijklmnop/json`,
@@ -68,7 +68,7 @@ func TestTheScrubberTakesOutWhatTheReviewFound(t *testing.T) {
 		}
 	}
 	if got := s.Scrub("context=spotify:user:spotify:playlist:37i9dQZF1DX\nspotify connect ready"); !strings.Contains(got, "spotify connect ready") {
-		t.Errorf("an old Spotify-owned playlist URI made \"spotify\" a name to scrub: %q", got)
+		t.Errorf("an old service-owned playlist URI made the service's name a name to scrub: %q", got)
 	}
 	if got := s.Scrub(`/var/home/kaylin/x`); strings.Contains(got, "/var~") {
 		t.Errorf("a home under /var became %q: the path should keep its shape", got)

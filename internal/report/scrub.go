@@ -21,13 +21,13 @@ type Scrubber struct {
 
 var (
 	// key=value or "key":"value" for anything that names a secret. The value
-	// ends at a quote, a backslash (librespot logs its payloads as escaped
+	// ends at a quote, a backslash (the player engine logs its payloads as escaped
 	// JSON, \"key\":\"value\"), &, whitespace, a comma or a closing bracket.
 	//
 	// The generic names (code, state, token) must start a word, so
 	// "hasCode=true" is not a code. The compound names are matched anywhere
 	// and in any case, so accessToken, ClientToken and api_key all go
-	// (aria.fm-gxdu.8.4), and username, which librespot's stored-credentials
+	// (aria.fm-gxdu.8.4), and username, which the engine's stored-credentials
 	// event carries before the app knows the user id (aria.fm-gxdu.8.3).
 	secretField   = regexp.MustCompile(`(?i)((?:^|[^A-Za-z0-9_])\\?"?(?:token|code|state|password|secret|deviceid)\\?"?\s*[:=]\s*\\?"?)([^"\\&\s,;}\]]+)`)
 	compoundField = regexp.MustCompile(`(?i)((?:access|refresh|id|client|api|session|auth)[_-]?(?:token|key|secret|data)\\?"?\s*[:=]\s*\\?"?|(?:device[_-]?id|user[_-]?name|sp_dc|sp_key|sp_t)\\?"?\s*[:=]\s*\\?"?)([^"\\&\s,;}\]]+)`)
@@ -69,8 +69,8 @@ func (s Scrubber) Scrub(in string) string {
 	var revealed []string
 	for _, re := range revealsUser {
 		for _, m := range re.FindAllStringSubmatch(in, -1) {
-			// Old playlist URIs are spotify:user:spotify:...: that names
-			// Spotify, not the listener.
+			// Old playlist URIs name the service itself as their owner,
+			// not the listener.
 			if v := m[1]; v != "<redacted>" && v != "<user>" && !strings.EqualFold(v, "spotify") {
 				revealed = append(revealed, v)
 			}
