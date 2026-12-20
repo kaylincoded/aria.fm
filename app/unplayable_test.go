@@ -13,12 +13,18 @@ import (
 // them starts the count again.
 
 // unavailable and playing are the player library's reports for track id.
-func (r *explicitRig) unavailable(id string) {
-	r.a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"`+trackURI(id)+`"}`)
+func (r *explicitRig) unavailable(id string) { playerUnavailable(r.a, trackURI(id)) }
+
+func (r *explicitRig) playing(id string) { playerPlaying(r.a, trackURI(id)) }
+
+// playerUnavailable and playerPlaying hand a the player library's reports
+// for the track ref, through the handler its thread calls.
+func playerUnavailable(a *App, ref string) {
+	a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"`+ref+`"}`)
 }
 
-func (r *explicitRig) playing(id string) {
-	r.a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"`+trackURI(id)+`","position_ms":"0"}`)
+func playerPlaying(a *App, ref string) {
+	a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"`+ref+`","position_ms":"0"}`)
 }
 
 // held is how many times the window was told playback was held.
