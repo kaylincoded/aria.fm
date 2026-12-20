@@ -160,7 +160,9 @@ func (s *Shell) artistPage(r route) {
 	// The page keeps its offset instead, as the scroll container it was
 	// did: what it was scrolled to as the width changed, once the new
 	// width is laid out (aria.fm-i24e.32).
-	ui.Watch(bind(s, func() float32 { return s.winW }), func(w, was float32) {
+	// The page's width, not the window's: a panel docking beside the page
+	// narrows it too (aria.fm-krzw).
+	ui.Watch(bind(s, func() float32 { return s.pageWidth() }), func(w, was float32) {
 		if was != 0 && w != was {
 			st.scroll.ScrollTo(0, st.scroll.Y())
 		}

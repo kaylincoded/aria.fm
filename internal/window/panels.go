@@ -59,6 +59,30 @@ func (s *Shell) togglePanel(name string) {
 	s.showPanel(name)
 }
 
+// dockPageNeed is the least room a docked panel leaves the page: sm's
+// width, so a page beside a docked panel never draws its narrow layouts
+// (aria.fm-krzw).
+const dockPageNeed = bpSM
+
+// docked reports whether the open side panel stands beside the page
+// rather than over it: where the window leaves the page dockPageNeed
+// beside it. Narrower, the panel lies over the page as the TSX's fixed
+// w-80 did, since pushing would leave the page a sliver (aria.fm-krzw).
+func (s *Shell) docked() bool {
+	return s.openPanel() != "" && !s.lyricsOpen && s.winW >= bpXS && s.pageWidthUndocked()-panelW >= dockPageNeed
+}
+
+// layoutW is the window's width as a page's own column counts read it:
+// less a docked panel, so a page beside one lays out as it would in a
+// window that much narrower. Its sm/md/lg switches stay the window's, as
+// the TSX's are; docking leaves the page at least sm (aria.fm-krzw).
+func (s *Shell) layoutW() float32 {
+	if s.docked() {
+		return s.winW - panelW
+	}
+	return s.winW
+}
+
 // panelW is a side panel's width, the TSX's w-80; panelShade is the room
 // left of it that its shadow falls in.
 const (

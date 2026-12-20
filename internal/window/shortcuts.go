@@ -396,7 +396,7 @@ func (s *Shell) overlayChords(on shortcutBinder) {
 // overlaid reports whether an overlay is hiding the page, which Alt+Left and
 // Escape both wait for.
 func (s *Shell) overlaid() bool {
-	return s.preferencesOpen || s.whatsNewOpen() || s.lyricsOpen || s.openPanel() != ""
+	return s.preferencesOpen || s.whatsNewOpen() || s.lyricsOpen || (s.openPanel() != "" && !s.docked())
 }
 
 // seekTo is the keymap's seek, which lands the bar's clock on the new

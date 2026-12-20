@@ -1345,7 +1345,7 @@ func (s *Shell) statsTracks(items []history.TopItem, n int, by history.Order) {
 	// shown, as v0.11's did.
 	uris := statsTrackURIs(items)
 	items = items[:n]
-	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.winW) }))
+	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.layoutW()) }))
 	ui.Column().Key("stats-tracks").Style(
 		style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
 		style.GapX(func() float32 {
