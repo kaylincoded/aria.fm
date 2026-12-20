@@ -178,7 +178,7 @@ func (s *Shell) statsTopPage(r route) {
 	// last line can be short.
 	per := func() int {
 		if st.kind == history.KindTracks || st.kind == history.KindGenres {
-			return statsTracksPer(s.winW)
+			return statsTracksPer(s.layoutW())
 		}
 		return s.statsColumns()
 	}

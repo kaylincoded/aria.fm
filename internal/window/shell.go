@@ -241,6 +241,11 @@ func (s *Shell) signedInView() {
 		// column, it comes after the page in Tab order, as the 0.8.x app's
 		// handle did, not before it (aria.fm-gt8g).
 		ui.Show(s.when(func() bool { return s.winW >= bpXS }), s.sidebarEdge)
+		// A docked panel's room: the page ends at the panel's left edge
+		// and nothing of it lies under the panel (panels.go, aria.fm-krzw).
+		ui.Show(s.when(s.docked), func() {
+			ui.Box().Key("panel-dock").Style(style.Width(panelW), style.NoShrink(true))
+		})
 	})
 	s.nowPlayingBar()
 	// The side panels stand over the page down to the bar's top, under the
@@ -536,9 +541,18 @@ func (s *Shell) sidebarCollapsed() bool {
 }
 
 // pageWidth is the width a primary page is drawn in: the window's, less
-// the sidebar beside it. A page's breakpoints are the window's, as the
-// TSX's are; this is for what has to fit.
+// the sidebar beside it and a side panel docked beside it (docked). A
+// page's breakpoints are the window's, as the TSX's are; this is for what
+// has to fit.
 func (s *Shell) pageWidth() float32 {
+	if s.docked() {
+		return s.pageWidthUndocked() - panelW
+	}
+	return s.pageWidthUndocked()
+}
+
+// pageWidthUndocked is pageWidth with no panel docked.
+func (s *Shell) pageWidthUndocked() float32 {
 	w := s.winW
 	switch {
 	case w < bpXS:

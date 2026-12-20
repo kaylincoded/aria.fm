@@ -159,7 +159,7 @@ func (s *Shell) statsGenres(g *history.Genres, by history.Order) {
 	if n == 0 {
 		return
 	}
-	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.winW) }))
+	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.layoutW()) }))
 	l := ui.NewMemo(bind(s, func() statsGenreList { return statsGenreListOf(items, by, s.statsGenreCell(per.Get())) }))
 	s.statsSection(history.KindGenres, "Top genres", statsGenresNote(g), 10, g.Total, func() int { return n }, func() {
 		ui.Column().Key("stats-genres").Style(

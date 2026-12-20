@@ -26,8 +26,11 @@ func TestOneSidePanelAtATime(t *testing.T) {
 	if !s.queueOpen || s.nowPlayingOpen || s.devicesOpen {
 		t.Errorf("toggling the queue from another panel: queue=%v devices=%v now playing=%v", s.queueOpen, s.devicesOpen, s.nowPlayingOpen)
 	}
-	if !s.overlaid() {
-		t.Error("a panel is open and the page does not count as covered")
+	// At 1280 the panel docks beside the page, which stays in view, so it
+	// does not count as covered (aria.fm-krzw; panel_dock_test.go has the
+	// narrow window, where it does).
+	if !s.docked() || s.overlaid() {
+		t.Errorf("a panel open at 1280: docked=%v, page covered=%v", s.docked(), s.overlaid())
 	}
 	edit(s, tt, func() { s.togglePanel(panelQueue) })
 	if got := s.openPanel(); got != "" || s.overlaid() {
