@@ -31,14 +31,16 @@ func TestWheelVolume(t *testing.T) {
 	if s.st.volume != 45 {
 		t.Errorf("two notches down: volume %v, want 45", s.st.volume)
 	}
-	n := 0
+	// Each notch's call goes to the backend on its own goroutine, so they
+	// are waited for, not counted as they stand (aria.fm-5ipr).
+	for range 3 {
+		awaitCall(t, calls, "volume")
+	}
+	settle(tt)
 	for len(calls) > 0 {
 		if <-calls == "volume" {
-			n++
+			t.Error("more than three volume calls for three notches")
 		}
-	}
-	if n != 3 {
-		t.Errorf("%d volume calls for three notches, want 3", n)
 	}
 	edit(s, tt, func() { s.st.volume = 98 })
 	scroll(-100)
