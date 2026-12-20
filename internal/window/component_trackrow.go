@@ -244,8 +244,9 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 		// contextmenu event bubbles to it (aria.fm-i24e.19.48).
 		s.onRightClick(s.likeButton("like", t.ID, 14, 6), menu)
 		if fit.queue {
-			// Shown as the row is hovered.
-			ui.Row().Key("add-queue-box").Style(style.NoShrink(true), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
+			// Shown as the row is hovered, and while the keyboard is on it
+			// (aria.fm-upc2).
+			ui.Row().Key("add-queue-box").Style(style.NoShrink(true), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusWithin(style.Opacity(1))).Children(func() {
 				b := s.glyphPad("add-queue", "list-plus", "Add to queue", 14, 6, s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }))
 				b.OnClick(s.act(func() {
 					o.onAddToQueue(t.URI)
