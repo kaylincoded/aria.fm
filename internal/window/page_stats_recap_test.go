@@ -272,7 +272,8 @@ func TestTheRecapsTopsOpenAndPlay(t *testing.T) {
 	}
 	tap(t, tt, "Top artist: Dayseeker")
 	arrive(tt)
-	if r := s.nav.current(); r.kind != "artist" || r.id != pale.Artists[0].ID {
+	// The artist opens its page in Stats (aria.fm-zb1b).
+	if r := s.nav.current(); r.kind != "stats-artist" || r.id != pale.Artists[0].URI {
 		t.Errorf("the top artist opened %+v", r)
 	}
 	poke(s, func() { s.nav.reset("stats") })
@@ -288,7 +289,7 @@ func TestTheRecapsTopsOpenAndPlay(t *testing.T) {
 	// its page as well.
 	tap(t, tt, "Holding Absence")
 	arrive(tt)
-	if r := s.nav.current(); r.kind != "artist" || r.id != afterlife.Artists[0].ID {
+	if r := s.nav.current(); r.kind != "stats-artist" || r.id != afterlife.Artists[0].URI {
 		t.Errorf("the new artist opened %+v", r)
 	}
 }

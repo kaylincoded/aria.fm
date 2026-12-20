@@ -1276,21 +1276,18 @@ func (s *Shell) statsArtistCard(it *history.TopItem, rank int, by history.Order)
 	s.statsArtist("stats-artist-"+itoa(rank), it, func() { s.statsCardLines(rank, it.Name, statsStat(it, by)) })
 }
 
-// statsArtist is an artist as a card: the picture, and under it lines.
+// statsArtist is an artist as a card: the picture, and under it lines. It
+// opens the artist's page in Stats, and the catalog's page is one step
+// further, from there or from the card's menu (aria.fm-zb1b).
 func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 	id := refID(it.Ref)
 	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
 	if id != "" {
 		b.Style(style.Cursor(style.CursorPointer))
-		b.OnClick(s.act(func() {
-			if ar := s.statsArtistOf(id); ar != nil {
-				s.hintArtist(ar)
-			}
-			s.navArtist(id)
-		}))
+		b.OnClick(s.act(func() { s.navStatsArtist(it.Ref) }))
 		s.onRightClick(b, func(at ui.Point) {
 			if ar := s.statsArtistOf(id); ar != nil {
-				s.openArtistMenu(at, ar)
+				s.openStatsArtistMenu(at, ar)
 			}
 		})
 	}

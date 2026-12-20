@@ -398,17 +398,18 @@ func (s *Shell) statsGenreBody(g *history.GenrePage, by history.Order, quiet str
 			s.statsTracks(g.Tracks, n, by)
 		})
 	}
-	s.statsGenreMonths(g, today)
+	s.statsMonths(g.Months, "this genre", today)
 }
 
-// statsGenreMonths is the card of a genre's last twelve months, whatever
-// the period is: a genre drifted to or from shows as a slope. Months with
-// nothing in any of them draw no card.
-func (s *Shell) statsGenreMonths(g *history.GenrePage, today time.Time) {
+// statsMonths is the card of a genre's or an artist's last twelve months,
+// whatever the period is: one drifted to or from shows as a slope. of
+// says whose they are in the chart's words. Months with nothing in any of
+// them draw no card.
+func (s *Shell) statsMonths(months [history.GenreMonths]history.Stat, of string, today time.Time) {
 	counts := make([]int, history.GenreMonths)
 	any := false
 	for i := range counts {
-		counts[i] = g.Months[i].Count
+		counts[i] = months[i].Count
 		any = any || counts[i] > 0
 	}
 	if !any {
@@ -421,7 +422,7 @@ func (s *Shell) statsGenreMonths(g *history.GenrePage, today time.Time) {
 	}
 	most := month(statsPeak(counts)).Month().String()
 	s.statsChartCard("months", "Each month", "most in "+most, func() {
-		s.statsBarsOf("Plays of this genre in each of the last twelve months, most in "+most, counts, 6, func(i int) string {
+		s.statsBarsOf("Plays of "+of+" in each of the last twelve months, most in "+most, counts, 6, func(i int) string {
 			return month(i).Format("January 2006") + " · " + plural(counts[i], "play")
 		})
 		ui.Row().Key("stats-months-axis").Style(style.Gap(6)).Children(func() {

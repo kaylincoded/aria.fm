@@ -279,9 +279,10 @@ type statsTopsFit struct {
 }
 
 // statsTops are the period's first artist, track and album, each with its
-// picture, its plays and how long they lasted. The artist and the album
-// open their pages; the track plays, and the period's top tracks after it.
-// They stand abreast where each has statsTopMin, and under each other below.
+// picture, its plays and how long they lasted. The artist opens its page
+// in Stats (aria.fm-zb1b) and the album its own; the track plays, and the
+// period's top tracks after it. They stand abreast where each has
+// statsTopMin, and under each other below.
 func (s *Shell) statsTops(r *history.Recap) {
 	const gap = 12
 	type top struct {
@@ -367,15 +368,10 @@ func (s *Shell) statsTopArtist(label string, it *history.TopItem, side float32) 
 	if id == "" {
 		return
 	}
-	b.OnClick(s.act(func() {
-		if ar := s.statsArtistOf(id); ar != nil {
-			s.hintArtist(ar)
-		}
-		s.navArtist(id)
-	}))
+	b.OnClick(s.act(func() { s.navStatsArtist(it.Ref) }))
 	s.onRightClick(b, func(at ui.Point) {
 		if ar := s.statsArtistOf(id); ar != nil {
-			s.openArtistMenu(at, ar)
+			s.openStatsArtistMenu(at, ar)
 		}
 	})
 }

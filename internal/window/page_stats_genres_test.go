@@ -373,7 +373,8 @@ func TestAGenreOpensAsAPage(t *testing.T) {
 }
 
 // A genre's page plays its top fifty tracks in order, a row plays the
-// list from itself, and its cards open what the Overview's open.
+// list from itself, and its cards open what the Overview's open: an
+// artist's page in Stats (aria.fm-zb1b).
 func TestAGenresPagePlaysAndOpens(t *testing.T) {
 	s, tt, f := genrePage(t, 1280, "metalcore")
 	tap(t, tt, "All time")
@@ -399,7 +400,7 @@ func TestAGenresPagePlaysAndOpens(t *testing.T) {
 	}
 	second := &page.Artists[1]
 	tap(t, tt, second.Name)
-	if got := s.nav.current(); got.kind != "artist" || got.id != refID(second.Ref) {
+	if got := s.nav.current(); got.kind != "stats-artist" || got.id != second.Ref {
 		t.Errorf("the second artist's card opened %+v", got)
 	}
 }

@@ -94,6 +94,22 @@ func (a *App) StatsOwn(q history.OwnQuery) (*history.Own, error) {
 	return &own, nil
 }
 
+// StatsArtist is one artist's page in Stats (aria.fm-zb1b): what the
+// listener's plays of it came to in a range, its tracks and albums, and
+// its last twelve months. It reads the database, so it is called beside
+// the main thread.
+func (a *App) StatsArtist(q history.ArtistQuery) (*history.ArtistPage, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	p, err := h.Artist(q)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
 // StatsTrackPlays is how many times each of the tracks named has been
 // played: the count a page shows on the rows it lists (aria.fm-wl67.8).
 func (a *App) StatsTrackPlays(refs []string) (map[string]int, error) {

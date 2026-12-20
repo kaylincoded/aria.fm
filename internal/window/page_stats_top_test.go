@@ -270,8 +270,9 @@ func TestARankingChangesItsKind(t *testing.T) {
 	if !shows(tt, "Top artists") || !shows(tt, "Artist 00") {
 		t.Fatalf("Artists again: %q", tt.Texts())
 	}
+	// An artist's opens its page in Stats (aria.fm-zb1b).
 	tap(t, tt, "Artist 03")
-	if got := s.nav.current(); got.kind != "artist" {
+	if got := s.nav.current(); got.kind != "stats-artist" {
 		t.Fatalf("an artist's card opened %+v", got)
 	}
 	tap(t, tt, "Back")
