@@ -21,6 +21,9 @@
 #                 inspecting the metadata, useless for publishing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Authenticated when a credential is at hand, off the anonymous rate limit
+# (aria.fm-a4dg, aria.fm-r13l).
+. scripts/gitlab-curl.sh
 
 VER_IN="${1:?usage: publish-apt.sh <version> [--out DIR] [--gpg-key KEYID]}"; shift
 VER="${VER_IN#v}"; TAG="v${VER}"
@@ -46,7 +49,9 @@ for tool in curl minisign python3 gzip ar tar; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
 
-DOWNLOADS="https://gitlab.com/cmdly/aria.fm/-/releases/${TAG}/downloads"
+# The registry API, the files the release downloads redirect to: GitLab web
+# routes take no API token, so a download there counts as anonymous.
+DOWNLOADS="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/${TAG}"
 PUBKEY="aria-fm-release.pub"
 [ -f "$PUBKEY" ] || { echo "missing trust anchor ${PUBKEY}" >&2; exit 2; }
 
@@ -56,8 +61,8 @@ echo "==> fetching and verifying the published debs for ${TAG}"
 ARCHES=(amd64 arm64)
 for arch in "${ARCHES[@]}"; do
   f="aria-fm_${VER}_${arch}.deb"
-  curl -fsSL -o "${tmp}/${f}"          "${DOWNLOADS}/${f}"        || { echo "no published ${f}" >&2; exit 1; }
-  curl -fsSL -o "${tmp}/${f}.minisig"  "${DOWNLOADS}/${f}.minisig" || { echo "no signature for ${f} — sign the release first" >&2; exit 1; }
+  gitlab_curl -fsSL -o "${tmp}/${f}"          "${DOWNLOADS}/${f}"        || { echo "no published ${f}" >&2; exit 1; }
+  gitlab_curl -fsSL -o "${tmp}/${f}.minisig"  "${DOWNLOADS}/${f}.minisig" || { echo "no signature for ${f} — sign the release first" >&2; exit 1; }
   # Verified against the project's own trust anchor before anything is written.
   minisign -Vm "${tmp}/${f}" -x "${tmp}/${f}.minisig" -p "$PUBKEY" >/dev/null \
     || { echo "SIGNATURE FAILED for ${f}" >&2; exit 1; }

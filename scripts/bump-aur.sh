@@ -11,6 +11,9 @@
 # Usage: scripts/bump-aur.sh <version>   # e.g. 0.2.0, v0.2.0, v0.9.0-rc1
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Authenticated when a credential is at hand, off the anonymous rate limit
+# (aria.fm-a4dg, aria.fm-r13l).
+. scripts/gitlab-curl.sh
 
 RAW="${1:?usage: bump-aur.sh <version>   (e.g. 0.2.0 or v0.9.0-rc1)}"
 TAG="v${RAW#v}"
@@ -32,7 +35,7 @@ declare -A SUMS
 for a in "${ARCHES[@]}"; do
   asset="${BASE}/aria-fm-${TAG}-linux-${a}.tar.gz"
   echo "==> fetching ${asset}"
-  if ! SUMS[$a]="$(curl -fsSL "$asset" | sha256sum | cut -d' ' -f1)"; then
+  if ! SUMS[$a]="$(gitlab_curl -fsSL "$asset" | sha256sum | cut -d' ' -f1)"; then
     echo "error: could not fetch the ${a} tarball for ${TAG}" >&2
     echo "       has the release pipeline published it yet?" >&2
     exit 1
