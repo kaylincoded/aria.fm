@@ -132,41 +132,43 @@ func TestWhereAPollFindsTheSound(t *testing.T) {
 // The window hears where the sound is when that changes, and not on every
 // poll that finds it where it was.
 func TestTheWindowHearsWhereTheSoundIsOnceEachChange(t *testing.T) {
+	// Only playback:elsewhere is counted: becoming a device's remote also
+	// moves the slider to its volume (aria.fm-0hrx.43).
 	em := &recordingEmitter{}
 	a := &App{emit: em}
 	kitchen := types.Device{ID: "kitchen", Name: "Kitchen speaker"}
 	in := pollInputs{ariaDeviceID: "here", ps: &types.PlaybackState{Device: kitchen, IsPlaying: true}}
 
 	a.noteElsewhere(pollPublish, pollInputs{ariaDeviceID: "here"})
-	if em.count() != 0 {
-		t.Fatalf("playing here from the start emitted %d events", em.count())
+	if em.countOf("playback:elsewhere") != 0 {
+		t.Fatalf("playing here from the start emitted %d events", em.countOf("playback:elsewhere"))
 	}
 	a.noteElsewhere(pollBlankRemote, in)
 	a.noteElsewhere(pollBlankRemote, in)
 	a.noteElsewhere(pollSkip, in)
 	data, ok := em.last("playback:elsewhere")
-	if dev, _ := data.(*types.Device); !ok || em.count() != 1 || dev == nil || dev.Name != "Kitchen speaker" {
-		t.Fatalf("after three polls of the kitchen: %d events, last %+v", em.count(), data)
+	if dev, _ := data.(*types.Device); !ok || em.countOf("playback:elsewhere") != 1 || dev == nil || dev.Name != "Kitchen speaker" {
+		t.Fatalf("after three polls of the kitchen: %d events, last %+v", em.countOf("playback:elsewhere"), data)
 	}
 	// Renamed, it is said again; the same device under the same name is not.
 	renamed := in
 	renamed.ps = &types.PlaybackState{Device: types.Device{ID: "kitchen", Name: "Kitchen"}, IsPlaying: true}
 	a.noteElsewhere(pollBlankRemote, renamed)
-	if em.count() != 2 {
-		t.Errorf("a renamed device: %d events, want 2", em.count())
+	if em.countOf("playback:elsewhere") != 2 {
+		t.Errorf("a renamed device: %d events, want 2", em.countOf("playback:elsewhere"))
 	}
 	a.noteElsewhere(pollPublish, pollInputs{ariaDeviceID: "here"})
 	a.noteElsewhere(pollPublish, pollInputs{ariaDeviceID: "here"})
 	data, _ = em.last("playback:elsewhere")
-	if dev, _ := data.(*types.Device); em.count() != 3 || dev != nil {
-		t.Errorf("back here: %d events, last %+v", em.count(), data)
+	if dev, _ := data.(*types.Device); em.countOf("playback:elsewhere") != 3 || dev != nil {
+		t.Errorf("back here: %d events, last %+v", em.countOf("playback:elsewhere"), data)
 	}
 	// Signing out forgets it, and says so once.
 	a.noteElsewhere(pollBlankRemote, in)
 	a.setElsewhere(nil)
 	a.setElsewhere(nil)
-	if em.count() != 5 || a.elsewhere != nil {
-		t.Errorf("forgotten: %d events, still %+v", em.count(), a.elsewhere)
+	if em.countOf("playback:elsewhere") != 5 || a.elsewhere != nil {
+		t.Errorf("forgotten: %d events, still %+v", em.countOf("playback:elsewhere"), a.elsewhere)
 	}
 	if ev := WireEvent("playback:elsewhere", &kitchen); !reflect.DeepEqual(ev, PlayingElsewhere{&kitchen}) || ev.EventName() != "playback:elsewhere" || ev.Payload() != any(&kitchen) {
 		t.Errorf("the event on the wire: %+v", ev)

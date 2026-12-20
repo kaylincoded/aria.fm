@@ -121,6 +121,10 @@ func (f *fakeAPI) Seek(_ context.Context, positionMs int, deviceID string) error
 	return fakeErr(f, "Seek", positionMs, deviceID)
 }
 
+func (f *fakeAPI) SetVolume(_ context.Context, percent int, deviceID string) error {
+	return fakeErr(f, "SetVolume", percent, deviceID)
+}
+
 func (f *fakeAPI) SetRepeat(_ context.Context, state string, deviceID string) error {
 	return fakeErr(f, "SetRepeat", state, deviceID)
 }

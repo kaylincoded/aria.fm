@@ -38,10 +38,47 @@ func remoteOf(d pollDecision, in pollInputs) (dev *types.Device, known bool) {
 	return nil, true
 }
 
+// setRemote records the device aria.fm is the remote of, nil for none,
+// and moves the slider with it: to that device's volume as it becomes the
+// remote or its volume changes there, back to this computer's as the sound
+// comes home (aria.fm-0hrx.43). For remoteVolumeSettle after the slider
+// set it, a poll still reading the old volume is let pass.
 func (a *App) setRemote(dev *types.Device) {
 	a.mu.Lock()
+	was := a.remote
 	a.remote = dev
+	settling := a.now().Sub(a.remoteVolumeSetAt) < remoteVolumeSettle
 	a.mu.Unlock()
+	switch {
+	case dev != nil && (was == nil || was.ID != dev.ID || was.VolumePercent != dev.VolumePercent):
+		if !settling || was == nil || was.ID != dev.ID {
+			a.emitEvent(VolumeChanged{dev.VolumePercent})
+		}
+	case dev == nil && was != nil:
+		a.emitEvent(VolumeChanged{a.GetLocalVolume()})
+	}
+}
+
+// remoteVolumeSettle is how long the service's state may go on reporting
+// a remote device's volume from before the slider set it.
+const remoteVolumeSettle = 3 * time.Second
+
+// setRemoteVolume sets the volume of the device aria.fm is the remote of.
+// This computer's own volume, and its stored one, are left alone.
+func (a *App) setRemoteVolume(id string, percent int) error {
+	if err := a.api.SetVolume(a.ctx, percent, id); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.remoteVolumeSetAt = a.now()
+	if a.remote != nil && a.remote.ID == id {
+		dev := *a.remote
+		dev.VolumePercent = percent
+		a.remote = &dev
+	}
+	a.mu.Unlock()
+	a.emitEvent(VolumeChanged{percent})
+	return nil
 }
 
 // remoteID is the id of the device aria.fm is the remote of, or "" when

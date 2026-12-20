@@ -27,6 +27,7 @@ type transportAPI interface {
 	Next(ctx context.Context, deviceID string) error
 	Previous(ctx context.Context, deviceID string) error
 	Seek(ctx context.Context, positionMs int, deviceID string) error
+	SetVolume(ctx context.Context, percent int, deviceID string) error
 	SetRepeat(ctx context.Context, state, deviceID string) error
 	SetShuffle(ctx context.Context, on bool, deviceID string) error
 	GetPlaybackState(ctx context.Context) (*types.PlaybackState, error)
