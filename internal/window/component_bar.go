@@ -404,7 +404,7 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 		play := ui.ButtonBase().Key("play").Style(style.Padding(8), style.Radius(roundFull),
 			s.themed(func() style.Attr {
 				return style.Of(style.Background(k.Primary), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.9))))
-			}), controlSpring()).Label(label).KeepFocus()
+			}), controlSpring()).Label(label).Tooltip(label).KeepFocus()
 		play.OnClick(s.act(func() {
 			s.togglePlay()
 		}))
