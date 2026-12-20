@@ -178,7 +178,7 @@ outside git; reference them by path and sha256.
 | `scripts/live-proof-run.test.sh` | The live proof rigs' fixture table: the lock guard, and each rig's recorded passing and failing runs replayed through the verdicts. The live runs (`scripts/live-proof-run.sh outage\|soak\|transport\|cachecap\|lyrics\|playshape`, `--dry-run` to rehearse) start the native app with its rig log on `$ARIA_RIG_LOG` (playshape opens it windowless through `cmd/play-shape`, a release pre-flight, aria.fm-9soz) and end in `live-proof <rig> DIR`, whose arithmetic `internal/liveproof`'s tests hold (aria.fm-i24e.12). |
 | `scripts/check-close-proof.test.sh` | The close-proof backstop's fixture table. The check itself (`scripts/check-close-proof.sh`) reads the issue database, which is not in git, so the pre-push hook runs it locally: it blocks a push while any close since 2026-09-13 lacks `Proof:`, `Verified:` or `WAIVED:` (aria.fm-7qpv). |
 | `scripts/release-manifest.sh --self-test` | A reordered asset classification (the arm64 AppImage also matches the generic pattern). |
-| `scripts/verify-release-signatures.sh --self-test` | The signature sweep no longer able to read the trust anchor out of the source. |
+| `scripts/verify-release-signatures.sh --self-test` | The signature sweep no longer able to read the trust anchor out of the source, or its link check passing a dead link, a link outside the package or a link that loops (aria.fm-r13l). |
 | Cross-compile | `GOOS=darwin` (amd64, arm64) and `GOOS=windows` builds with `CGO_ENABLED=0`, the only merge-time darwin and windows protection. |
 
 Run by hand, not in CI:

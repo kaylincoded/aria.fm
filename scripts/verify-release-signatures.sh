@@ -10,18 +10,102 @@
 #         scripts/verify-release-signatures.sh <tag> --list # names only, no download
 #
 # Needs curl, jq and minisign. No credentials needed — the project is public —
-# though downloads use one when it is at hand, to stay off GitLab's anonymous
-# rate limit (scripts/gitlab-curl.sh, aria.fm-a4dg). No signing key:
-# verifying is the half an agent can do (aria.fm-15wn).
+# though every request uses one when it is at hand, to stay off GitLab's
+# anonymous rate limit (scripts/gitlab-curl.sh, aria.fm-a4dg). Nothing here
+# is sent anonymously on purpose (aria.fm-r13l). No signing key: verifying is
+# the half an agent can do (aria.fm-15wn).
 
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 # Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
 . scripts/gitlab-curl.sh
 
+# check_links RELEASE_JSON TAG BASE FILES — does every link the release
+# advertises lead to a file the registry holds? FILES is the registry's file
+# list, one per line. Prints a line per link and returns how many are dead.
+#
+# A link is followed the way GitLab follows it, from the release's own link
+# records: /-/releases/<tag>/downloads/<path> answers with the url of the
+# link whose path that is, and an alias link's url is another downloads path.
+# The chain must end at a file in this tag's generic package. Answering from
+# the records, not by clicking, is what keeps the check off the network: it
+# once downloaded every link in full, anonymously, and GitLab's limit on
+# anonymous traffic turned each sweep into a wall of 429s (aria.fm-r13l).
+check_links() {
+  local rel="$1" tag="$2" base="$3" files="$4"
+  local dl="/-/releases/${tag}/downloads/"
+  local -A to=()
+  local direct url name path hops dead=0
+  while IFS=$'\t' read -r direct url name; do
+    [ -n "$direct" ] || continue
+    to["${direct#*"$dl"}"]="$url"
+  done < <(printf '%s' "$rel" | jq -r '.assets.links[] | "\(.direct_asset_url)\t\(.url)\t\(.name)"')
+
+  while IFS=$'\t' read -r direct url name; do
+    [ -n "$direct" ] || continue
+    hops=0
+    while :; do
+      if [ "${url#"$base/"}" != "$url" ]; then
+        path="${url#"$base/"}"
+        if printf '%s\n' "$files" | grep -qxF "$path"; then
+          printf 'PASS  %-46s link resolves to %s\n' "$name" "$path"
+        else
+          printf 'FAIL  %-46s link points at %s, which is not published\n' "$name" "$path"
+          dead=$((dead + 1))
+        fi
+        break
+      fi
+      if [ "${url#*"$dl"}" != "$url" ] && [ "$hops" -lt 5 ]; then
+        path="${url#*"$dl"}"
+        if [ -z "${to[$path]+x}" ]; then
+          printf 'FAIL  %-46s link points at downloads/%s, which no link is\n' "$name" "$path"
+          dead=$((dead + 1))
+          break
+        fi
+        url="${to[$path]}"
+        hops=$((hops + 1))
+        continue
+      fi
+      if [ "$hops" -ge 5 ]; then
+        printf 'FAIL  %-46s link goes round in circles\n' "$name"
+      else
+        printf 'FAIL  %-46s link leads outside the %s package: %s\n' "$name" "$tag" "$url"
+      fi
+      dead=$((dead + 1))
+      break
+    done
+  done < <(printf '%s' "$rel" | jq -r '.assets.links[] | "\(.direct_asset_url)\t\(.url)\t\(.name)"')
+  return "$dead"
+}
+
 # --self-test is offline: can this script still read the trust anchor out of
-# the source? That is the one failure mode here CI can catch.
+# the source, and does the link check still tell a dead link from a live one?
+# Those are the failure modes here CI can catch.
 if [ "${1:-}" = "--self-test" ]; then
+  B="https://gitlab.com/api/v4/projects/x/packages/generic/aria-fm/v9.9.9"
+  W="https://gitlab.com/x/-/releases/v9.9.9/downloads"
+  fixture=$(jq -n --arg b "$B" --arg w "$W" '{assets:{links:[
+    {name:"direct",  direct_asset_url:"\($w)/a.tar.gz",  url:"\($b)/a.tar.gz"},
+    {name:"alias",   direct_asset_url:"\($w)/a-latest",  url:"\($w)/a.tar.gz"},
+    {name:"dead",    direct_asset_url:"\($w)/m.dmg",     url:"\($b)/m.dmg"},
+    {name:"nowhere", direct_asset_url:"\($w)/n",         url:"\($w)/missing"},
+    {name:"outside", direct_asset_url:"\($w)/o",         url:"https://example.com/o"},
+    {name:"loop",    direct_asset_url:"\($w)/l",         url:"\($w)/l"}]}}')
+  out=$(check_links "$fixture" v9.9.9 "$B" "a.tar.gz")
+  got=$?
+  want="PASS direct
+PASS alias
+FAIL dead
+FAIL nowhere
+FAIL outside
+FAIL loop"
+  if [ "$got" -ne 4 ] || [ "$(printf '%s\n' "$out" | awk '{print $1, $2}')" != "$want" ]; then
+    echo "FAIL  link check misjudged the fixture (returned $got, want 4):" >&2
+    printf '%s\n' "$out" >&2
+    exit 1
+  fi
+  echo "ok    link check tells 2 live links from 4 dead ones"
+
   key=$(grep -oP '(const|var) updatePublicKey = "\K[^"]+' internal/updater/verify.go)
   if [ -z "$key" ]; then
     echo "FAIL  cannot read updatePublicKey from internal/updater/verify.go" >&2
@@ -157,23 +241,14 @@ done
 # release can still offer dead links.
 echo
 echo "checking every advertised link resolves..."
-dead=0 limited=0
-# Tab-separated with the URL first: link names contain spaces.
-while IFS=$'\t' read -r url name; do
-  [ -n "$url" ] || continue
-  # Plain curl, not gitlab_curl: this asks what a user's click gets, and a
-  # user is anonymous.
-  code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 30 "$url" 2>/dev/null)
-  case "$code" in
-    200) printf 'PASS  %-46s link resolves\n' "$name" ;;
-    # GitLab's limit on anonymous traffic from this IP, not an answer about
-    # the link (aria.fm-a4dg): counted apart, so a sweep run on a busy day
-    # does not report a missing download that is there.
-    429) printf 'WAIT  %-46s rate-limited (429), not checked\n' "$name"; limited=$((limited + 1)) ;;
-    *)   printf 'FAIL  %-46s link returns %s\n' "$name" "$code"; dead=$((dead + 1)) ;;
-  esac
-done < <(gitlab_curl -fsSL "${API}/releases/${TAG}" 2>/dev/null |
-  jq -r '.assets.links[] | "\(.direct_asset_url)\t\(.name)"')
+if ! REL=$(gitlab_curl -fsSL "${API}/releases/${TAG}" 2>/dev/null) || [ -z "$REL" ]; then
+  echo "FAIL  could not read the ${TAG} release from the API"
+  fail=$((fail + 1))
+  dead=0
+else
+  check_links "$REL" "$TAG" "$BASE" "$(printf '%s\n' "${ALL[@]}")"
+  dead=$?
+fi
 
 if [ "$dead" -gt 0 ]; then
   echo
@@ -186,14 +261,6 @@ if [ "$dead" -gt 0 ]; then
   echo "the release is offering a download it does not have."
   fail=$((fail + dead))
 fi
-if [ "$limited" -gt 0 ]; then
-  echo
-  echo "${limited} link(s) were not checked: GitLab is rate-limiting anonymous"
-  echo "traffic from this IP (429). That says nothing about the release. Run this"
-  echo "again once the limit lifts; until then the sweep cannot pass."
-  fail=$((fail + limited))
-fi
-
 echo
 echo "$pass passed, $fail failed, of ${#ARTIFACTS[@]} published artifact(s)"
 if [ "$fail" -gt 0 ]; then
