@@ -438,7 +438,7 @@ func (s *Shell) detailPlaceholder(r route) {
 		ui.Column().Style(style.Margin(0, 0, 24, 0)).Children(func() {
 			text10.on(ui.Text(strings.ToUpper(r.kind))).Style(style.LetterSpacing(0.1*text10.px), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })))
 			text2XL.on(ui.Text("Coming soon")).Style(style.FontWeight(300), style.Margin(4, 0, 0, 0))
-			textXS.on(ui.Text("id: "+r.id).Style(style.Font(fontMono))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.Margin(4, 0, 0, 0))
+			textXS.on(ui.Text("id: "+r.id)).Style(style.Font(fontMono)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.Margin(4, 0, 0, 0))
 		})
 		textSM.on(ui.Text("This " + r.kind + " page lands in a follow-up. Press Esc or Alt+← to go back.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 	})

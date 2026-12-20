@@ -264,7 +264,7 @@ func (s *Shell) preferences() {
 								})
 								ui.Show(func() bool { return path() != "" }, func() {
 									ui.Row().Style(style.NoShrink(true), style.Padding(8, 20, 8, 20), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-										text10.on(ui.Text(func() string { return strings.ToUpper(path()) }).Style(style.Font(fontMono))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })), style.SingleLine(true), style.MinWidth(0))
+										text10.on(ui.Text(func() string { return strings.ToUpper(path()) })).Style(style.Font(fontMono)).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })), style.SingleLine(true), style.MinWidth(0))
 									})
 								})
 							})
@@ -425,7 +425,7 @@ func (s *Shell) prefsRail(p *prefs, sm bool) {
 			ui.Row().Style(style.Padding(8, 12, 8, 12), style.Margin(0, 0, 4, 0), style.Gap(8), style.Align(style.Center),
 				style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) }))).Children(func() {
 				ui.Icon(icon("settings")).Style(style.FontSize(12))
-				text10.on(ui.Text("PREFERENCES").Style(style.Font(fontMono))).Style(style.LetterSpacing(1))
+				text10.on(ui.Text("PREFERENCES")).Style(style.Font(fontMono)).Style(style.LetterSpacing(1))
 			})
 			tabs()
 			return
@@ -829,7 +829,7 @@ func (s *Shell) managedChannelRow(p *prefs, src updater.InstallSource) {
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(4, 10, 4, 10), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Background, 0.6) }))).Children(func() {
-				textXS.on(ui.Text(src.SwitchCommand).Style(style.Font(fontMono))).
+				textXS.on(ui.Text(src.SwitchCommand)).Style(style.Font(fontMono)).
 					Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })), style.MaxLines(1), style.Ellipsis("…"))
 			})
 			// The button says it was copied, for 1.5s, and nothing else

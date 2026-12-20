@@ -156,7 +156,7 @@ func (s *Shell) creditRole(key int, role types.CreditRole) {
 	k := &s.k
 	muted := s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })
 	ui.Column().Key(key).Children(func() {
-		text10.on(ui.Text(strings.ToUpper(role.Title)).Style(style.Font(fontMono))).Style(style.LetterSpacing(0.1*text10.px), style.TextColor(muted))
+		text10.on(ui.Text(strings.ToUpper(role.Title))).Style(style.Font(fontMono)).Style(style.LetterSpacing(0.1*text10.px), style.TextColor(muted))
 		ui.Column().Style(style.Gap(6), style.Margin(8, 0, 0, 0)).Children(func() {
 			for i, a := range role.Artists {
 				ui.Row().Key(i).Style(style.Align(style.Baseline)).Children(func() {

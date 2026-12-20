@@ -291,7 +291,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			})
 		}
 		if o.trailing != "" {
-			textXS.on(ui.Text(o.trailing).Style(style.Padding(0, trail, 0, 8), style.TextAlign(style.End), style.Font(fontMono))).
+			textXS.on(ui.Text(o.trailing).Style(style.Padding(0, trail, 0, 8), style.TextAlign(style.End))).Style(style.Font(fontMono)).
 				Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true), style.NoWrap(true))
 			return
 		}
@@ -306,11 +306,11 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			})
 			ui.Row().Key("plays").Style(style.MinWidth(o.playsRoom), style.NoShrink(true), style.Justify(style.End)).Children(func() {
 				ui.Show(func() bool { return plays() != "" }, func() {
-					textXS.on(ui.Text(plays).Style(style.Font(fontMono))).Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoWrap(true))
+					textXS.on(ui.Text(plays)).Style(style.Font(fontMono)).Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoWrap(true))
 				})
 			})
 		}
-		textXS.on(ui.Text(fmtTime(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End), style.Font(fontMono))).
+		textXS.on(ui.Text(fmtTime(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
 			Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true))
 	})
 }
@@ -480,7 +480,7 @@ func (s *Shell) rowLead(t *types.Track, o trackRowOpts, size float32, why func()
 					}
 					return style.GroupHover(style.Opacity(0))
 				})).Children(func() {
-				textXS.on(ui.Text(itoa(o.trackNumber)).Style(style.Font(fontMono))).
+				textXS.on(ui.Text(itoa(o.trackNumber))).Style(style.Font(fontMono)).
 					Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 			})
 		default:

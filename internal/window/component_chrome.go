@@ -138,7 +138,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 	foot.Children(func() {
 		if !rail {
 			diag := func(t func() string, a float32) {
-				text10.on(ui.Text(s.text(func() string { return strings.ToUpper(t()) })).Style(style.Font(fontMono))).
+				text10.on(ui.Text(s.text(func() string { return strings.ToUpper(t()) }))).Style(style.Font(fontMono)).
 					Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, a) })), style.SingleLine(true))
 			}
 			diag(func() string {
@@ -151,7 +151,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 			ui.Show(s.when(func() bool { return s.acct.signedIn && s.acct.cacheOn }), func() {
 				diag(func() string { return "cache " + fmtBytes(s.acct.cacheUsed) + " / " + fmtBytes(s.acct.cacheCap) }, 0.6)
 			})
-			text10.on(ui.Text(s.text(func() string { return "v" + strings.TrimPrefix(s.acct.version, "v") })).Style(style.Font(fontMono))).
+			text10.on(ui.Text(s.text(func() string { return "v" + strings.TrimPrefix(s.acct.version, "v") }))).Style(style.Font(fontMono)).
 				Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })))
 		}
 		// One element, a column in the rail: a row built first and

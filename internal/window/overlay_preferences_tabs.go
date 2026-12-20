@@ -64,13 +64,13 @@ func (s *Shell) cacheTab(p *prefs) {
 		ui.Column().Style(mygostyle.Gap(8)).Children(func() {
 			ui.Row().Style(mygostyle.Align(mygostyle.Baseline), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 				textSM.on(ui.Text("Audio cache limit")).Style(mygostyle.FontWeight(500), mygostyle.TextColor(s.tokenAlpha(&k.Foreground, 0.9)))
-				textXS.on(ui.Text(s.text(func() string { return formatGiBLabel(p.draftGiB) })).Style(mygostyle.Font(fontMono))).
+				textXS.on(ui.Text(s.text(func() string { return formatGiBLabel(p.draftGiB) }))).Style(mygostyle.Font(fontMono)).
 					Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.8)))
 			})
 			s.cacheSlider(p)
 			ui.Row().Style(mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 				for _, caption := range []string{"0 — UNLIMITED", "50 GIB"} {
-					text10.on(ui.Text(caption).Key(caption).Style(mygostyle.Font(fontMono))).Style(mygostyle.LetterSpacing(1), mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.5)))
+					text10.on(ui.Text(caption).Key(caption)).Style(mygostyle.Font(fontMono)).Style(mygostyle.LetterSpacing(1), mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.5)))
 				}
 			})
 			textXS.on(ui.Text("Audio you've played is kept on disk, so hearing it again doesn't download it again. "+
@@ -117,8 +117,7 @@ func (s *Shell) cacheTab(p *prefs) {
 				switch {
 				case done && st.Enabled:
 					ui.Column().Children(func() {
-						textXS.on(ui.Text("used " + fmtBytes(st.UsedBytes) + " · " + itoa(st.FileCount) + " files").
-							Style(mygostyle.Font(fontMono))).Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.8)))
+						textXS.on(ui.Text("used " + fmtBytes(st.UsedBytes) + " · " + itoa(st.FileCount) + " files")).Style(mygostyle.Font(fontMono)).Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.8)))
 						// The breakdown: cover art and audio call for different
 						// responses, so a single total isn't actionable
 						// (aria.fm-5eld).
@@ -129,12 +128,12 @@ func (s *Shell) cacheTab(p *prefs) {
 									if part.LimitBytes > 0 {
 										line += " / " + fmtBytes(part.LimitBytes)
 									}
-									textXS.on(ui.Text(line).Key(part.Name).Style(mygostyle.Font(fontMono))).
+									textXS.on(ui.Text(line).Key(part.Name)).Style(mygostyle.Font(fontMono)).
 										Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.6)))
 								}
 							})
 						}
-						textXS.on(ui.Text(st.Path).Style(mygostyle.Margin(4, 0, 0, 0), mygostyle.Font(fontMono))).
+						textXS.on(ui.Text(st.Path).Style(mygostyle.Margin(4, 0, 0, 0))).Style(mygostyle.Font(fontMono)).
 							Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.5)), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 					})
 				case done:
@@ -410,7 +409,7 @@ func (s *Shell) definitionRow(key, term, value, style string) {
 		case "tnum":
 			v.Style(mygostyle.FontFeatures("tnum"))
 		case "mono":
-			textXS.on(v.Style(mygostyle.Font(fontMono))).Style(mygostyle.MaxWidth(mygostyle.Percent(55)))
+			textXS.on(v).Style(mygostyle.Font(fontMono)).Style(mygostyle.MaxWidth(mygostyle.Percent(55)))
 		}
 	})
 }
@@ -470,7 +469,7 @@ func (s *Shell) aboutTab(p *prefs) {
 		ui.Column().Style(mygostyle.Gap(20)).Children(func() {
 			ui.Column().Children(func() {
 				textXL.on(ui.Text("aria.fm")).Style(mygostyle.FontWeight(300), mygostyle.TextColor(s.tokenOf(&k.Foreground)))
-				textXS.on(ui.Text(version).Style(mygostyle.Margin(2, 0, 0, 0), mygostyle.Font(fontMono))).
+				textXS.on(ui.Text(version).Style(mygostyle.Margin(2, 0, 0, 0))).Style(mygostyle.Font(fontMono)).
 					Style(mygostyle.FontFeatures("tnum"), mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.7)))
 				if notes != nil {
 					// mt-1.5 on a button left inline: its text-xs line sits on
@@ -828,7 +827,7 @@ func (s *Shell) eqStrip(p *prefs, bands []float64) {
 		// the text above and below them.
 		ui.Column().Style(mygostyle.Width(32), mygostyle.Height(120), mygostyle.NoShrink(true), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Align(mygostyle.End)).Children(func() {
 			for i, mark := range []string{"+12", "0", "−12"} {
-				l := text10.on(ui.Text(mark).Key(mark).Style(mygostyle.Font(fontMono))).
+				l := text10.on(ui.Text(mark).Key(mark)).Style(mygostyle.Font(fontMono)).
 					Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.7)))
 				switch i {
 				case 0:
@@ -845,7 +844,7 @@ func (s *Shell) eqStrip(p *prefs, bands []float64) {
 				label := bandLabel(bandAt(bands, i))
 				ui.Column().Key(i).Style(mygostyle.Gap(4), mygostyle.Align(mygostyle.Center)).Children(func() {
 					s.eqFader(p, i, label)
-					text10.on(ui.Text(label).Style(mygostyle.Font(fontMono))).Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.7)))
+					text10.on(ui.Text(label)).Style(mygostyle.Font(fontMono)).Style(mygostyle.TextColor(s.tokenAlpha(&k.MutedForeground, 0.7)))
 				})
 			}
 		})
