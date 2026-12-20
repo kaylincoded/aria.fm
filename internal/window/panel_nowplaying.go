@@ -426,7 +426,7 @@ type nowLyricWake struct {
 // a Latin "Ag"'s: a fallback font's (Hangul, say) is taller, and over the
 // Latin one it counted a line in two rows as three (aria.fm-f9em).
 func nowLyricRows(line string, room float32) int {
-	attrs := style.Of(style.Font(fontSans), style.FontSize(nowLyricSize.px), style.LetterSpacing(bodyTracking))
+	attrs := style.Of(style.Font(fontFor(nowLyricSize.px)), style.FontSize(nowLyricSize.px), style.LetterSpacing(bodyTracking))
 	row := ui.ShapeText(line, attrs, 0).Height
 	h := ui.ShapeText(line, attrs, room).Height
 	return max(1, int(math.Round(float64(h/max(row, 1)))))

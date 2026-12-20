@@ -128,7 +128,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 // wide, aria.fm-i24e.19.38).
 func TestTextIsTrackedAsTheBody(t *testing.T) {
 	plain := func(text string, size float32) float32 {
-		w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(size)), 0).Width
+		w := ui.ShapeText(text, style.Of(style.Font(fontFor(size)), style.FontSize(size)), 0).Width
 		return w
 	}
 	_, tt, _ := newTestShell(t, 1100, 800, false)

@@ -574,7 +574,7 @@ func prefsLabelFloor(title, desc string) float32 {
 		size float32
 	}{{title, textSM.px}, {desc, textXS.px}} {
 		for _, word := range strings.Fields(part.text) {
-			l := ui.ShapeText(word, style.Of(style.Font(fontSans), style.FontSize(part.size), style.LetterSpacing(bodyTracking)), 0)
+			l := ui.ShapeText(word, style.Of(style.Font(fontFor(part.size)), style.FontSize(part.size), style.LetterSpacing(bodyTracking)), 0)
 			floor = max(floor, l.Width)
 		}
 	}
