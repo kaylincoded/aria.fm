@@ -49,6 +49,13 @@ func TestIconButtonsNameThemselvesOnHover(t *testing.T) {
 			shot(t, tt, "tip-"+p.name)
 		})
 	}
+	// The play button names what a press does, as Previous and Next beside
+	// it do.
+	t.Run("play", func(t *testing.T) {
+		_, tt, _ := newTestShell(t, 1280, 800, false)
+		arrive(tt)
+		rest(t, tt, "Pause")
+	})
 	t.Run("stats step", func(t *testing.T) {
 		_, tt := statsShort(t, 1280, 800)
 		tap(t, tt, "Recap")
