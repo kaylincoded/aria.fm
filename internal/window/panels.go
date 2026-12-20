@@ -93,7 +93,7 @@ func (s *Shell) sidePanel(key string, fn func()) {
 // brightening under the pointer; close is what it does, as a handler.
 func (s *Shell) panelClose(key, label string, close func()) {
 	k := &s.k
-	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(4), style.Radius(rounded)).Label(label)
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(4), style.Radius(rounded)).Label(label).Tooltip(label)
 	b.OnClick(s.act(close))
 	b.Children(func() {
 		ui.Icon(icon("x")).Style(style.FontSize(16), s.inkOf(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))

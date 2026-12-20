@@ -71,7 +71,7 @@ func (s *Shell) whatsNewModal() {
 			style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
 			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Label("What's new in " + notes.Version)
 		x := ui.ButtonBase().Key("close").Style(style.Position(style.Absolute), style.Top(12), style.Right(12), style.Padding(4), style.Radius(rounded)).
-			Label("Close what's new")
+			Label("Close what's new").Tooltip("Close what's new")
 		x.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
 		x.OnClick(func() {
 			open.Set(false)

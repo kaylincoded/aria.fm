@@ -757,7 +757,7 @@ func (s *Shell) statsStep(key, label, glyph string, size float32, off func() boo
 		s.statsHover(func(k *theme.Tokens) style.Attr {
 			return style.Of(style.Hover(style.TextColor(k.Foreground)), style.Disabled(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.35))))
 		})).
-		Label(label).Disabled(off).DimDisabled(false).
+		Label(label).Tooltip(label).Disabled(off).DimDisabled(false).
 		OnClick(s.act(func() {
 			if !off() {
 				step()

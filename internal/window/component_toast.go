@@ -287,7 +287,7 @@ func (s *Shell) toastBox(t toastShown) {
 				textXS.on(ui.Text(t.action)).Style(style.TextColor(ink), style.FontWeight(500), style.Underline(true))
 			})
 		}
-		x := ui.ButtonBase().Key("dismiss").Style(style.Padding(2), style.Margin(-2), style.Opacity(0.7), style.Hover(style.Opacity(1))).Label("Dismiss")
+		x := ui.ButtonBase().Key("dismiss").Style(style.Padding(2), style.Margin(-2), style.Opacity(0.7), style.Hover(style.Opacity(1))).Label("Dismiss").Tooltip("Dismiss")
 		x.OnClick(s.act(func() {
 			s.dismissToast(id)
 		}))

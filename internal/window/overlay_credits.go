@@ -85,7 +85,7 @@ func (s *Shell) creditsBody(t *types.Track, open *ui.Signal[bool]) {
 			})
 		})
 		x := ui.ButtonBase().Key("close").Style(style.Padding(4), style.Radius(rounded), style.NoShrink(true)).
-			Label("Close credits")
+			Label("Close credits").Tooltip("Close credits")
 		x.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
 		x.OnClick(func() {
 			open.Set(false)
