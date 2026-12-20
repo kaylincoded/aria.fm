@@ -1,6 +1,7 @@
 package window
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -417,17 +418,34 @@ func TestNowPlayingLinks(t *testing.T) {
 			t.Errorf("no lyrics view among %q", tt.Texts())
 		}
 	})
-	t.Run("Open artist opens the artist's page", func(t *testing.T) {
-		s, tt, _ := newTestShell(t, 1280, 1100, false)
-		openNowPlaying(t, s, tt)
-		tap(t, tt, "Open artist Dayseeker")
-		if r := s.nav.current(); r.kind != "artist" || r.id != fixtureSongs[3].Artists[0].ID {
-			t.Errorf("the page is %+v, want the artist's", r)
+	// Beside the page, the panel stays as the page changes; over it, the
+	// panel shuts so the page it opened shows (aria.fm-hscg: it shut in
+	// both, from the TSX, where it always lay over the page).
+	for _, c := range []struct {
+		w      int
+		docked bool
+	}{{1280, true}, {900, false}} {
+		for _, link := range []string{"Open artist Dayseeker", "Dayseeker"} {
+			t.Run(fmt.Sprintf("%s at %d opens the artist's page", link, c.w), func(t *testing.T) {
+				s, tt, _ := newTestShell(t, c.w, 1100, false)
+				openNowPlaying(t, s, tt)
+				if s.docked() != c.docked {
+					t.Fatalf("docked %v at %d, the case wants %v", s.docked(), c.w, c.docked)
+				}
+				r := inNowPanel(t, tt, link)
+				at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+				tt.Press(at, 0)
+				tt.Release(at)
+				arrive(tt)
+				if r := s.nav.current(); r.kind != "artist" || r.id != fixtureSongs[3].Artists[0].ID {
+					t.Errorf("the page is %+v, want the artist's", r)
+				}
+				if s.nowPlayingOpen != c.docked {
+					t.Errorf("panel open %v, want %v (docked %v)", s.nowPlayingOpen, c.docked, c.docked)
+				}
+			})
 		}
-		if s.nowPlayingOpen {
-			t.Error("the panel stayed over the page it opened")
-		}
-	})
+	}
 	t.Run("Show all opens the credits dialog", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 1100, false)
 		openNowPlaying(t, s, tt)
@@ -508,8 +526,9 @@ func TestNowPlayingNothingPlaying(t *testing.T) {
 	if s.nav.primary() != "search" || s.nav.inside() { // its top; a way Back is history (aria.fm-hjy1)
 		t.Errorf("the page is %+v, want Search", s.nav.current())
 	}
-	if s.nowPlayingOpen {
-		t.Error("the panel stayed over Search")
+	// Docked beside Search, it stays (aria.fm-hscg).
+	if !s.docked() || !s.nowPlayingOpen {
+		t.Errorf("docked %v, panel open %v: want it beside Search", s.docked(), s.nowPlayingOpen)
 	}
 }
 

@@ -92,10 +92,11 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 		// queue that can't be read is a card with nothing to say.
 		s.seedQueue()
 	}
-	// A link in the panel that opens a page closes the panel, which lies
+	// A link in the panel that opens a page closes the panel where it lies
 	// over the page it opened: a move of the page after a press in the
 	// panel, or while the keyboard is in it (v0.11 compared the moves
 	// before and after drawing the panel, its handlers run as it drew).
+	// Docked beside the page it stays, as the queue does (aria.fm-hscg).
 	var panel ui.Element
 	started := false
 	ui.Watch(bind(s, func() int { return s.nav.gen }), func(gen, prev int) {
@@ -103,7 +104,7 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 			started = true
 			return
 		}
-		if gen != prev && (st.pressedIn || panel.FocusWithin()) {
+		if gen != prev && !s.docked() && (st.pressedIn || panel.FocusWithin()) {
 			s.showPanel("")
 			s.touch()
 		}
