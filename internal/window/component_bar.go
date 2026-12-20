@@ -20,6 +20,8 @@ import (
 type barMotion struct {
 	last    *types.Track
 	playing bool
+	// loading is whether the player is loading the song (aria.fm-a3xu).
+	loading bool
 	shuffle bool
 	repeat  string
 	// height is the bar's height as it moves (barBox), which what stops
@@ -36,6 +38,7 @@ func (m *barMotion) shown(s *Shell) *barMotion {
 	if s.st.track != nil {
 		m.last = s.st.track
 		m.playing, m.shuffle, m.repeat = s.st.playing, s.st.shuffle, s.st.repeat
+		m.loading = s.st.loadShown
 	}
 	return m
 }
@@ -387,7 +390,10 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 		}))
 		label := s.text(func() string {
 			label := "Resume"
-			if m.shown(s).playing {
+			switch sh := m.shown(s); {
+			case sh.loading:
+				label = "Loading"
+			case sh.playing:
 				label = "Pause"
 			}
 			if !idle() {
@@ -403,13 +409,21 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 			s.togglePlay()
 		}))
 		play.Children(func() {
-			glyph := bind(s, func() *ui.SVG {
-				if m.shown(s).playing {
-					return solidIcon("pause")
+			ink := s.color(func() style.Color { return k.PrimaryFg })
+			// The song loading spins in the button's place (aria.fm-a3xu).
+			ui.DynamicOn(bind(s, func() bool { return m.shown(s).loading }), func(loading bool) {
+				if loading {
+					loaderSpin(16, ui.Untrack(ink))
+					return
 				}
-				return solidIcon("play")
+				glyph := bind(s, func() *ui.SVG {
+					if m.shown(s).playing {
+						return solidIcon("pause")
+					}
+					return solidIcon("play")
+				})
+				ui.Icon(glyph).Style(style.FontSize(16), style.TextColor(ink))
 			})
-			ui.Icon(glyph).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
 		})
 		// Hovering it names what it goes to (aria.fm-0hrx.15).
 		s.glyph("next", "skip-forward", "Next", 18, s.tokenAlpha(&k.Foreground, 0.8), true).Tooltip(s.text(s.nextTip)).
@@ -960,6 +974,11 @@ func (s *Shell) syncGlide(now time.Time) {
 // optimistic `p ? {...p, is_playing} : p` left a null playback null.
 func (s *Shell) togglePlay() {
 	on := !s.st.playing
+	if s.st.loading != "" {
+		// A press on the song loading stops it (aria.fm-a3xu).
+		on = false
+		s.st.loadSettled()
+	}
 	if s.st.track != nil {
 		s.st.playing = on
 		// The bar freezes where it IS: a local pause is instant and the
@@ -1056,6 +1075,29 @@ func (s *Shell) evictPendingPlay(c *ui.Context) {
 	}
 	if p.until.Sub(c.Now()) <= 0 {
 		s.pendingPlayURI, p.seen = "", pendingSeen{}
+	}
+}
+
+// loadShowAfter is how long a load runs before the bar shows it: the player
+// says it is loading at every change of song, and plays one it had ready
+// within milliseconds (aria.fm-a3xu).
+const loadShowAfter = 400 * time.Millisecond
+
+// revealLoad is housekeeping's: the load the player reported shows once it
+// has run loadShowAfter by the window's clock, which a timer of its own
+// wakes it for.
+func (s *Shell) revealLoad(c *ui.Context) {
+	st := &s.st
+	if st.loading == "" {
+		s.loadSeen = ""
+		return
+	}
+	if st.loading != s.loadSeen {
+		s.loadSeen, s.loadRevealAt = st.loading, c.Now().Add(loadShowAfter)
+		c.After(loadShowAfter, s.act(func() {}))
+	}
+	if !st.loadShown && !c.Now().Before(s.loadRevealAt) {
+		st.loadShown = true
 	}
 }
 

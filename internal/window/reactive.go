@@ -50,6 +50,7 @@ func (s *Shell) housekeep() {
 		return
 	}
 	s.evictPendingPlay(c)
+	s.revealLoad(c)
 	if s.pendingClipboard != "" {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
