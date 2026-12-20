@@ -337,10 +337,15 @@ FFI locally, point the fetch at a local build with
 
 ## Status
 
-**v0.9.1 is the current release, on Linux, Windows and macOS.** Linux ships x86_64
+**v0.10.0 is the current release, on Linux, Windows and macOS.** Linux ships x86_64
 and aarch64 through the AUR, a Fedora COPR, an apt repository, an AppImage and a
 tarball, plus a Flatpak manifest to build locally; Windows through an NSIS
 installer; macOS through a signed and notarized dmg. See [Install](#install).
+
+0.10.0 is a big release: Stats from a play log kept on your computer, remote
+control of whichever device is playing, a devices panel and a Now playing
+panel, side panels that dock beside the page, in-app bug reports, and a
+keyboard model across the app.
 
 0.9.0 is the first release built from this tree. Up to 0.8.2, aria.fm was an
 Electron shell around a Go sidecar; it is now one native Go program, with only
@@ -372,9 +377,6 @@ The feature baseline:
 - Linux MPRIS (media keys, lockscreen, desktop volume); macOS Now Playing widget and media keys
 - Queue panel; a What's New summary after each update, always reachable from Preferences
 - Self-update on AppImage, Windows and macOS; package-manager installs update through their package manager
-
-On `develop`, for the next release:
-
 - Stats, from a play log kept on your computer: Overview, Recents, Recap, a calendar of days, artist and genre pages, full rankings; the log can be paused, exported and pruned from Preferences ▸ History
 - A devices panel, and remote control of whichever device is playing: plays, the transport, the queue and the volume go to it
 - A Now playing panel: lyrics, the artist, credits, what plays next and what autoplay is based on
