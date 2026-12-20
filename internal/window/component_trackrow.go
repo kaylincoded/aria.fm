@@ -88,6 +88,7 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 	k := &s.k
 	const padY = 6
 	row := ui.ButtonBase().Key(key).Group().Label(t.Name)
+	s.anchorable("row:"+key, row)
 	if t.Explicit {
 		// A row is one button to a screen reader, which reads its name and
 		// nothing drawn inside it: the name carries the E.

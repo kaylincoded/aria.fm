@@ -125,7 +125,10 @@ func (s *Shell) statsRecap(st *statsState) {
 		}
 		return statsRecapKey{phase: statsPhaseShown, r: r, of: of}
 	})
-	ui.ScrollView().Key("stats-recap-scroll").Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
+	recapScroll := ui.NewScrollState()
+	view := ui.ScrollView().Key("stats-recap-scroll").TrackScroll(recapScroll)
+	s.holdAnchor(view, recapScroll)
+	view.Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
 		ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
 			ui.DynamicOn(key, func(k statsRecapKey) {
 				switch k.phase {

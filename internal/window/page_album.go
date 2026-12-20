@@ -67,7 +67,12 @@ func (s *Shell) trackVer(t *types.Track, plays string) detailTrack {
 // row yet builds the rows that show and not twice as many, each asking for
 // its cover (what firstRows did in v0.11, aria.fm-i24e.24).
 func (s *Shell) detailList(st *ui.ScrollState, rows func() []detailRow, build func(r detailRow)) *ui.ListElement[detailRow, string] {
-	l := ui.List(rows, func(r detailRow) string { return r.key }, func(r detailRow, _ ui.ListRow) { build(r) }).EstimatedRowHeight(56)
+	l := ui.List(rows, func(r detailRow) string { return r.key }, func(r detailRow, lr ui.ListRow) {
+		// Each of a detail page's rows is something its scroll can be held
+		// by (scrollanchor.go, aria.fm-gt8g.2).
+		s.anchorable("detail:"+r.key, lr.Element())
+		build(r)
+	}).EstimatedRowHeight(56)
 	l.TrackScroll(st)
 	return l
 }
