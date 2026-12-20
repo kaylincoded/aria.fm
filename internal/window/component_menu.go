@@ -51,6 +51,9 @@ type menuState struct {
 	// active is the row the keyboard or the pointer last chose, -1 for
 	// none (activeIdx).
 	active int
+	// keyed is whether the keyboard chose active, which then wears the
+	// focus ring (aria.fm-sqdo); the pointer's choice takes it off.
+	keyed bool
 	// hover is the row the pointer is on: a row is chosen as the pointer
 	// ENTERS it (onMouseEnter), so a pointer at rest doesn't take the row
 	// back from the arrow keys.
@@ -138,6 +141,7 @@ func (s *Shell) onRightClick(el ui.Element, fn func(at ui.Point)) ui.Element {
 		fn(ui.Point{X: x, Y: y})
 		if s.menu.open && s.menu.ver != ver {
 			s.menu.active = menuStep(s.menu.items, -1, 1)
+			s.menu.keyed = true
 		}
 	})
 	el.OnShortcut(ui.Shift, ui.KeyF10, byKey)
@@ -388,9 +392,9 @@ func (s *Shell) menuKey(key ui.Key) {
 			s.closeMenu()
 		}
 	case ui.KeyDown:
-		m.active = menuStep(m.items, m.active, 1)
+		m.active, m.keyed = menuStep(m.items, m.active, 1), true
 	case ui.KeyUp:
-		m.active = menuStep(m.items, m.active, -1)
+		m.active, m.keyed = menuStep(m.items, m.active, -1), true
 	case ui.KeyRight:
 		if cur != nil && cur.submenu != nil {
 			m.stop()
@@ -458,7 +462,7 @@ func (m *menuState) stop() {
 // its way to it.
 func (s *Shell) menuEnter(i int) {
 	m := &s.menu
-	m.active, m.hover = i, i
+	m.active, m.hover, m.keyed = i, i, false
 	switch {
 	case i < len(m.items) && m.items[i].submenu != nil:
 		s.menuSchedule(i, menuOpenDelay)
@@ -503,7 +507,8 @@ func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nest
 	}
 	// The card is a menu and its rows its items, a row with a check mark
 	// a checkable one that says whether it is on (aria.fm-sqdo).
-	return textXS.on(s.body(card).Key(key).Role(ui.RoleMenu).Style(style.MinWidth(minW), style.MaxWidth(maxW), style.Padding(6), style.Radius(roundMD),
+	rows := make([]ui.Element, len(items))
+	panel := textXS.on(s.body(card).Key(key).Role(ui.RoleMenu).Style(style.MinWidth(minW), style.MaxWidth(maxW), style.Padding(6), style.Radius(roundMD),
 		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
 		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}))).Children(func() {
 		for i, it := range items {
@@ -512,6 +517,19 @@ func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nest
 				continue
 			}
 			row := ui.ButtonBase().Key(i).Style(style.Height(menuRowH), style.Padding(0, 8, 0, 8), style.Radius(6)).Label(it.label).Disabled(it.disabled).DimDisabled(false)
+			rows[i] = row
+			if !nested {
+				// The arrows' row wears the focus ring, the background alone
+				// being 1.3:1 on the card (aria.fm-sqdo). The ring is taken
+				// out of the row's padding, so the row is as wide as
+				// menuWidth measures it.
+				row.Style(style.Padding(0, 8-menuRingW, 0, 8-menuRingW), style.BorderWidth(menuRingW), style.BorderColor(s.color(func() style.Color {
+					if m.keyed && m.active == i {
+						return focusColor(k)
+					}
+					return style.RGBA(0, 0, 0, 0)
+				})))
+			}
 			if it.check {
 				row.Role(ui.RoleMenuItemCheckBox).Checked(true)
 			} else {
@@ -575,9 +593,25 @@ func (s *Shell) menuPanel(key string, items []menuItem, minW, maxW float32, nest
 			})
 		}
 	})
+	if !nested {
+		// The card keeps the keyboard's focus while the arrows choose a
+		// row; assistive technology is told which (aria-activedescendant).
+		ui.Effect(func() {
+			s.follow()
+			if a := m.active; a >= 0 && a < len(rows) {
+				panel.ActiveDescendant(rows[a])
+			} else {
+				panel.ActiveDescendant(ui.Element{})
+			}
+		})
+	}
+	return panel
 }
 
 const menuRowH = 28 // py-1.5 around text-xs
+
+// menuRingW is the focus ring's width on the row the arrows chose.
+const menuRingW = 2
 
 // menuWidth is how wide menuPanel lays the card out with nothing in its
 // way: its widest row in the card's border and p-1.5, between min-w and
