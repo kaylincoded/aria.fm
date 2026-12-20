@@ -142,14 +142,16 @@ func TestTheOverviewListsItsGenres(t *testing.T) {
 	if head.Y <= albums.Y || head.Y >= charts.Y || tt.HasText("so far") {
 		t.Errorf("Top genres is at %v, the albums at %v, the charts at %v: %q", head.Y, albums.Y, charts.Y, tt.Texts())
 	}
-	// Ten rows, two to a line, the ranks running across and then down.
+	// Ten rows in two columns, the ranks running down the first and then
+	// the second (aria.fm-u7cg; they ran across, then down).
+	half := statsGenreRows / 2
 	var first ui.Rect
 	for i := range statsGenreRows {
 		row, name := genreRow(t, tt, &g.Items[i], history.ByCount)
 		if i == 0 {
 			first = row
 		}
-		if wantY := first.Y + float32(i/2)*statsGenreRow; row.Y != wantY || row.H != statsGenreRow || (i%2 == 0) != (row.X == first.X) {
+		if wantY := first.Y + float32(i%half)*statsGenreRow; row.Y != wantY || row.H != statsGenreRow || (i < half) != (row.X == first.X) {
 			t.Errorf("genre %d, %s, is at %+v; the first at %+v", i+1, g.Items[i].Name, row, first)
 		}
 		if name.X < row.X || name.Y < row.Y || name.Y+name.H > row.Y+row.H {
@@ -571,10 +573,19 @@ func TestGenresFit(t *testing.T) {
 				if whole, _ := genreBar(t, s, tt, row, name); whole < 16 {
 					t.Errorf("at %d by %v, %s's bar is %d long", w, by, it.Name, whole)
 				}
-				if i >= per {
-					above, _ := genreRow(t, tt, &g.Items[i-per], by)
+				// Numbered down each column, then the next (aria.fm-u7cg;
+				// they went across, row i under row i-per).
+				rows := (min(len(g.Items), statsGenreRows) + per - 1) / per
+				switch {
+				case i%rows != 0:
+					above, _ := genreRow(t, tt, &g.Items[i-1], by)
 					if row.X != above.X || row.W != above.W || row.Y != above.Y+statsGenreRow {
 						t.Errorf("at %d by %v, row %d is at %+v under %+v", w, by, i+1, row, above)
+					}
+				case i > 0:
+					first, _ := genreRow(t, tt, &g.Items[0], by)
+					if row.Y != first.Y || row.X <= first.X || row.W != first.W {
+						t.Errorf("at %d by %v, row %d, a column's first, is at %+v beside row 1 at %+v", w, by, i+1, row, first)
 					}
 				}
 			}
