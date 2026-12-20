@@ -198,7 +198,11 @@ func (s *Shell) keymap() {
 		switch {
 		case s.lyricsOpen:
 			s.closeLyrics()
-		case s.nav.canBack() && s.openPanel() == "":
+		case s.openPanel() != "":
+			// A side panel lies over the page: it is what is on top, so it
+			// closes and the page stays (aria.fm-tjtm).
+			s.showPanel("")
+		case s.nav.canBack():
 			s.nav.back()
 		}
 	})

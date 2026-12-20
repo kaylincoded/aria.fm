@@ -118,6 +118,9 @@ func TestBackKeys(t *testing.T) {
 	if !s.nav.canBack() {
 		t.Error("Escape popped the stack from under the queue panel")
 	}
+	if s.queueOpen {
+		t.Error("Escape left the queue panel open (aria.fm-tjtm)")
+	}
 }
 
 // "/" focuses the Library's filter, and the field then takes the key as

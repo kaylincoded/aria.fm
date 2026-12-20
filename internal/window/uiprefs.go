@@ -73,6 +73,9 @@ func (s *Shell) applyUIPrefs() {
 	}
 	s.nowPlayingOpen, s.openNowOnPlay = s.uiPrefs.file.NowPlayingOpen, s.uiPrefs.file.OpenNowPlaying
 	s.artistOwnOpen = s.uiPrefs.file.ArtistOwnOpen
+	// Said at boot, so a panel that opens unasked can be traced to the
+	// file or away from it (aria.fm-tjtm).
+	uiLog.Info("ui prefs", "nowPlayingOpen", s.nowPlayingOpen, "openNowPlayingOnPlay", s.openNowOnPlay)
 }
 
 // saveUIPrefs writes the sidebar and zoom as they are now. Best-effort, as
