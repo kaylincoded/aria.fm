@@ -1193,6 +1193,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		}
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
+		a.noteUnsounded(payload, true)
 		a.noteLoaded()
 		a.setPlayerStopped(false)
 		a.notePlaybackStarted()
@@ -1241,6 +1242,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// Whatever happens next — another track, or nothing — was asked for.
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
+		a.noteUnsounded(payload, false)
 		a.noteUnplayable()
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -26,6 +27,11 @@ type historyState struct {
 	history         *history.Store
 	historyProvider string
 	playTracker     *history.Tracker
+	// unsounded are the tracks the player said it could not load and has
+	// not played since, each with when it said so (unix ms): the Web API
+	// can name one as playing while the player skips past it, and a play of
+	// it starting about then is not recorded (aria.fm-0lxg).
+	unsounded map[string]int64
 	// genresRestUntil is when learning genres may ask the provider again
 	// after it failed (aria.fm-wl67.23).
 	genresRestUntil time.Time
@@ -110,9 +116,46 @@ func (a *App) observeStopped() {
 	a.playTracker.Observe(history.Snapshot{AtUnixMs: a.now().UnixMilli()})
 }
 
+// maxUnsounded bounds the tracks remembered as never sounded; reaching it
+// forgets them all, and their plays are recorded as before.
+const maxUnsounded = 64
+
+// unsoundedLeadMs is how long before the player's word a play it disowns
+// may have started: the poll dates a stream from its progress, and the
+// player tries a song, and asks again after a failed fetch, before giving
+// up on it. A play that started longer before was heard: the player also
+// reports a song it failed to load ahead of time, as a repeat of the one
+// playing.
+const unsoundedLeadMs = 10_000
+
+// noteUnsounded remembers that the player could not load the track ref, or,
+// with loaded, that it played it after all. A payload with no track is
+// ignored.
+func (a *App) noteUnsounded(payload string, loaded bool) {
+	var p playerPositionPayload
+	if json.Unmarshal([]byte(payload), &p) != nil || p.Track == "" {
+		return
+	}
+	a.historyMu.Lock()
+	defer a.historyMu.Unlock()
+	if loaded {
+		delete(a.unsounded, p.Track)
+		return
+	}
+	if a.unsounded == nil || len(a.unsounded) >= maxUnsounded {
+		a.unsounded = map[string]int64{}
+	}
+	a.unsounded[p.Track] = a.now().UnixMilli()
+}
+
 // recordPlay is the tracker's sink, so it runs with historyMu held.
 func (a *App) recordPlay(p history.Play) {
 	if a.history == nil || p.MsPlayed < minRecordedMs {
+		return
+	}
+	if at, ok := a.unsounded[p.TrackRef]; ok && p.PlayedAtMs >= at-unsoundedLeadMs {
+		delete(a.unsounded, p.TrackRef)
+		historyLog.Info("not recorded: the player never loaded it", "track", p.TrackName, "seconds", p.MsPlayed/1000)
 		return
 	}
 	inserted, err := a.history.Record(p)
