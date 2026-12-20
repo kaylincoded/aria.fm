@@ -157,7 +157,7 @@ func (s *Shell) playlistBody(st *playlistState, dm *ui.Memo[*playlistData]) {
 		}
 		return out
 	})
-	s.detailList(st.scroll, rows, func(row detailRow) {
+	s.detailList(st.scroll, playlistLabel, rows, func(row detailRow, at rowAt) {
 		d := dm.Peek()
 		switch {
 		case row.key == "head":
@@ -165,14 +165,14 @@ func (s *Shell) playlistBody(st *playlistState, dm *ui.Memo[*playlistData]) {
 		case row.i >= 0:
 			t, p := d.visible[row.i], d.p
 			v := row.ver.(detailTrack)
-			s.trackRow("row", t, trackRowOpts{
+			s.trackRow("row", t, at.track(t, trackRowOpts{
 				wrapTitle:    true,
 				current:      fixed(v.current),
 				playing:      fixed(v.playing),
 				pending:      fixed(v.pending),
 				onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
 				onAddToQueue: s.addToQueue,
-			})
+			}))
 		case row.ver == "skeleton":
 			s.skeletonList(8)
 		default:

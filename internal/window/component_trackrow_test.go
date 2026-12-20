@@ -435,7 +435,10 @@ func TestRightToLeftTitleStaysAtTheLeft(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
-	cell := int(row.X) + 8 + 40 + 12
+	// The title finds the row's option of the album's list (aria.fm-q8sq),
+	// its slice of the panel: the row is the panel's padding and edge (9)
+	// in from it.
+	cell := int(row.X) + 9 + 8 + 40 + 12
 	if left, _, _ := scan(tt, row, int(row.Y), int(row.Y+row.H)); left < 0 || left > cell+6 {
 		t.Errorf("album row: the right-to-left title starts at x=%d; its cell starts at x=%d", left, cell)
 	}

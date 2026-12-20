@@ -622,13 +622,19 @@ func (s *Shell) trackList(st *ui.ScrollState, rows func() []*types.Track, highli
 	// A track row is 56 high: estimated at that, a list that has measured
 	// no row yet builds the rows that show and not twice as many, each
 	// asking for its cover (what firstRows did in v0.11, aria.fm-i24e.24).
-	list := ui.List(items, func(it libTrackItem) string { return it.key }, func(it libTrackItem, _ ui.ListRow) {
+	var opts *trackOptions
+	list := ui.List(items, func(it libTrackItem) string { return it.key }, func(it libTrackItem, lr ui.ListRow) {
 		if it.t == nil {
+			// "Loading…" is no option of the list (aria.fm-q8sq).
+			lr.Element().Role(ui.RoleGroup)
 			textXS.on(ui.Text("Loading…")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.Padding(12, 0, 12, 0), style.Width(style.Fill), style.TextAlign(style.Center))
 			return
 		}
 		t := it.t
+		lr.Element().Label(t.Name)
 		s.trackRow("row-"+t.URI, t, trackRowOpts{
+			list:         opts,
+			listKey:      it.key,
 			current:      fixed(it.current),
 			playing:      fixed(it.playing),
 			pending:      fixed(it.pending),
@@ -637,6 +643,14 @@ func (s *Shell) trackList(st *ui.ScrollState, rows func() []*types.Track, highli
 			onAddToQueue: s.addToQueue,
 		})
 	}).EstimatedRowHeight(56)
+	opts = selectTracks(s, list, libraryListLabel, func() []string {
+		its := items()
+		ks := make([]string, len(its))
+		for i, it := range its {
+			ks[i] = it.key
+		}
+		return ks
+	}, func(key string) bool { return key != "loading" })
 	list.Style(style.Grow(1), style.Gap(2),
 		style.Padding(bind(s, func() style.Edges {
 			px := libraryPadX(s.winW)

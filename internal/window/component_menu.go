@@ -134,16 +134,7 @@ func (s *Shell) openMenu(at ui.Point, build func() []menuItem) {
 // first row chosen, so the arrows and Enter act at once and the focus
 // comes back to el as it closes (aria.fm-wqpx).
 func (s *Shell) onRightClick(el ui.Element, fn func(at ui.Point)) ui.Element {
-	byKey := s.act(func() {
-		b := el.Bounds()
-		x, y := el.LocalToWindow(min(16, b.W/2), b.H)
-		ver := s.menu.ver
-		fn(ui.Point{X: x, Y: y})
-		if s.menu.open && s.menu.ver != ver {
-			s.menu.active = menuStep(s.menu.items, -1, 1)
-			s.menu.keyed = true
-		}
-	})
+	byKey := s.menuByKey(el, fn)
 	el.OnShortcut(ui.Shift, ui.KeyF10, byKey)
 	el.OnShortcut(0, ui.KeyContextMenu, byKey)
 	down := false
@@ -160,6 +151,21 @@ func (s *Shell) onRightClick(el ui.Element, fn func(at ui.Point)) ui.Element {
 			if was && ev.X >= 0 && ev.Y >= 0 && ev.X < b.W && ev.Y < b.H {
 				s.act(func() { fn(ev.Window) })()
 			}
+		}
+	})
+}
+
+// menuByKey opens fn's menu under el's top-left corner, as Shift+F10 or
+// the Menu key does, its first row chosen and ringed.
+func (s *Shell) menuByKey(el ui.Element, fn func(at ui.Point)) func() {
+	return s.act(func() {
+		b := el.Bounds()
+		x, y := el.LocalToWindow(min(16, b.W/2), b.H)
+		ver := s.menu.ver
+		fn(ui.Point{X: x, Y: y})
+		if s.menu.open && s.menu.ver != ver {
+			s.menu.active = menuStep(s.menu.items, -1, 1)
+			s.menu.keyed = true
 		}
 	})
 }

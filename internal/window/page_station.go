@@ -111,7 +111,7 @@ func (s *Shell) stationBody(st *stationState, seed string, dm *ui.Memo[*stationD
 		}
 		return out
 	})
-	list := s.detailList(st.scroll, rows, func(row detailRow) {
+	list := s.detailList(st.scroll, stationListLabel, rows, func(row detailRow, at rowAt) {
 		d := dm.Peek()
 		switch {
 		case row.key == "head":
@@ -119,7 +119,7 @@ func (s *Shell) stationBody(st *stationState, seed string, dm *ui.Memo[*stationD
 		case row.i >= 0:
 			t := &d.tracks[row.i]
 			v := row.ver.(detailTrack)
-			s.trackRow("row", t, trackRowOpts{
+			s.trackRow("row", t, at.track(t, trackRowOpts{
 				wrapTitle: true,
 				current:   fixed(v.current),
 				playing:   fixed(v.playing),
@@ -129,7 +129,7 @@ func (s *Shell) stationBody(st *stationState, seed string, dm *ui.Memo[*stationD
 				// generic Play would clear it.
 				onPlay:       func(uri string) { s.playStationFrom(seed, uris(), uri) },
 				onAddToQueue: s.addToQueue,
-			})
+			}))
 		case row.ver == "skeleton":
 			s.skeletonList(10)
 		default:

@@ -66,15 +66,58 @@ func (s *Shell) trackVer(t *types.Track, plays string) detailTrack {
 // A track row is 56 high: estimated at that, a list that has measured no
 // row yet builds the rows that show and not twice as many, each asking for
 // its cover (what firstRows did in v0.11, aria.fm-i24e.24).
-func (s *Shell) detailList(st *ui.ScrollState, rows func() []detailRow, build func(r detailRow)) *ui.ListElement[detailRow, string] {
+//
+// label, when set, makes it a track list of that name, its rows of i >= 0
+// tracks a row's opts take their place in through at.track (aria.fm-q8sq).
+func (s *Shell) detailList(st *ui.ScrollState, label string, rows func() []detailRow, build func(r detailRow, at rowAt)) *ui.ListElement[detailRow, string] {
+	var to *trackOptions
 	l := ui.List(rows, func(r detailRow) string { return r.key }, func(r detailRow, lr ui.ListRow) {
 		// Each of a detail page's rows is something its scroll can be held
 		// by (scrollanchor.go, aria.fm-gt8g.2).
 		s.anchorable("detail:"+r.key, lr.Element())
-		build(r)
+		if label != "" && r.i < 0 {
+			// The header and the tail are no option of a track list.
+			lr.Element().Role(ui.RoleGroup)
+		}
+		build(r, rowAt{to: to, key: r.key, lr: lr})
 	}).EstimatedRowHeight(56)
 	l.TrackScroll(st)
+	if label != "" {
+		to = selectTracks(s, l, label, func() []string {
+			rs := rows()
+			ks := make([]string, len(rs))
+			for i, r := range rs {
+				ks[i] = r.key
+			}
+			return ks
+		}, func(key string) bool {
+			for _, r := range rows() {
+				if r.key == key {
+					return r.i >= 0
+				}
+			}
+			return false
+		})
+	}
 	return l
+}
+
+// rowAt is where a list's row is: the track list it is an option of, if
+// any, under its key.
+type rowAt struct {
+	to  *trackOptions
+	key string
+	lr  ui.ListRow
+}
+
+// track makes o the options of the row of track t in its list, the
+// option named for the song.
+func (at rowAt) track(t *types.Track, o trackRowOpts) trackRowOpts {
+	if at.to != nil {
+		at.lr.Element().Label(t.Name)
+		o.list, o.listKey = at.to, at.key
+	}
+	return o
 }
 
 // detailPadX is a detail page's px-4 sm:px-6, at the window's width.
@@ -388,7 +431,7 @@ func (s *Shell) albumBody(st *albumState, dm *ui.Memo[*albumData]) {
 		}
 		return out
 	}
-	list = s.detailList(st.scroll, bind(s, rows), func(row detailRow) {
+	list = s.detailList(st.scroll, albumListLabel, bind(s, rows), func(row detailRow, at rowAt) {
 		d := dm.Peek()
 		switch {
 		case row.key == "head":
@@ -417,7 +460,7 @@ func (s *Shell) albumBody(st *albumState, dm *ui.Memo[*albumData]) {
 					s.discHeading(heads[i], i == 0)
 				}
 				ui.Column().Key("track").Children(func() {
-					s.trackRow("row", t, trackRowOpts{
+					s.trackRow("row", t, at.track(t, trackRowOpts{
 						trackNumber:  num,
 						hideArtists:  singleArtistAlbum(a, t),
 						hideAlbum:    true,
@@ -429,7 +472,7 @@ func (s *Shell) albumBody(st *albumState, dm *ui.Memo[*albumData]) {
 						onAddToQueue: s.addToQueue,
 						playsRoom:    room,
 						plays:        fixed(v.plays),
-					})
+					}))
 				})
 			})
 		default:

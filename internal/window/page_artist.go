@@ -138,7 +138,7 @@ func (s *Shell) artistPage(r route) {
 		}
 		return items
 	})
-	list := s.detailList(st.scroll, rows, func(row detailRow) {
+	list := s.detailList(st.scroll, "", rows, func(row detailRow, _ rowAt) {
 		if build := builds[row.key]; build != nil {
 			build()
 		}
