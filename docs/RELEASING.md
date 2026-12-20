@@ -640,9 +640,13 @@ for the same reason it does not accept `--list` in its place: `--list` only
 asks whether a `.minisig` was published, so a signature that does not verify
 against the key compiled into the updater still reads as "signed".
 
-The MR is merged with `--when-pipeline-succeeds`, because the project sets
+The MR is set to merge when its pipeline succeeds, because the project sets
 `only_allow_merge_if_pipeline_succeeds` and an immediate merge is refused with
-a bare `405`. The script then waits **up to 20 minutes** for the bump to reach
+a bare `405`. GitLab refuses that request too until the MR has a pipeline
+attached, so the script first waits for one (up to 5 minutes); asking straight
+away is what ended the v0.10.0 run (aria.fm-7shq). It is safe to re-run at any
+point: while the bump's MR is still open, a re-run waits on that MR instead of
+bumping again. The script then waits **up to 20 minutes** for the bump to reach
 `main`, printing a heartbeat each minute. That wait is not optional: the build
 targets the default branch, so triggering it early builds the previous
 version's spec and reports success.
@@ -650,8 +654,8 @@ version's spec and reports success.
 **Failure looks like:** `<arch> tarball for v<ver> not published yet`, or an MR
 that 403s — the latter is almost always an exported `GITLAB_TOKEN` for another
 account overriding the `glab` login. If it stops with `the bump has not reached
-main after 20 minutes`, the pipeline is slow or red; re-run the script once the
-MR has landed.
+main after 20 minutes`, the pipeline is slow or red; re-run the script, which
+picks the open MR back up.
 
 ---
 

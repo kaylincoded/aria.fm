@@ -96,6 +96,10 @@ check:
     # Which credential GitLab reads send, and that a refused one falls back
     # to anonymous (aria.fm-a4dg). Anonymous reads got this IP rate-limited.
     - scripts/gitlab-curl.test.sh
+    # publish-copr's MR half against a fake GitLab: it asked for auto-merge
+    # before the MR had a pipeline and got 405, and a re-run bumped again into
+    # a push the open MR's branch refused (aria.fm-7shq).
+    - scripts/copr-mr.test.sh
     # What the pre-push gate looks at. It answered "nothing" for every FIRST
     # push of a branch, so the gate skipped the container exactly when it
     # mattered and reported a fast pass (aria.fm-72ck). Runs here too because
