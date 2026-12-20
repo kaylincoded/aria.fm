@@ -344,8 +344,8 @@ installer; macOS through a signed and notarized dmg. See [Install](#install).
 
 0.10.0 is a big release: Stats from a play log kept on your computer, remote
 control of whichever device is playing, a devices panel and a Now playing
-panel, side panels that dock beside the page, in-app bug reports, and a
-keyboard model across the app.
+panel, side panels that dock beside the page, in-app bug reports, and
+better keyboard and screen-reader support.
 
 0.9.0 is the first release built from this tree. Up to 0.8.2, aria.fm was an
 Electron shell around a Go sidecar; it is now one native Go program, with only
@@ -384,7 +384,7 @@ The feature baseline:
 - A queue in three parts, with whole albums and playlists queueable; removing from the library offers Undo
 - Playback: a volume level, mono output, an explicit-song switch, saved equalizer curves; mute on the speaker icon; time left on the duration
 - In-app bug reports
-- Keyboard: track lists as one Tab stop with arrows, Enter and Shift+F10; dialogs that keep the keyboard
+- Keyboard and screen-reader support: track lists as one Tab stop with arrows, Enter and Shift+F10; dialogs that keep the keyboard
 
 Full history: [`docs/release-history.md`](docs/release-history.md).
 
