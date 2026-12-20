@@ -162,8 +162,12 @@ func (s *Shell) statsGenres(g *history.Genres, by history.Order) {
 	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.layoutW()) }))
 	l := ui.NewMemo(bind(s, func() statsGenreList { return statsGenreListOf(items, by, s.statsGenreCell(per.Get())) }))
 	s.statsSection(history.KindGenres, "Top genres", statsGenresNote(g), 10, g.Total, func() int { return n }, func() {
+		// Numbered down each column, then the next, as the top tracks are
+		// (aria.fm-u7cg); the tree, and so Tab, stays 1 to n.
 		ui.Column().Key("stats-genres").Style(
 			style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
+			style.Rows(func() style.TrackList { return style.Repeat((n+per.Get()-1)/per.Get(), style.FitContent()) }),
+			style.AutoFlow(style.FlowColumn),
 			style.GapX(func() float32 {
 				if per.Get() > 1 {
 					return 40
