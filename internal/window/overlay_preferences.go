@@ -947,7 +947,7 @@ func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd fu
 	// px-2 py-1 around `.press`, which stands on the baseline of the
 	// button's line: 24 and the padding tall, not the 13px glyph's 21.
 	above, below := textBase.standing(13)
-	b := ui.ButtonBase().Key(key).Style(style.Padding(4+above, 8, 4+below, 8), style.Radius(roundMD)).Label(label).
+	b := ui.ButtonBase().Key(key).Style(style.Padding(4+above, 8, 4+below, 8), style.Radius(roundMD)).Label(label).Tooltip(label).
 		Disabled(disabled).DimDisabled(false)
 	b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
 	b.OnClick(s.act(func() {
