@@ -26,8 +26,8 @@
 # into another project, an expired token) is retried anonymously, so
 # authenticating can only help.
 #
-# Link-resolution checks must NOT use this: they test what a user's click
-# gets, and a user is anonymous.
+# Every request to gitlab.com goes through this, link checks included: an
+# anonymous link check is what the rate limit punishes (aria.fm-r13l).
 
 _gitlab_auth=""
 if [ "${ARIA_GITLAB_ANON:-0}" != "1" ]; then
