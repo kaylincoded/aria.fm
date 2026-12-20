@@ -430,7 +430,9 @@ func (s *Shell) statsOverviewBody(st *statsState) {
 		}
 		return k
 	})
-	ui.ScrollView().Key("stats-scroll").TrackScroll(st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
+	view := ui.ScrollView().Key("stats-scroll").TrackScroll(st.scroll)
+	s.holdAnchor(view, st.scroll)
+	view.Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
 		ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
 			ui.DynamicOn(key, func(k statsOverviewKey) {
 				switch k.phase {
@@ -813,7 +815,7 @@ func (s *Shell) statsOverview(st *statsState, k statsOverviewKey) {
 func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total int, shown func() int, body func()) {
 	k := &s.k
 	ui.Column().Key("stats-section-" + string(kind)).Style(style.Gap(gap)).Children(func() {
-		ui.Row().Key("stats-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		s.anchorable("heading:"+string(kind), ui.Row().Key("stats-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween))).Children(func() {
 			if note == "" {
 				textLG.on(ui.Text(title)).Style(style.SingleLine(true), style.MinWidth(0))
 			} else {
@@ -1101,6 +1103,7 @@ func (s *Shell) statsTile(ce statsTotal, size textSize, padX float32, spelled bo
 	// and border on top of a basis, so they are drawn inside it, and the
 	// hero is two columns and a gap whatever they are.
 	slot := ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
+	s.anchorable("tile:"+ce.label, slot)
 	if ce.hero {
 		slot.Style(style.Grow(2), style.Basis(gap))
 	}
@@ -1282,6 +1285,7 @@ func (s *Shell) statsArtistCard(it *history.TopItem, rank int, by history.Order)
 func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 	id := refID(it.Ref)
 	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
+	s.anchorable("stats-card:"+key, b)
 	if id != "" {
 		b.Style(style.Cursor(style.CursorPointer))
 		b.OnClick(s.act(func() { s.navStatsArtist(it.Ref) }))
@@ -1308,6 +1312,7 @@ func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) {
 	id := refID(it.Ref)
 	b := ui.ButtonBase().Key("stats-album-" + itoa(rank)).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
+	s.anchorable("stats-album:"+itoa(rank), b)
 	if id != "" {
 		b.Style(style.Cursor(style.CursorPointer))
 		b.OnClick(s.act(func() {
@@ -1514,7 +1519,7 @@ const (
 // statsChartCard is a bordered card: its title, what stands out, a chart.
 func (s *Shell) statsChartCard(key, title, note string, chart func()) ui.Element {
 	k := &s.k
-	card := ui.Column().Key("stats-chart-"+key).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })))
+	card := s.anchorable("chart:"+key, ui.Column().Key("stats-chart-"+key)).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })))
 	card.Children(func() {
 		text15.on(ui.RichText(func() {
 			ui.Text(title).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))

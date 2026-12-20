@@ -162,6 +162,7 @@ func (s *Shell) albumCard(a *types.Album, q string) {
 	k := &s.k
 	b := ui.ButtonBase().Key("album-"+a.ID).Style(style.Padding(8), style.Radius(rounded), style.Justify(style.Start), style.Cursor(style.CursorPointer),
 		s.hoverFill(nil, func() style.Color { return theme.WithAlpha(k.Secondary, 0.4) })).Label(a.Name)
+	s.anchorable("album:"+a.ID, b)
 	b.OnClick(s.act(func() {
 		s.hintAlbum(a)
 		s.navAlbum(a.ID)
@@ -220,6 +221,7 @@ func releaseYearOf(d string) string {
 func (s *Shell) artistCard(a *types.Artist, q string) {
 	k := &s.k
 	b := ui.ButtonBase().Key("artist-" + a.ID).Style(style.Justify(style.Start)).Label(a.Name).Group()
+	s.anchorable("artist:"+a.ID, b)
 	b.OnClick(s.act(func() {
 		s.hintArtist(a)
 		s.navArtist(a.ID)
@@ -240,6 +242,7 @@ func (s *Shell) artistCard(a *types.Artist, q string) {
 func (s *Shell) playlistCard(p *types.Playlist, q string) {
 	k := &s.k
 	b := ui.ButtonBase().Key("playlist-" + p.ID).Style(style.Justify(style.Start)).Label(p.Name).Group()
+	s.anchorable("playlist:"+p.ID, b)
 	b.OnClick(s.act(func() {
 		s.hintPlaylist(p)
 		s.navPlaylist(p.ID)

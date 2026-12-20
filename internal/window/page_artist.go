@@ -156,17 +156,11 @@ func (s *Shell) artistPage(r route) {
 	}
 	// Another width reflows the grids, and a list holds the row at its
 	// top where it was: the rows above come back other heights, and a
-	// window narrowed past 520 and widened again came back 20 DIPs off.
-	// The page keeps its offset instead, as the scroll container it was
-	// did: what it was scrolled to as the width changed, once the new
-	// width is laid out (aria.fm-i24e.32).
-	// The page's width, not the window's: a panel docking beside the page
-	// narrows it too (aria.fm-krzw).
-	ui.Watch(bind(s, func() float32 { return s.pageWidth() }), func(w, was float32) {
-		if was != 0 && w != was {
-			st.scroll.ScrollTo(0, st.scroll.Y())
-		}
-	})
+	// window narrowed past 520 and widened again came back 20 DIPs off
+	// (aria.fm-i24e.32). The page holds what the listener was looking at
+	// instead: the card or row at the top of the view stays where it was
+	// (aria.fm-gt8g.2).
+	s.holdAnchor(list.Element, st.scroll)
 }
 
 // artistData reads what the artist page shows. The header commits as soon

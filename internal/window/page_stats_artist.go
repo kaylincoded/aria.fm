@@ -262,7 +262,9 @@ func (s *Shell) statsArtistPage(r route) {
 				})
 			})
 		})
-		ui.ScrollView().Key("stats-artist-scroll").TrackScroll(st.scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
+		view := ui.ScrollView().Key("stats-artist-scroll").TrackScroll(st.scroll)
+		s.holdAnchor(view, st.scroll)
+		view.Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48))).Children(func() {
 			ui.Column().Key("stats-artist").Style(style.Gap(40)).Children(func() {
 				ui.DynamicOn(shown, func(p phase) {
 					switch {
