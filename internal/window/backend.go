@@ -127,6 +127,7 @@ type Backend interface {
 	StatsTop(q history.TopQuery) (*history.TopPage, error)
 	StatsGenres(q history.GenresQuery) (*history.Genres, error)
 	StatsGenre(q history.GenreQuery) (*history.GenrePage, error)
+	StatsArtist(q history.ArtistQuery) (*history.ArtistPage, error)
 	StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error)
 	StatsRecap(q history.RecapQuery) (*history.Recap, error)
 	StatsOwn(q history.OwnQuery) (*history.Own, error)

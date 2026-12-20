@@ -305,6 +305,23 @@ func (f *fixture) StatsGenre(q history.GenreQuery) (*history.GenrePage, error) {
 	return &g, nil
 }
 
+// StatsArtist answers from the fixture's play log.
+func (f *fixture) StatsArtist(q history.ArtistQuery) (*history.ArtistPage, error) {
+	f.record("stats-artist:" + q.ArtistRef)
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	p, err := log.Artist(q)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
 // StatsFirstPlay is when the fixture's oldest play started.
 func (f *fixture) StatsFirstPlay() (int64, error) {
 	f.record("stats-first-play")

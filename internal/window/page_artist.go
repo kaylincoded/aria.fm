@@ -418,7 +418,7 @@ func (s *Shell) artistHeader(a *types.Artist, listeners int64, own *history.Own)
 		if listeners > 0 {
 			lead = &stat{fmtFollowers(listeners), "monthly listeners"}
 		}
-		s.artistStrip(lead, ownStats(own, s.now.Location()), a.Name, room, sm)
+		s.artistStrip(lead, ownStats(own, s.now.Location()), a.URI, room, sm)
 	})
 }
 
@@ -530,10 +530,10 @@ func pillWide() float32 { return stripWide(seeInStats, text13.px, 0) + 2*pillPad
 // listeners, a divider, and the listener's own, then the way to Stats. It
 // is statStripH tall whatever it holds, nothing at all included, so the header
 // stays as tall as its skeleton while the figures are read
-// (aria.fm-2ew3). name is what Stats is asked to show; sm is whether the
-// window is past the sm breakpoint. The header it is in is made again when
-// its figures or the room change.
-func (s *Shell) artistStrip(lead *stat, own []stat, name string, room float32, sm bool) {
+// (aria.fm-2ew3). ref is the artist's, whose page in Stats the way opens
+// (aria.fm-zb1b); sm is whether the window is past the sm breakpoint. The
+// header it is in is made again when its figures or the room change.
+func (s *Shell) artistStrip(lead *stat, own []stat, ref string, room float32, sm bool) {
 	k := &s.k
 	gap := stripGap(bpSM - 1)
 	if sm {
@@ -546,7 +546,7 @@ func (s *Shell) artistStrip(lead *stat, own []stat, name string, room float32, s
 		}
 		form := stripFormFor(lead, own, room)
 		if form == stripFolded {
-			s.foldedStrip(lead, own, name, room)
+			s.foldedStrip(lead, own, ref, room)
 			return
 		}
 		ui.Row().Key("strip").Style(style.AlignSelf(style.Start), style.Align(style.Center), style.Padding(statStripPadY, 4, statStripPadY, 0), style.Radius(statStripRadius),
@@ -561,11 +561,11 @@ func (s *Shell) artistStrip(lead *stat, own []stat, name string, room float32, s
 				s.statColumn(st, 0)
 			}
 			if form == stripOneRow && len(own) > 0 {
-				s.seeInStatsPill(name).Style(style.Margin(0, 6, 0, 2))
+				s.seeInStatsPill(ref).Style(style.Margin(0, 6, 0, 2))
 			}
 		})
 		if form == stripPillUnder {
-			s.seeInStatsPill(name).Style(style.Margin(12, 0, 0, 0))
+			s.seeInStatsPill(ref).Style(style.Margin(12, 0, 0, 0))
 		}
 	})
 }
@@ -587,13 +587,14 @@ func (s *Shell) stripDivider() {
 }
 
 // seeInStatsPill is the way from the strip to the listener's plays of the
-// artist in Stats: the brand at a tint, its words in the brand's light ink.
-func (s *Shell) seeInStatsPill(name string) ui.Element {
+// artist in Stats, the artist's own page there (aria.fm-zb1b): the brand
+// at a tint, its words in the brand's light ink.
+func (s *Shell) seeInStatsPill(ref string) ui.Element {
 	k := &s.k
 	return ui.ButtonBase().Key("see-in-stats").Style(style.Height(pillH), style.Padding(0, pillPadX, 0, pillPadX), style.Radius(roundFull), style.AlignSelf(style.Start), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 		s.libFill(func() style.Color { return theme.WithAlpha(k.Primary, 0.18) }, func() style.Color { return theme.WithAlpha(k.Primary, 0.26) })).
 		Label("See in Stats").
-		OnClick(s.act(func() { s.navigate(route{kind: "stats", id: name}) })).
+		OnClick(s.act(func() { s.navStatsArtist(ref) })).
 		Children(func() {
 			text13.on(ui.Text(seeInStats)).Style(style.TextColor(s.color(func() style.Color { return k.PrimaryInk })), style.NoWrap(true))
 		})
@@ -604,7 +605,7 @@ func (s *Shell) seeInStatsPill(name string) ui.Element {
 // opens the listener's figures two by two under a rule, and the way to
 // Stats under them. Open or shut is the listener's to keep, for every
 // artist and the next launch.
-func (s *Shell) foldedStrip(lead *stat, own []stat, name string, room float32) {
+func (s *Shell) foldedStrip(lead *stat, own []stat, ref string, room float32) {
 	k := &s.k
 	const label, gap, chevron = "Your listening", 20, 16
 	open := s.when(func() bool { return s.artistOwnOpen })
@@ -664,7 +665,7 @@ func (s *Shell) foldedStrip(lead *stat, own []stat, name string, room float32) {
 						}
 					})
 				}
-				ui.Row().Style(style.Padding(6, 16, 0, 16)).Children(func() { s.seeInStatsPill(name) })
+				ui.Row().Style(style.Padding(6, 16, 0, 16)).Children(func() { s.seeInStatsPill(ref) })
 			})
 		})
 	})

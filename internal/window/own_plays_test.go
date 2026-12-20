@@ -183,25 +183,27 @@ func TestAHistoryThatCannotBeReadLeavesThePagesAlone(t *testing.T) {
 	}
 }
 
-// See in Stats opens Recents narrowed to the name, as a page of its own:
-// Back returns to where it was opened from, and the Stats page proper is
-// left as it was.
+// See in Stats on an album opens Recents narrowed to the name, as a page
+// of its own: Back returns to where it was opened from, and the Stats page
+// proper is left as it was. An artist's opens the artist's page in Stats
+// instead (aria.fm-zb1b, page_stats_artist_test.go).
 func TestSeeInStatsOpensYourPlaysOfIt(t *testing.T) {
-	s, tt := ownShell(t, 1280, dayseeker)
+	const album = "Creature In The Black Night"
+	s, tt := ownShell(t, 1280, creature)
 	tap(t, tt, "See in Stats")
 	arrive(tt)
-	if cur := s.nav.current(); cur.kind != "stats" || cur.id != "Dayseeker" {
+	if cur := s.nav.current(); cur.kind != "stats" || cur.id != album {
 		t.Fatalf("See in Stats opened %+v", cur)
 	}
-	// Dayseeker's three plays, each at nine in the evening, and not
+	// Pale Moonlight's three plays, each at nine in the evening, and not
 	// Holding Absence's Afterlife.
 	texts := tt.Texts()
 	if n := strings.Count(strings.Join(texts, "\n"), "9:00 PM"); n != 3 || tt.HasText("Afterlife") {
-		t.Errorf("Recents shows %d plays at nine and Afterlife %v, want Dayseeker's three alone: %q", n, tt.HasText("Afterlife"), texts)
+		t.Errorf("Recents shows %d plays at nine and Afterlife %v, want the album's three alone: %q", n, tt.HasText("Afterlife"), texts)
 	}
 	// The name is in the filter, the reader's to change: cleared, the
 	// rest of the history is back.
-	if st, _ := s.pageStates[s.nav.current().slot()].(*statsState); st == nil || st.recents.text != "Dayseeker" {
+	if st, _ := s.pageStates[s.nav.current().slot()].(*statsState); st == nil || st.recents.text != album {
 		t.Errorf("the filter does not hold the name: %+v", st)
 	}
 	tap(t, tt, "Clear filter")
@@ -211,8 +213,8 @@ func TestSeeInStatsOpensYourPlaysOfIt(t *testing.T) {
 	}
 	tap(t, tt, "Back")
 	arrive(tt)
-	if cur := s.nav.current(); cur != dayseeker {
-		t.Errorf("Back went to %+v, want the artist", cur)
+	if cur := s.nav.current(); cur != creature {
+		t.Errorf("Back went to %+v, want the album", cur)
 	}
 	// Stats from the sidebar is its own page: the Overview, unfiltered.
 	s.nav.reset("stats")
