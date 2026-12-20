@@ -58,4 +58,32 @@ func TestTheMenuReadsAsAMenu(t *testing.T) {
 	if checks == 0 {
 		t.Fatal("the fixture row's menu has no checked row; the test checks nothing")
 	}
+
+	// The card keeps the keyboard's focus; assistive technology follows
+	// the row the arrows choose, as aria-activedescendant.
+	for range 2 {
+		press(tt, ui.KeyDown)
+		want := s.menu.items[s.menu.active].label
+		var got []string
+		var at ui.Rect
+		for _, a := range tt.AccessAll() {
+			if a.Focused {
+				got = append(got, a.Name)
+				at = a.Bounds
+			}
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("with %q chosen, assistive technology has the focus on %q", want, got)
+			continue
+		}
+		// The row the arrows chose stands out from the card as a focus
+		// indicator must, 3:1: its edge against the card's padding beside it.
+		shot(t, tt, "menu-keyed-row")
+		img := tt.Image()
+		y := int(at.Y + at.H/2)
+		edge, card := img.RGBAAt(int(at.X)+1, y), img.RGBAAt(int(at.X)-3, y)
+		if c := contrastOf(edge, card); c < 3 {
+			t.Errorf("the chosen row %q stands out from the card at %.2f:1, want 3:1", want, c)
+		}
+	}
 }
