@@ -43,9 +43,10 @@ func argument(src string, start int) string {
 		c := src[j]
 		switch {
 		case inString:
-			if c == '\\' {
+			switch c {
+			case '\\':
 				j++
-			} else if c == '"' {
+			case '"':
 				inString = false
 			}
 		case c == '"':
