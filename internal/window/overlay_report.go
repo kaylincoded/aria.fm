@@ -290,37 +290,44 @@ func (s *Shell) reportOverlay() {
 	ui.Show(s.when(func() bool { return f.open }), func() {
 		ui.Overlay(func() {
 			s.opened(underToasts)
-			// The scrim and the centered dialog, as Preferences draws them.
-			scrim := ui.ButtonBase().Key("report-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
-				Label("Close the report")
-			backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
-			scrim.OnClick(s.act(s.closeReport))
-			scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
-				if f.view != "" {
-					f.view = ""
-				} else {
-					s.closeReport()
-				}
-			}))
-			s.body(ui.Row()).Key("report-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-				ui.Column().Key("report").Label("Report a problem").Style(
-					style.Width(bind(s, func() float32 { return min(560, s.winW*0.9) })),
-					style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
-					style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),
-					style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
-					style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
-					style.Overflow(style.Clip)).Children(func() {
-					// The form, until the report is filed; then its receipt.
-					ui.DynamicOn(bind(s, func() bool { return f.receipt != nil }), func(sent bool) {
-						if sent {
-							s.reportSent(f)
-							return
-						}
-						s.reportHeader()
-						ui.ScrollView().Key("report-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 20, 16, 20)).Children(func() {
-							ui.Column().Style(style.Gap(20)).Children(func() { s.reportFields(f) })
+			// Modal: Tab goes round the dialog, the page behind is inert to
+			// the pointer and assistive technology, and the focus goes back
+			// where it was as it closes (aria.fm-qt5w).
+			modal := ui.Box().Key("report-modal").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Modal()
+			s.modalKeys(modal)
+			modal.Children(func() {
+				// The scrim and the centered dialog, as Preferences draws them.
+				scrim := ui.ButtonBase().Key("report-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
+					Label("Close the report").TabStop(false) // the pointer's; Escape is the keyboard's
+				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				scrim.OnClick(s.act(s.closeReport))
+				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
+					if f.view != "" {
+						f.view = ""
+					} else {
+						s.closeReport()
+					}
+				}))
+				s.body(ui.Row()).Key("report-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
+					ui.Column().Key("report").Label("Report a problem").Style(
+						style.Width(bind(s, func() float32 { return min(560, s.winW*0.9) })),
+						style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
+						style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),
+						style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+						style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
+						style.Overflow(style.Clip)).Children(func() {
+						// The form, until the report is filed; then its receipt.
+						ui.DynamicOn(bind(s, func() bool { return f.receipt != nil }), func(sent bool) {
+							if sent {
+								s.reportSent(f)
+								return
+							}
+							s.reportHeader()
+							ui.ScrollView().Key("report-body").Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 20, 16, 20)).Children(func() {
+								ui.Column().Style(style.Gap(20)).Children(func() { s.reportFields(f) })
+							})
+							s.reportFooter(f)
 						})
-						s.reportFooter(f)
 					})
 				})
 			})

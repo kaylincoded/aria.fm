@@ -143,25 +143,7 @@ func (s *Shell) keymap() {
 			}
 		}))
 	}
-	on(chordPresses(scPreferences), func() {
-		s.preferencesOpen = !s.preferencesOpen
-	})
-	// Ctrl or ⌘ with ↑ and ↓ is the volume, a wheel notch a press, and
-	// goes out at once as the wheel's does (aria.fm-0hrx.3). It works over
-	// Preferences and the queue as the bar's slider does; a focused
-	// slider or text field takes its own arrows before the window sees
-	// them. They are not rows of the shortcuts table: that is the 0.8.x
-	// app's SHORTCUTS, which had neither.
-	volume := func(step float64) func() {
-		return func() {
-			if v := min(100, max(0, s.st.volume+step)); v != s.st.volume {
-				s.st.volume = v
-				s.sendVolume()
-			}
-		}
-	}
-	on(modArrow(ui.KeyUp), volume(volumeWheelStep))
-	on(modArrow(ui.KeyDown), volume(-volumeWheelStep))
+	s.dialogKeys(on)
 	// Alt+Left goes back, but not while an overlay hides the page.
 	on([]keyPress{{ui.Alt, ui.KeyLeft}}, func() {
 		if s.nav.canBack() && !s.overlaid() {
@@ -174,10 +156,6 @@ func (s *Shell) keymap() {
 			s.nav.forward()
 		}
 	})
-	// F6 takes the focus to the newest toast, where Tab does not go, so its
-	// action can be reached before it leaves (aria.fm-lyq1). F6 is the
-	// desktop's key for the next region of a window.
-	on([]keyPress{{0, ui.KeyF6}}, func() { s.focusToast() })
 	// Alt+Shift+D is the devices panel, the chord the approved frame gives
 	// it (aria.fm-0hrx.5). Like the volume's it is no row of the table.
 	on([]keyPress{{ui.Alt | ui.Shift, ui.KeyD}}, func() {
@@ -395,6 +373,46 @@ func (s *Shell) overlayChords(on shortcutBinder) {
 			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as v0.8.2's
 		}
 	}))
+}
+
+// dialogKeys are the window's keys that answer over Preferences and the
+// report dialog as over the page. Those are modal (aria.fm-qt5w), and under
+// a modal the window's shortcuts wait, so each binds these inside itself
+// too (modalKeys); the window binds them for the page.
+func (s *Shell) dialogKeys(on func([]keyPress, func())) {
+	on(chordPresses(scPreferences), func() {
+		s.preferencesOpen = !s.preferencesOpen
+	})
+	// Ctrl or ⌘ with ↑ and ↓ is the volume, a wheel notch a press, and
+	// goes out at once as the wheel's does (aria.fm-0hrx.3). It works over
+	// Preferences and the queue as the bar's slider does; a focused
+	// slider or text field takes its own arrows before the window sees
+	// them. They are not rows of the shortcuts table: that is the 0.8.x
+	// app's SHORTCUTS, which had neither.
+	volume := func(step float64) func() {
+		return func() {
+			if v := min(100, max(0, s.st.volume+step)); v != s.st.volume {
+				s.st.volume = v
+				s.sendVolume()
+			}
+		}
+	}
+	on(modArrow(ui.KeyUp), volume(volumeWheelStep))
+	on(modArrow(ui.KeyDown), volume(-volumeWheelStep))
+	// F6 takes the focus to the newest toast, where Tab does not go, so its
+	// action can be reached before it leaves (aria.fm-lyq1). F6 is the
+	// desktop's key for the next region of a window.
+	on([]keyPress{{0, ui.KeyF6}}, func() { s.focusToast() })
+}
+
+// modalKeys binds, inside a modal dialog's backdrop, the window's keys
+// that answer over it: the chords that fire wherever the keyboard is, and
+// dialogKeys.
+func (s *Shell) modalKeys(modal ui.Element) {
+	s.overlayChords(onElement(modal))
+	s.dialogKeys(func(presses []keyPress, fn func()) {
+		bindPresses(onElement(modal), presses, s.act(fn))
+	})
 }
 
 // overlaid reports whether an overlay is hiding the page, which Alt+Left and

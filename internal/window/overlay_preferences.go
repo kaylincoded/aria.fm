@@ -176,89 +176,96 @@ func (s *Shell) preferences() {
 	ui.Show(s.when(func() bool { return s.preferencesOpen }), func() {
 		ui.Overlay(func() {
 			s.opened(underToasts)
-			// The scrim is its own element under the dialog rather than its
-			// parent: a background paints over its children here. It blurs the
-			// app behind it as the command palette's does, backdrop-blur-sm's
-			// 8px (backdropblur.go); PreferencesModal.tsx had the tint alone
-			// (aria.fm-owz3).
-			scrim := ui.ButtonBase().Key("prefs-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
-				Label("Close preferences")
-			backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
-			scrim.OnClick(s.act(s.closePreferences))
-			scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
-				// Escape closes the preset listbox before the modal, as the
-				// 0.8.x app captured it there.
-				if p.presetOpen {
-					p.presetOpen = false
-				} else {
-					s.closePreferences()
-				}
-			}))
-			// PassThrough so a press beside the dialog reaches the scrim under
-			// it, which closes.
-			s.body(ui.Row()).Key("prefs-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-				// Below sm the rail becomes a strip across the top, leaving the
-				// content full width on a phone (aria.fm-b0a4). Crossing sm
-				// makes the dialog anew; a resize within it only resizes.
-				ui.DynamicOn(bind(s, func() bool { return s.winW >= bpSM }), func(sm bool) {
-					stack := ui.Column
-					if sm {
-						stack = ui.Row
+			// Modal: Tab goes round the dialog, the page behind is inert to
+			// the pointer and assistive technology, and the focus goes back
+			// where it was as it closes (aria.fm-qt5w).
+			modal := ui.Box().Key("prefs-modal").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Modal()
+			s.modalKeys(modal)
+			modal.Children(func() {
+				// The scrim is its own element under the dialog rather than its
+				// parent: a background paints over its children here. It blurs the
+				// app behind it as the command palette's does, backdrop-blur-sm's
+				// 8px (backdropblur.go); PreferencesModal.tsx had the tint alone
+				// (aria.fm-owz3).
+				scrim := ui.ButtonBase().Key("prefs-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
+					Label("Close preferences").TabStop(false) // the pointer's; Escape is the keyboard's
+				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				scrim.OnClick(s.act(s.closePreferences))
+				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
+					// Escape closes the preset listbox before the modal, as the
+					// 0.8.x app captured it there.
+					if p.presetOpen {
+						p.presetOpen = false
+					} else {
+						s.closePreferences()
 					}
-					stack().Key("prefs").Label("Preferences").Style(
-						style.Width(bind(s, func() float32 { return min(720, s.winW*0.9) })),
-						style.Height(func() float32 { return min(520, c.Size().Get().Height*0.9) }),
-						style.Align(style.Stretch), style.Radius(rounded),
-						style.Background(s.color(func() style.Color { return k.Card })),
-						style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
-						style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
-						style.Overflow(style.Clip)).Children(func() {
-						s.prefsRail(p, sm)
-						// MinHeight(0) as well as MinWidth(0): below sm the dialog
-						// is a COLUMN, and without it a tall tab (Playback's EQ)
-						// overflows and the settings-path footer gets cut off
-						// (aria.fm-34hv).
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
-							if sm {
-								s.prefsHeader(p)
-							}
-							s.prefsPane(p, sm, func() {
-								// A tab is made anew each time it is chosen, and
-								// what it kept to itself goes with the last one,
-								// as each pane unmounted in the 0.8.x app
-								// (forgetTabState).
-								ui.DynamicOn(bind(s, func() string { return p.tab }), func(tab string) {
-									p.forgetTabState()
-									switch tab {
-									case "general":
-										s.generalTab(p)
-									case "appearance":
-										s.appearanceTab(p)
-									case "playback":
-										s.playbackTab(p)
-									case "history":
-										s.historyTab(p)
-									case "account":
-										s.accountTab(p)
-									case "cache":
-										s.cacheTab(p)
-									case "about":
-										s.aboutTab(p)
-									}
-								})
-							})
-							path := s.text(func() string {
-								path, done, _ := load(s, "settings-path", func(b Backend) (string, error) {
-									return b.SettingsPath(), nil
-								})
-								if !done {
-									return ""
+				}))
+				// PassThrough so a press beside the dialog reaches the scrim under
+				// it, which closes.
+				s.body(ui.Row()).Key("prefs-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
+					// Below sm the rail becomes a strip across the top, leaving the
+					// content full width on a phone (aria.fm-b0a4). Crossing sm
+					// makes the dialog anew; a resize within it only resizes.
+					ui.DynamicOn(bind(s, func() bool { return s.winW >= bpSM }), func(sm bool) {
+						stack := ui.Column
+						if sm {
+							stack = ui.Row
+						}
+						stack().Key("prefs").Label("Preferences").Style(
+							style.Width(bind(s, func() float32 { return min(720, s.winW*0.9) })),
+							style.Height(func() float32 { return min(520, c.Size().Get().Height*0.9) }),
+							style.Align(style.Stretch), style.Radius(rounded),
+							style.Background(s.color(func() style.Color { return k.Card })),
+							style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+							style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
+							style.Overflow(style.Clip)).Children(func() {
+							s.prefsRail(p, sm)
+							// MinHeight(0) as well as MinWidth(0): below sm the dialog
+							// is a COLUMN, and without it a tall tab (Playback's EQ)
+							// overflows and the settings-path footer gets cut off
+							// (aria.fm-34hv).
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+								if sm {
+									s.prefsHeader(p)
 								}
-								return path
-							})
-							ui.Show(func() bool { return path() != "" }, func() {
-								ui.Row().Style(style.NoShrink(true), style.Padding(8, 20, 8, 20), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-									text10.on(ui.Text(func() string { return strings.ToUpper(path()) }).Style(style.Font(fontMono))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })), style.SingleLine(true), style.MinWidth(0))
+								s.prefsPane(p, sm, func() {
+									// A tab is made anew each time it is chosen, and
+									// what it kept to itself goes with the last one,
+									// as each pane unmounted in the 0.8.x app
+									// (forgetTabState).
+									ui.DynamicOn(bind(s, func() string { return p.tab }), func(tab string) {
+										p.forgetTabState()
+										switch tab {
+										case "general":
+											s.generalTab(p)
+										case "appearance":
+											s.appearanceTab(p)
+										case "playback":
+											s.playbackTab(p)
+										case "history":
+											s.historyTab(p)
+										case "account":
+											s.accountTab(p)
+										case "cache":
+											s.cacheTab(p)
+										case "about":
+											s.aboutTab(p)
+										}
+									})
+								})
+								path := s.text(func() string {
+									path, done, _ := load(s, "settings-path", func(b Backend) (string, error) {
+										return b.SettingsPath(), nil
+									})
+									if !done {
+										return ""
+									}
+									return path
+								})
+								ui.Show(func() bool { return path() != "" }, func() {
+									ui.Row().Style(style.NoShrink(true), style.Padding(8, 20, 8, 20), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+										text10.on(ui.Text(func() string { return strings.ToUpper(path()) }).Style(style.Font(fontMono))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })), style.SingleLine(true), style.MinWidth(0))
+									})
 								})
 							})
 						})
