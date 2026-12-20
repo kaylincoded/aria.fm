@@ -21,8 +21,14 @@ func TestNowPlayingStaysShutAfterARestart(t *testing.T) {
 	}
 	for how, close := range shut {
 		t.Run(how, func(t *testing.T) {
+			// A link shuts the panel only where it lies over the page
+			// (aria.fm-hscg); 1280 docks it.
+			w := 1280
+			if how == "a link in it" {
+				w = 900
+			}
 			path := filepath.Join(t.TempDir(), "ui.json")
-			s, tt, _ := newTestShell(t, 1280, 900, false)
+			s, tt, _ := newTestShell(t, w, 900, false)
 			edit(s, tt, func() { s.uiPrefs = loadUIPrefs(path) })
 			edit(s, tt, func() { s.applyUIPrefs() })
 			arrive(tt)
@@ -34,7 +40,7 @@ func TestNowPlayingStaysShutAfterARestart(t *testing.T) {
 			}
 			raw, _ := os.ReadFile(path)
 
-			again, tt2, _ := newTestShell(t, 1280, 900, false)
+			again, tt2, _ := newTestShell(t, w, 900, false)
 			again.uiPrefs = loadUIPrefs(path)
 			again.applyUIPrefs()
 			arrive(tt2)
