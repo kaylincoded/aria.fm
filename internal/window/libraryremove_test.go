@@ -76,6 +76,9 @@ func TestAToastWithAnActionStaysLonger(t *testing.T) {
 	}
 	s.toastAction("Moved it.", toastInfo, "", "Undo", func() {})
 	retouch(s)
+	// The pointer that pressed Undo would rest on the new toast, which
+	// holds it (aria.fm-lyq1): it goes elsewhere first.
+	tt.MoveTo(ui.Point{X: 600, Y: 400})
 	settle(tt)
 	tt.Advance(toastStickyTTL + 500*time.Millisecond)
 	settle(tt)
