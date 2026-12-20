@@ -206,7 +206,7 @@ func (s *Shell) positionReadout(t *types.Track) {
 		return fmtTime(t.DurationMs), "Show time left"
 	}
 	mono := func(text func() string, ink style.Attr) ui.Element {
-		return text10.on(ui.Text(text).Style(style.Font(fontMono))).Style(style.FontFeatures("tnum"), ink, style.SingleLine(true))
+		return text10.on(ui.Text(text)).Style(style.Font(fontMono)).Style(style.FontFeatures("tnum"), ink, style.SingleLine(true))
 	}
 	ui.Watch(bind(s, func() string {
 		ms, _, vouched := reading()

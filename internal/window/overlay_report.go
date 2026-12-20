@@ -514,7 +514,7 @@ func (s *Shell) reportAttachment(f *reportForm, id, title string, value, desc fu
 					ui.Show(func() bool { return !empty() }, func() { s.reportViewButton(f, id) })
 				})
 				ui.Show(s.when(func() bool { return value() != "" }), func() {
-					textXS.on(ui.Text(value).Style(style.Font(fontMono))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+					textXS.on(ui.Text(value)).Style(style.Font(fontMono)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
 				})
 				textXS.on(ui.Text(desc)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 			})
@@ -537,7 +537,7 @@ func (s *Shell) reportAttachment(f *reportForm, id, title string, value, desc fu
 		})
 		ui.Show(s.when(func() bool { return f.view == id && content() != "" }), func() {
 			ui.ScrollView().Key("shown-"+id).Style(style.MaxHeight(180), style.Padding(10), style.Radius(roundSM), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.4) })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
-				textXS.on(ui.Text(content).Style(style.Font(fontMono))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }))).Selectable()
+				textXS.on(ui.Text(content)).Style(style.Font(fontMono)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }))).Selectable()
 			})
 		})
 	})
@@ -652,7 +652,7 @@ func (s *Shell) reportSent(f *reportForm) {
 		textSM.on(ui.Text("Thanks. If you write about this report again, quote its reference.")).
 			Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
 		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-			textXL.on(ui.Text(receipt.Reference).Style(style.Font(fontMono))).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
+			textXL.on(ui.Text(receipt.Reference)).Style(style.Font(fontMono)).Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
 			b := ui.ButtonBase().Key("copy-ref").Style(style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy reference")
 			// The outline pill's hover, with a faint fill so the small pill
 			// reads as answering (aria.fm-gxdu.5).

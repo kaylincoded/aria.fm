@@ -501,7 +501,7 @@ func (s *Shell) keyCaps(key string, id shortcutID) ui.Element {
 			// MinWidth keeps single-character keys rectangular.
 			text10.on(ui.Text(name).Key(i).Style(style.MinWidth(18), style.Padding(0, 4, 0, 4), style.Radius(rounded), style.TextAlign(style.Center),
 				style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.05) })), style.BorderWidth(1),
-				style.BorderColor(s.color(func() style.Color { return k.Border })), style.Font(fontMono))).
+				style.BorderColor(s.color(func() style.Color { return k.Border })))).Style(style.Font(fontMono)).
 				Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 		}
 	})
