@@ -125,7 +125,23 @@ func (s *Shell) openMenu(at ui.Point, build func() []menuItem) {
 // of el with the secondary button, wrapped as s.act does, and returns el.
 // It is v0.11's RightClicked: a secondary press of el released inside it,
 // not canceled, while el is not disabled (aria.fm-gt8g).
+//
+// The keyboard has the same menu: Shift+F10 or the Menu key, on el or on
+// what inside it has the focus, opens it at el's lower left, with its
+// first row chosen, so the arrows and Enter act at once and the focus
+// comes back to el as it closes (aria.fm-wqpx).
 func (s *Shell) onRightClick(el ui.Element, fn func(at ui.Point)) ui.Element {
+	byKey := s.act(func() {
+		b := el.Bounds()
+		x, y := el.LocalToWindow(min(16, b.W/2), b.H)
+		ver := s.menu.ver
+		fn(ui.Point{X: x, Y: y})
+		if s.menu.open && s.menu.ver != ver {
+			s.menu.active = menuStep(s.menu.items, -1, 1)
+		}
+	})
+	el.OnShortcut(ui.Shift, ui.KeyF10, byKey)
+	el.OnShortcut(0, ui.KeyContextMenu, byKey)
 	down := false
 	return el.OnPointer(func(ev ui.PointerEvent) {
 		switch {
