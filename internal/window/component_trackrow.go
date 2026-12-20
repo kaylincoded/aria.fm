@@ -178,7 +178,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 					// title and the space beside a short one still plays the
 					// row. A button keeps its size by default; this one
 					// shrinks, so a long title is what gives way to the E.
-					b := ui.ButtonBase().Key("title").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1)).Label(t.Name).Tooltip(t.Name)
+					b := ui.ButtonBase().Key("title").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Name).Tooltip(t.Name)
 					if !o.wrapTitle {
 						// The button is inline in its column, so it sits in one
 						// of the column's own lines: the body's 24px, with the
@@ -223,7 +223,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				// The button shrinks with its cell (truncate max-w-full): a
 				// main-axis child that didn't would draw a long name over
 				// the heart and the duration (aria.fm-i24e.19.14).
-				b := ui.ButtonBase().Key("album").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1)).Label(t.Album.Name)
+				b := ui.ButtonBase().Key("album").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Album.Name)
 				b.OnClick(s.act(func() {
 					if t.Album.ID != "" {
 						s.hintAlbum(&t.Album)
@@ -558,7 +558,10 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 	// together ("Ninth Key'Ekoh").
 	space := spaceWidth(textXS.px)
 	widths, full := artistWidths(as, highlight, space)
-	line := ui.Column().Key(key).Style(style.MinWidth(0), style.Overflow(style.Clip))
+	// The line clips a name it cannot fit, and room of a focus ring's
+	// reach around the names, taken back by a margin, keeps a focused
+	// link's ring from being clipped with it (aria.fm-sqdo).
+	line := ui.Column().Key(key).Style(style.MinWidth(0), style.Overflow(style.Clip), style.Padding(linkRingRoom), style.Margin(-linkRingRoom))
 	type linksKey struct {
 		fit artistsFit
 		ink style.Color
@@ -566,7 +569,7 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 	shape := func() linksKey {
 		f := artistsFit{len(as), artistsTailNone}
 		if len(as) >= 2 {
-			f = artistsThatFit(widths, line.Size().Get().Width, space)
+			f = artistsThatFit(widths, line.Size().Get().Width-2*linkRingRoom, space)
 		}
 		return linksKey{f, ink()}
 	}
@@ -582,7 +585,7 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 					if i > 0 {
 						textXS.on(ui.Text(",")).Style(style.TextColor(c), style.NoShrink(true), style.Margin(0, space, 0, 0))
 					}
-					b := ui.ButtonBase().Key(i).Group().Style(style.MinWidth(0)).Label(a.Name)
+					b := ui.ButtonBase().Key(i).Group().Style(style.MinWidth(0), style.Radius(linkRadius)).Label(a.Name)
 					b.OnClick(s.act(func() {
 						s.hintArtist(a)
 						s.navArtist(a.ID)
@@ -607,6 +610,14 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 		})
 	})
 }
+
+// linkRingRoom is a focus ring's reach past its element, the theme's
+// offset and width; linkRadius rounds an inline link, which its ring's
+// corners follow (aria.fm-sqdo).
+const (
+	linkRingRoom = 3
+	linkRadius   = 3
+)
 
 // What ends an artist line: nothing when every name is shown, else ", …"
 // after the last name that fits, or "…" alone where that is all there is
