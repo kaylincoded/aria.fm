@@ -104,6 +104,9 @@ func (a *App) waitForDevice(timeout time.Duration) string {
 // aria.fm-siet). Policy lives in playWithRecovery. Requires a non-empty
 // opts.DeviceID; callers wait for it via waitForDevice.
 func (a *App) playWithRetry(opts webapi.PlayOptions) error {
+	if a.isRemote(opts.DeviceID) {
+		return a.playRemote(opts)
+	}
 	// Every play goes through here; log who asked, for unexplained restarts
 	// (aria.fm-bq4w).
 	playbackLog.Info("play: issued", "by", callerName(2), "uris", len(opts.URIs),
