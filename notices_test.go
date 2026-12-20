@@ -67,6 +67,11 @@ var components = []component{
 		files: []string{"internal/window/fonts/LICENSE-creato-display.txt"},
 	},
 	{
+		name:  "aria.fm Sans Text",
+		what:  "Creato Display with a wider word space, for the app's smaller text; embedded.",
+		files: []string{"internal/window/fonts/LICENSE-aria-fm-sans-text.txt"},
+	},
+	{
 		name:  "Louis George Café",
 		what:  "The wordmark's typeface, embedded.",
 		files: []string{"internal/window/fonts/LICENSE-louis-george-cafe.txt"},

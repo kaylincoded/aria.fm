@@ -479,7 +479,7 @@ func stripGap(w float32) float32 {
 // stripWide is how wide text is set at px, rounded up with a DIP to spare,
 // as the strip measures what fits.
 func stripWide(text string, px, tracking float32) float32 {
-	wd := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(px), style.LetterSpacing(bodyTracking+tracking)), 0).Width
+	wd := ui.ShapeText(text, style.Of(style.Font(fontFor(px)), style.FontSize(px), style.LetterSpacing(bodyTracking+tracking)), 0).Width
 	return float32(math.Ceil(float64(wd))) + 1
 }
 

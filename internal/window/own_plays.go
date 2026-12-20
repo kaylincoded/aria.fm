@@ -133,7 +133,7 @@ func (s *Shell) ownRow(own func() *history.Own, name string, room func() float32
 	k := &s.k
 	const gap, link = 12, "See in Stats"
 	wide := func(text string) float32 {
-		return measureWidth(text, style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)))
+		return measureWidth(text, style.Of(style.Font(fontFor(textXS.px)), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)))
 	}
 	words := bind(s, func() string { return strings.Join(ownWords(own(), c.Now().Location()), "\x00") })
 	ui.Row().Key("own").Style(style.Height(textXS.line), style.Gap(gap), style.Align(style.Center)).Children(func() {

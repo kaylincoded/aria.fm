@@ -182,6 +182,6 @@ func (s *Shell) playTrackList(uris []string, offsetURI string) {
 // body's tracking as every character is: what a text's trailing space
 // would have taken, had it taken any.
 func spaceWidth(size float32) float32 {
-	st := style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking))
+	st := style.Of(style.Font(fontFor(size)), style.FontSize(size), style.LetterSpacing(bodyTracking))
 	return ui.ShapeText("a a", st, 0).Width - ui.ShapeText("aa", st, 0).Width
 }

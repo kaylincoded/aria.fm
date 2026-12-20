@@ -233,7 +233,7 @@ func TestAlbumHeroArtistsWrap(t *testing.T) {
 // in the body's tracking, as the app draws it.
 func measureSans(text string, size float32) float32 {
 	RegisterFonts()
-	w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(size), style.LetterSpacing(bodyTracking)), 0).Width
+	w := ui.ShapeText(text, style.Of(style.Font(fontFor(size)), style.FontSize(size), style.LetterSpacing(bodyTracking)), 0).Width
 	return w
 }
 

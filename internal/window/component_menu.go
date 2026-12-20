@@ -567,7 +567,7 @@ func (s *Shell) menuWidth(items []menuItem, minW, maxW float32, nested bool) flo
 		if it.sep {
 			continue
 		}
-		w := ui.ShapeText(it.label, style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)), 0).Width
+		w := ui.ShapeText(it.label, style.Of(style.Font(fontFor(textXS.px)), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)), 0).Width
 		w += 8 + 14 + 8 + 8 // px-2 around the check's column, gap-2, the label
 		if it.icon != "" {
 			w += 14 + 8

@@ -55,7 +55,7 @@ func (s *Shell) signInStage() {
 					// (setLines). Its lines are made again only when the
 					// size, the wrap or the ink changes.
 					ui.DynamicOn(s.headlineSetting(col), func(h headlineSet) {
-						headline := ui.Span{Style: style.Of(style.Font(fontSans), style.FontWeight(300), style.LetterSpacing(-0.028*h.size), style.TextColor(h.ink))}
+						headline := ui.Span{Style: style.Of(style.Font(fontFor(h.size)), style.FontWeight(300), style.LetterSpacing(-0.028*h.size), style.TextColor(h.ink))}
 						textSize{h.size, 1.04 * h.size}.setLines(signInHeadline, h.wrap, headline).Style(style.Margin(0, 0, 18, 0))
 					})
 					textPx(15).on(ui.Text(signInSub)).Style(style.LineHeight(1.55), style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
@@ -105,7 +105,7 @@ func (s *Shell) headlineSetting(col float32) func() headlineSet {
 		if w != lastW {
 			lastW = w
 			size := clampF(30, 0.039*w, 50)
-			measured := ui.Span{Text: signInHeadline, Style: style.Of(style.Font(fontSans), style.FontSize(size), style.FontWeight(300), style.LetterSpacing(-0.028*size))}
+			measured := ui.Span{Text: signInHeadline, Style: style.Of(style.Font(fontFor(size)), style.FontSize(size), style.FontWeight(300), style.LetterSpacing(-0.028*size))}
 			// text-balance: wrapped, the lines come out near equal.
 			last.size, last.wrap = size, balancedWidth(min(col, w-2*stageGutter(w)), measured)
 		}
@@ -432,7 +432,7 @@ const (
 // chWidth is CSS's ch unit: n times the advance of "0" in the app's sans at
 // that size, which the stage's max-w-[46ch] and its siblings measure with.
 func chWidth(n int, size float32) float32 {
-	return ui.ShapeText(strings.Repeat("0", n), style.Of(style.Font(fontSans), style.FontSize(size)), 0).Width
+	return ui.ShapeText(strings.Repeat("0", n), style.Of(style.Font(fontFor(size)), style.FontSize(size)), 0).Width
 }
 
 // clampF is CSS's clamp().

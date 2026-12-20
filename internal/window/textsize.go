@@ -54,9 +54,9 @@ func textPx(px float32) textSize { return textSize{px: px} }
 // on puts the class on e, which is a text or anything text inherits from.
 func (z textSize) on(e ui.Element) ui.Element {
 	if z.line > 0 {
-		return e.Style(style.FontSize(z.px), style.LineHeight(z.line/z.px))
+		return e.Style(style.Font(fontFor(z.px)), style.FontSize(z.px), style.LineHeight(z.line/z.px))
 	}
-	return e.Style(style.FontSize(z.px))
+	return e.Style(style.Font(fontFor(z.px)), style.FontSize(z.px))
 }
 
 // onBy is on for a class that follows state, such as a step that changes
@@ -64,7 +64,7 @@ func (z textSize) on(e ui.Element) ui.Element {
 // it. The sizes it returns are named steps, each with its line
 // (aria.fm-gt8g).
 func onBy(e ui.Element, size func() textSize) ui.Element {
-	return e.Style(style.FontSize(func() float32 { return size().px }), style.LineHeight(func() float32 {
+	return e.Style(style.Font(func() string { return fontFor(size().px) }), style.FontSize(func() float32 { return size().px }), style.LineHeight(func() float32 {
 		z := size()
 		return z.line / z.px
 	}))
@@ -191,7 +191,7 @@ const bodyTracking = -0.01 * 16
 // that doesn't call it fails TestTextIsSizedThroughTextSize.
 func (s *Shell) body(e ui.Element) ui.Element {
 	k := &s.k
-	return textBase.on(e).Style(style.Font(fontSans), style.TextColor(s.color(func() style.Color { return k.Foreground })), style.LetterSpacing(bodyTracking))
+	return textBase.on(e).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.LetterSpacing(bodyTracking))
 }
 
 // hoverFill is a background of base that turns hover under the pointer,

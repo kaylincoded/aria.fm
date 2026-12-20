@@ -607,8 +607,9 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 	})
 }
 
-// What ends an artist line that was cut: nothing, ", …" after the last
-// name that fits, or "…" alone where that is all there is room for.
+// What ends an artist line: nothing when every name is shown, else ", …"
+// after the last name that fits, or "…" alone where that is all there is
+// room for.
 const (
 	artistsTailNone = iota
 	artistsTailComma
@@ -620,7 +621,7 @@ type artistsFit struct{ shown, tail int }
 
 // artistWidth is the width of spans in an artist line's text.
 func artistWidth(spans ...ui.Span) float32 {
-	return ui.ShapeRichText(spans, style.Of(style.Font(fontSans), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)), 0).Width
+	return ui.ShapeRichText(spans, style.Of(style.Font(fontFor(textXS.px)), style.FontSize(textXS.px), style.LetterSpacing(bodyTracking)), 0).Width
 }
 
 // artistWidths are the names' widths, as emphasized for highlight, and the
@@ -664,12 +665,13 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 		x += sep + names[shown]
 		shown++
 	}
-	tail := artistsTailNone
-	switch {
-	case x+sep+ell <= avail+slack:
+	// A line that was cut always says so: where the first name leaves no
+	// room even for "…", the name gives up its end to it, as it shrinks
+	// (aria.fm-5ne8: wider word spaces made "Somewhere Far Away Forever"
+	// fill a palette row's line exactly, and the cut went unmarked).
+	tail := artistsTailBare
+	if x+sep+ell <= avail+slack {
 		tail = artistsTailComma
-	case x+ell <= avail+slack:
-		tail = artistsTailBare
 	}
 	return artistsFit{shown, tail}
 }

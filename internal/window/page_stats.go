@@ -195,7 +195,7 @@ func (s *Shell) statsHover(states func(k *theme.Tokens) style.Attr) style.Attr {
 // statsMeasure is the width of one line of text in the app's sans at px
 // and weight (0 for the body's), in the body's tracking.
 func statsMeasure(text string, px float32, weight int) float32 {
-	st := style.Of(style.Font(fontSans), style.FontSize(px), style.LetterSpacing(bodyTracking))
+	st := style.Of(style.Font(fontFor(px)), style.FontSize(px), style.LetterSpacing(bodyTracking))
 	if weight != 0 {
 		st = style.Of(st, style.FontWeight(style.Weight(weight)))
 	}
