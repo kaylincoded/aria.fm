@@ -716,13 +716,22 @@ func TestAGenresStatsKeepTheirRoom(t *testing.T) {
 func TestAGenresPageIsInThePagesOrder(t *testing.T) {
 	s, tt, f := genrePage(t, 1280, "emo")
 	tap(t, tt, "All time")
-	artist := genreNow(t, s, tt, f, "emo").Artists[0]
+	before := genreNow(t, s, tt, f, "emo")
+	artist := before.Artists[0]
+	// An hour longer than any track of the genre: the fixture's longest
+	// comes to about 20 hours, and a fixed 20 left the test to a margin
+	// that flipped in CI (aria.fm-at6u).
+	var longest int64
+	for _, it := range before.Tracks {
+		longest = max(longest, it.Ms)
+	}
+	long := longest + 3_600_000
 	log, err := f.statsLog()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: long, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)
