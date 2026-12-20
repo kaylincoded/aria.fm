@@ -39,7 +39,7 @@ check "an unknown flag is a usage error" "$rc" "2"
 
 # The lock guard is red-provable for free: the lock is free right now,
 # which is the condition it refuses on.
-for rig in outage soak transport cachecap lyrics; do
+for rig in outage soak transport cachecap lyrics playshape; do
   out=$(ARIA_LIVE_LOCK="$TMP/free.lock" bash "$SCRIPT" "$rig" --out "$TMP/never-$rig" 2>&1); rc=$?
   check "$rig: refuses when the live lock is not held" "$rc" "2"
   has "$rig: says which lock and how to take it" "$out" "live lock is NOT held"
@@ -47,7 +47,7 @@ for rig in outage soak transport cachecap lyrics; do
 done
 
 # ---------------------------------------------------------------- replay ---
-for rig in outage soak transport cachecap lyrics; do
+for rig in outage soak transport cachecap lyrics playshape; do
   cp -r "$DATA/$rig-pass" "$TMP/$rig-pass"
   out=$(bash "$SCRIPT" "$rig" --replay "$TMP/$rig-pass" 2>&1); rc=$?
   check "$rig: a recorded passing run passes" "$rc" "0"
@@ -59,6 +59,8 @@ for rig in outage soak transport cachecap lyrics; do
   check "$rig: a recorded failing run fails with 1" "$rc" "1"
   has "$rig: says FAIL" "$out" "VERDICT: FAIL"
 done
+out=$(bash "$SCRIPT" playshape --replay "$TMP/playshape-fail" 2>&1)
+has "playshape: a refused bare list names its status" "$out" "HTTP 403"
 out=$(bash "$SCRIPT" soak --replay "$TMP/soak-fail" 2>&1)
 has "soak: the swallow is named as such" "$out" "the swallow, observed"
 out=$(bash "$SCRIPT" outage --replay "$TMP/nowhere" 2>&1); rc=$?
@@ -96,7 +98,7 @@ out=$(bash "$SCRIPT" outage --dry-run 2>&1)
 has "outage cuts the Web API too unless told otherwise" "$out" "mode all"
 
 # --------------------------------------------------------------- dry run ---
-for rig in outage soak transport cachecap lyrics; do
+for rig in outage soak transport cachecap lyrics playshape; do
   out=$(bash "$SCRIPT" "$rig" --dry-run 2>&1); rc=$?
   check "$rig: the dry run decides the bundled recording" "$rc" "0"
   has "$rig: and prints the steps first" "$out" "dry run: nothing is started"

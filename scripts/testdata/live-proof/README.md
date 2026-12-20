@@ -2,7 +2,7 @@
 
 One directory per rig and outcome, `<rig>-pass` and `<rig>-fail`, each in
 the exact formats a real run of `scripts/live-proof-run.sh <rig>` leaves:
-`run.json`, `rig.jsonl` (the app's `$ARIA_RIG_LOG`), and for the audio rigs
+`run.json`, `rig.jsonl` (the app's `$ARIA_RIG_LOG`; the play-shape rig writes `shapes.jsonl` from its own driver, `cmd/play-shape`, instead), and for the audio rigs
 `rms.txt` (ffmpeg's ametadata dump of `audio.wav`) and `rms-live.jsonl`
 (`live-proof rms`), plus the `aria.log` slices and `settings.json`
 snapshots the rig reads.
@@ -21,6 +21,7 @@ the defect its rig exists to catch:
 | transport-fail | a capture that does not hear the app: volume 0 is not silent, the ladder moves nothing |
 | cachecap-fail | Apply toasted and restarted, and the disk and the new session kept the old cap |
 | lyrics-fail | lines arrived and drew, and they are not the track's |
+| playshape-fail | a bare list of tracks refused with 403 "Restriction violated" and nothing played (aria.fm-4n0l) |
 
 They sit under `scripts/` rather than beside the Go code because they carry
 the provider's URIs and banner text verbatim, as the app writes them.

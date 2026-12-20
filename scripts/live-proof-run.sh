@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # live-proof-run.sh — the native app's live proof rigs, recorded and decided
-# (aria.fm-i24e.12). One script, five rigs:
+# (aria.fm-i24e.12). One script, six rigs:
 #
 #   outage     a network cut mid-playback: the unreachable strip within ~15s
 #              of the cut, cleared when the network returns, the readout
@@ -12,6 +12,13 @@
 #   cachecap   Preferences ▸ Cache ▸ Apply really changes the cap (aria.fm-80l)
 #   lyrics     the backend returns lyrics for a real track and the view renders
 #              them (aria.fm-ota, aria.fm-b1h)
+#   playshape  every shape of play the app sends starts the track it should on
+#              the real player: album, album+offset, playlist+offset, artist,
+#              list, list+offset, lone track, Liked Songs+offset, station,
+#              radio, autoplay, resume (aria.fm-9soz; a release gate,
+#              docs/RELEASING.md step 0). No one at the keyboard: its driver,
+#              cmd/play-shape, opens the app without its window and sends each
+#              shape through the App method a click calls.
 #
 # A RUN (always under the lock; the account, the device and the profile are
 # shared by every checkout):
@@ -25,6 +32,7 @@
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh transport [--dwell 8]
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh cachecap [--target-gib 23]
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh lyrics
+#   scripts/live-lock.sh -- scripts/live-proof-run.sh playshape [--within 15]
 #
 # It starts build/bin/aria-fm with $ARIA_RIG_LOG set (the app's rig log:
 # events, the calls the window makes, and what each frame drew), waits for
@@ -53,9 +61,9 @@ cd "$ROOT" || exit 1
 
 RIG="${1:-}"
 case "$RIG" in
-  outage|soak|transport|cachecap|lyrics) shift ;;
-  -h|--help|help) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) echo "live-proof-run: the first argument is the rig: outage, soak, transport, cachecap or lyrics" >&2; exit 2 ;;
+  outage|soak|transport|cachecap|lyrics|playshape) shift ;;
+  -h|--help|help) sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "live-proof-run: the first argument is the rig: outage, soak, transport, cachecap, lyrics or playshape" >&2; exit 2 ;;
 esac
 
 OUT=""
@@ -66,6 +74,7 @@ MINUTES=62
 DWELL=8
 TARGET_GIB=23
 TITLE="bohemian rhapsody"; OPENING="is this the real life"
+WITHIN=15
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
@@ -80,6 +89,7 @@ while [ $# -gt 0 ]; do
     --target-gib) TARGET_GIB="$2"; shift 2 ;;
     --title) TITLE="$2"; shift 2 ;;
     --opening) OPENING="$2"; shift 2 ;;
+    --within) WITHIN="$2"; shift 2 ;;
     *) echo "live-proof-run: unexpected argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -130,6 +140,19 @@ EOF
   3. You press Apply. The rig waits for the restart and copies it once more.
 EOF
     ;;
+    playshape) cat <<EOF
+  1. cmd/play-shape opens aria.fm without its window (internal/boot) and
+     waits for a signed-in, connected session. Nothing is asked of you.
+  2. It turns shuffle off and sends each shape through the app's own play
+     call, giving the player ${WITHIN}s to start the expected track:
+     album, album+offset, playlist+offset, artist, artist+offset (a
+     question only), list, list+offset, lone, library+offset, station,
+     radio, autoplay, resume. About three minutes of music on the account.
+  3. The material is the account's own: first saved album, first owned
+     playlist, first followed artist, first liked songs. The plays are
+     not written to the listening history.
+EOF
+    ;;
     lyrics) cat <<EOF
   1. The app starts.
   2. You search for "${TITLE}", play it, let it run about 12s, and click
@@ -160,7 +183,11 @@ if [ "$MODE_RUN" = dry ]; then
   for t in "${need[@]}"; do
     if command -v "$t" >/dev/null; then note "ok       $t"; else note "MISSING  $t"; missing=1; fi
   done
-  [ -x "$ROOT/build/bin/aria-fm" ] && note "ok       build/bin/aria-fm" || note "MISSING  build/bin/aria-fm (scripts/fetch-librespot-ffi.sh linux && go build -o build/bin/aria-fm ./cmd/aria.fm)"
+  if [ "$RIG" = playshape ]; then
+    [ -x "$ROOT/build/bin/play-shape" ] && note "ok       build/bin/play-shape" || note "(build/bin/play-shape is built at the start of a real run)"
+  else
+    [ -x "$ROOT/build/bin/aria-fm" ] && note "ok       build/bin/aria-fm" || note "MISSING  build/bin/aria-fm (scripts/fetch-librespot-ffi.sh linux && go build -o build/bin/aria-fm ./cmd/aria.fm)"
+  fi
   if [ "$RIG" = outage ]; then
     [ -x /usr/local/sbin/aria-netcut ] && note "ok       /usr/local/sbin/aria-netcut" || note "MISSING  /usr/local/sbin/aria-netcut (install scripts/netcut.sudoers as it says)"
   fi
@@ -185,9 +212,13 @@ fi
 APP="$ROOT/build/bin/aria-fm"
 APPLOG="${XDG_CONFIG_HOME:-$HOME/.config}/aria.fm/logs/aria.log"
 SETTINGS="${XDG_CONFIG_HOME:-$HOME/.config}/aria.fm/settings.json"
-[ -x "$APP" ] || die "no $APP (build it: scripts/fetch-librespot-ffi.sh linux && go build -o build/bin/aria-fm ./cmd/aria.fm)"
-for t in jq busctl; do command -v "$t" >/dev/null || die "$t is required"; done
-[ -t 0 ] || [ -r /dev/tty ] || die "a run asks you to do things: it needs a terminal"
+if [ "$RIG" != playshape ]; then
+  [ -x "$APP" ] || die "no $APP (build it: scripts/fetch-librespot-ffi.sh linux && go build -o build/bin/aria-fm ./cmd/aria.fm)"
+  for t in jq busctl; do command -v "$t" >/dev/null || die "$t is required"; done
+  [ -t 0 ] || [ -r /dev/tty ] || die "a run asks you to do things: it needs a terminal"
+else
+  command -v jq >/dev/null || die "jq is required"
+fi
 
 # A running copy holds the single-instance lock: the app this rig starts would
 # hand over to it and exit, and the run would record nothing.
@@ -205,6 +236,27 @@ jq -n --arg rig "$RIG" --argjson t "$STARTED" --arg c "$(git -C "$ROOT" rev-pars
 
 # run_set KEY JSON — set a field of run.json.
 run_set() { local tmp; tmp="$(mktemp)"; jq --argjson v "$2" ".$1 = \$v" "$OUT/run.json" > "$tmp" && mv "$tmp" "$OUT/run.json"; }
+
+# ------------------------------------------------------- the play shapes ---
+# No window, no person: the driver opens the app itself and sends each shape.
+if [ "$RIG" = playshape ]; then
+  DRIVER="$ROOT/build/bin/play-shape"
+  go build -o "$DRIVER" ./cmd/play-shape || { run_set error '"could not build cmd/play-shape"'; die "could not build $DRIVER"; }
+  say "playshape — sending every play shape through the app"
+  plan
+  LOGOFF=0
+  [ -f "$APPLOG" ] && LOGOFF=$(stat -c %s "$APPLOG")
+  "$DRIVER" -out "$OUT" -within "${WITHIN}s" 2>&1 | tee "$OUT/driver.out"
+  DRC=${PIPESTATUS[0]}
+  [ -f "$APPLOG" ] && tail -c +"$((LOGOFF + 1))" "$APPLOG" > "$OUT/app.log" 2>/dev/null
+  run_set ended_at "$(now)"
+  [ "$DRC" = 0 ] || run_set error "$(jq -Rn --arg e "the driver exited $DRC (see driver.out)" '$e')"
+  say "deciding"
+  "$BIN" playshape "$OUT"
+  RC=$?
+  note "everything is in $OUT"
+  exit "$RC"
+fi
 # phase NAME FROM TO — append a phase.
 phase() { local tmp; tmp="$(mktemp)"; jq --arg n "$1" --argjson f "$2" --argjson t "$3" '.phases += [{name: $n, from: $f, to: $t}]' "$OUT/run.json" > "$tmp" && mv "$tmp" "$OUT/run.json"; }
 fail_run() { run_set error "$(jq -Rn --arg e "$1" '$e')"; printf '\nlive-proof-run: %s\n' "$1" >&2; exit 3; }

@@ -173,6 +173,21 @@ place to find out.
 - [ ] The MacBook is awake and reachable: `ssh -p 2222 macbook.local true`.
 - [ ] For steps 13–14: the AUR SSH key is loaded in `ssh-agent`, and
       `copr-cli` is authenticated (`~/.config/copr`).
+- [ ] **Every play shape still plays on the real player** (aria.fm-9soz).
+      Quit aria.fm first (the rig takes the single-instance device), then:
+
+      ```bash
+      scripts/live-lock.sh -- scripts/live-proof-run.sh playshape
+      ```
+
+      It needs a signed-in account and no one at the keyboard: about three
+      minutes of music from the account's own library, each shape sent
+      through the App call a click makes, each judged on the track the
+      player started. `VERDICT: PASS` or no tag. A failing shape names the
+      Web API status and the player's own error; that is the finding, not
+      a flake to rerun past. It exists because 0.9.0 shipped a bare-list
+      play the service had stopped accepting, and every test passed
+      against a fake that accepts anything (aria.fm-4n0l).
 
 A dry run costs nothing and needs no key — do it before you commit to a tag:
 

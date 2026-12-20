@@ -14,6 +14,7 @@
 //	live-proof transport DIR
 //	live-proof cachecap  DIR
 //	live-proof lyrics    DIR
+//	live-proof playshape DIR
 //	live-proof rms       [-t0 MS] < raw-s16le > rms.jsonl
 //	live-proof await     -in rig.jsonl -for COND [-since MS] [-timeout 60s]
 package main
@@ -33,6 +34,7 @@ const usage = `live-proof — decide a recorded live proof run (aria.fm-i24e.12)
   live-proof transport DIR
   live-proof cachecap  DIR
   live-proof lyrics    DIR
+  live-proof playshape DIR
   live-proof rms       [-t0 MS] [-rate 48000] [-channels 2] < raw.s16le
   live-proof await     -in rig.jsonl -for COND [-since MS] [-timeout 60s]
 
@@ -66,6 +68,8 @@ func main() {
 		err = runCacheCap(args)
 	case "lyrics":
 		err = runLyrics(args)
+	case "playshape":
+		err = runPlayShape(args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return

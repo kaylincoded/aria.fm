@@ -165,3 +165,25 @@ func TestReplayLyrics(t *testing.T) {
 		t.Errorf("the halves: ota=%v b1h=%v", v["ota"], v["b1h"])
 	}
 }
+
+func TestReplayPlayShape(t *testing.T) {
+	dir := fixture(t, "playshape-pass")
+	if err := runPlayShape([]string{dir}); err != nil {
+		t.Fatalf("every shape played its track: %v", err)
+	}
+	if v := verdictOf(t, dir); v["pass"] != true {
+		t.Errorf("verdict %v", v["why"])
+	}
+	dir = fixture(t, "playshape-fail")
+	if err := runPlayShape([]string{dir}); err != errFailed {
+		t.Fatalf("a refused bare list (aria.fm-4n0l): %v", err)
+	}
+	v := verdictOf(t, dir)
+	why, _ := v["why"].([]any)
+	if v["pass"] != false || len(why) != 2 || !strings.Contains(why[0].(string), "HTTP 403") {
+		t.Errorf("verdict %v", why)
+	}
+	if err := runPlayShape([]string{t.TempDir()}); err == nil || err == errFailed {
+		t.Errorf("a directory with no run in it: %v", err)
+	}
+}

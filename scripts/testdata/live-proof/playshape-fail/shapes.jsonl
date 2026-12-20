@@ -1,0 +1,40 @@
+{"t":1794740005000,"k":"shape","shape":"album","call":"Play","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture01"},"ms":380}
+{"t":1794740006300,"k":"state","playing":true,"track":"spotify:track:fixture01","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740006400,"k":"player","event":"player:playing","track":"spotify:track:fixture01"}
+{"t":1794740011000,"k":"shape","shape":"album+offset","call":"Play","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture03"},"ms":380}
+{"t":1794740012300,"k":"state","playing":true,"track":"spotify:track:fixture03","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740012400,"k":"player","event":"player:playing","track":"spotify:track:fixture03"}
+{"t":1794740017000,"k":"shape","shape":"playlist+offset","call":"Play","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture11"},"ms":380}
+{"t":1794740018300,"k":"state","playing":true,"track":"spotify:track:fixture11","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740018400,"k":"player","event":"player:playing","track":"spotify:track:fixture11"}
+{"t":1794740023000,"k":"shape","shape":"artist","call":"Play","required":true,"within_ms":15000,"expect":{"artist":"spotify:artist:fixtureartist"},"ms":380}
+{"t":1794740024300,"k":"state","playing":true,"track":"spotify:track:fixture21","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740024400,"k":"player","event":"player:playing","track":"spotify:track:fixture21"}
+{"t":1794740029000,"k":"shape","shape":"artist+offset","call":"Play","required":false,"within_ms":15000,"expect":{"track":"spotify:track:fixture22"},"ms":380}
+{"t":1794740030300,"k":"state","playing":true,"track":"spotify:track:fixture21","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740030400,"k":"player","event":"player:playing","track":"spotify:track:fixture21"}
+{"t":1794740035000,"k":"shape","shape":"list","call":"Play","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture21"},"ms":380,"err":"403 Forbidden: Restriction violated","status":403}
+{"t":1794740035600,"k":"event","event":"connect:error","text":"context resolve failed"}
+{"t":1794740052000,"k":"shape","shape":"list+offset","call":"Play","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture23"},"ms":380,"err":"403 Forbidden: Restriction violated","status":403}
+{"t":1794740069000,"k":"shape","shape":"lone","call":"Play","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture31"},"ms":380}
+{"t":1794740070300,"k":"state","playing":true,"track":"spotify:track:fixture31","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740070400,"k":"player","event":"player:playing","track":"spotify:track:fixture31"}
+{"t":1794740075000,"k":"shape","shape":"library+offset","call":"PlayFromLibrary","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture32"},"ms":380}
+{"t":1794740076300,"k":"state","playing":true,"track":"spotify:track:fixture32","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740076400,"k":"player","event":"player:playing","track":"spotify:track:fixture32"}
+{"t":1794740081000,"k":"shape","shape":"station","call":"PlayStation","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture42"},"ms":380}
+{"t":1794740082300,"k":"state","playing":true,"track":"spotify:track:fixture42","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740082400,"k":"player","event":"player:playing","track":"spotify:track:fixture42"}
+{"t":1794740087000,"k":"shape","shape":"radio","call":"StartRadio","required":true,"within_ms":15000,"expect":{"event":"radio:started"},"ms":380}
+{"t":1794740087900,"k":"event","event":"radio:started"}
+{"t":1794740088400,"k":"state","playing":true,"track":"spotify:track:fixture41","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740088500,"k":"player","event":"player:playing","track":"spotify:track:fixture41"}
+{"t":1794740093000,"k":"shape","shape":"autoplay","call":"Play","required":true,"within_ms":30000,"expect":{"event":"autoplay:started","not":"spotify:track:fixture31"},"ms":380}
+{"t":1794740093800,"k":"state","playing":true,"track":"spotify:track:fixture31","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740093900,"k":"player","event":"player:playing","track":"spotify:track:fixture31"}
+{"t":1794740100500,"k":"event","event":"autoplay:started"}
+{"t":1794740101100,"k":"state","playing":true,"track":"spotify:track:fixture51","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740101200,"k":"player","event":"player:playing","track":"spotify:track:fixture51"}
+{"t":1794740105000,"k":"shape","shape":"resume","call":"Resume","required":true,"within_ms":15000,"expect":{"track":"spotify:track:fixture51"},"ms":380}
+{"t":1794740105600,"k":"state","playing":true,"track":"spotify:track:fixture51","artists":["spotify:artist:fixtureartist"]}
+{"t":1794740105700,"k":"player","event":"player:playing","track":"spotify:track:fixture51"}
