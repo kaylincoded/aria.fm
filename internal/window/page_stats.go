@@ -1287,7 +1287,7 @@ func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
 	s.anchorable("stats-card:"+key, b)
 	if id != "" {
-		b.Style(style.Cursor(style.CursorPointer))
+		b.Style(style.Cursor(style.CursorPointer)).Group()
 		b.OnClick(s.act(func() { s.navStatsArtist(it.Ref) }))
 		s.onRightClick(b, func(at ui.Point) {
 			if ar := s.statsArtistOf(id); ar != nil {
@@ -1296,6 +1296,9 @@ func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 		})
 	}
 	b.Children(func() {
+		if id != "" {
+			s.statsCardHover()
+		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			s.statsCover(func() string {
 				if ar := s.statsArtistOf(id); ar != nil {
@@ -1308,13 +1311,28 @@ func (s *Shell) statsArtist(key string, it *history.TopItem, lines func()) {
 	})
 }
 
+// statsCardHover is a Stats card's answer to the pointer: the Library
+// cards' panel behind the tile (albumCard, aria.fm-x8xt), reaching
+// statsHoverPad past it. It is a layer of its own, placed out of the flow,
+// so the card's box, and the grid, stay as they were. Made first among the
+// card's children, it is drawn behind them; the card is the group whose
+// hover shows it.
+func (s *Shell) statsCardHover() {
+	k := &s.k
+	ui.Box().Key("hover").Style(style.Position(style.Absolute), style.Top(-statsHoverPad), style.Left(-statsHoverPad), style.Right(-statsHoverPad), style.Bottom(-statsHoverPad),
+		style.Radius(rounded), s.themed(func() style.Attr { return style.GroupHover(style.Background(theme.WithAlpha(k.Secondary, 0.4))) }))
+}
+
+// statsHoverPad is how far the hover panel reaches past a card's tile.
+const statsHoverPad = 8
+
 // statsAlbumCard is one of the top albums.
 func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) {
 	id := refID(it.Ref)
 	b := ui.ButtonBase().Key("stats-album-" + itoa(rank)).Style(style.Justify(style.Start)).Label(it.Name).Disabled(id == "").DimDisabled(false)
 	s.anchorable("stats-album:"+itoa(rank), b)
 	if id != "" {
-		b.Style(style.Cursor(style.CursorPointer))
+		b.Style(style.Cursor(style.CursorPointer)).Group()
 		b.OnClick(s.act(func() {
 			if al := s.statsAlbum(id); al != nil {
 				s.hintAlbum(al)
@@ -1328,6 +1346,9 @@ func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) 
 		})
 	}
 	b.Children(func() {
+		if id != "" {
+			s.statsCardHover()
+		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			s.statsCover(func() string {
 				if al := s.statsAlbum(id); al != nil {
