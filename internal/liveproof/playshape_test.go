@@ -129,3 +129,18 @@ func TestShapeLinesReadBackInTimeOrderAndRedacted(t *testing.T) {
 		t.Errorf("order %+v", lines)
 	}
 }
+
+func TestAPlayInTheCallsOwnMillisecondBelongsToTheCall(t *testing.T) {
+	// The driver writes the shape after its call returns, so the player's
+	// line for a resume that played at once comes first in the file.
+	in := `{"t":9000,"k":"player","event":"player:playing","track":"t:1"}
+{"t":9000,"k":"shape","shape":"resume","call":"Resume","required":true,"expect":{"track":"t:1"}}
+`
+	lines, _, err := ReadShapes(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := DecidePlayShapes(lines); !v.Pass {
+		t.Errorf("a resume that played in its own millisecond failed: %q", v.Why)
+	}
+}

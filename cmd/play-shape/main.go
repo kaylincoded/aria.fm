@@ -54,6 +54,7 @@ type recorder struct {
 	paused   string // the track the player last paused on
 	playing  chan string
 	pausedCh chan string
+	events   chan string
 }
 
 func (r *recorder) Emit(ev app.Event) {
@@ -90,6 +91,7 @@ func (r *recorder) Emit(ev app.Event) {
 		}
 	case app.RadioStarted, app.AutoplayStarted, app.PlaybackHeld, app.ExplicitSkipped:
 		r.sink.Write(liveproof.ShapeLine{K: liveproof.ShapeKindEvent, Event: ev.EventName()})
+		nonBlocking(r.events, ev.EventName())
 	}
 }
 
@@ -141,6 +143,7 @@ func (s *shapes) send(name, call string, required bool, within time.Duration, e 
 		within = s.within
 	}
 	drain(s.rec.playing)
+	drain(s.rec.events)
 	start := time.Now()
 	l := liveproof.ShapeLine{T: start.UnixMilli(), K: liveproof.ShapeKindShape, Shape: name, Call: call,
 		Required: required, WithinMs: within.Milliseconds(), Expect: &e}
@@ -159,7 +162,7 @@ func (s *shapes) send(name, call string, required bool, within time.Duration, e 
 		mark = "call failed: " + l.Err
 	}
 	fmt.Printf("  %-18s %s %s\n", name, call, mark)
-	got, ok := awaitOn(s.rec.playing, e.Track, within-time.Since(start))
+	got, ok := s.awaitExpected(e, within-time.Since(start))
 	switch {
 	case ok:
 		fmt.Printf("  %-18s the player started %s\n", "", got)
@@ -167,6 +170,35 @@ func (s *shapes) send(name, call string, required bool, within time.Duration, e 
 		fmt.Printf("  %-18s nothing expected started within %s\n", "", within)
 	}
 	time.Sleep(2 * time.Second)
+}
+
+// awaitExpected paces the run: it waits until the player has done what the
+// shape expects, as far as the driver can tell, or the window passes. It
+// decides nothing (live-proof does, from the log), but moving on early
+// cuts a shape short: an autoplay shape left two seconds instead of the
+// six its track has to run was paused before it could run out.
+func (s *shapes) awaitExpected(e liveproof.Expect, within time.Duration) (string, bool) {
+	if e.Event == "" {
+		return awaitOn(s.rec.playing, e.Track, within)
+	}
+	deadline := time.After(within)
+	var played string
+	evented := false
+	for {
+		if evented && played != "" {
+			return played, true
+		}
+		select {
+		case name := <-s.rec.events:
+			evented = evented || name == e.Event
+		case got := <-s.rec.playing:
+			if e.Not == "" || got != e.Not {
+				played = got
+			}
+		case <-deadline:
+			return played, false
+		}
+	}
 }
 
 func (s *shapes) skip(name string, required bool, why string) {
@@ -197,7 +229,7 @@ func run() error {
 		return err
 	}
 	defer func() { _ = sink.Close() }()
-	rec := &recorder{sink: sink, playing: make(chan string, 64), pausedCh: make(chan string, 8)}
+	rec := &recorder{sink: sink, playing: make(chan string, 64), pausedCh: make(chan string, 8), events: make(chan string, 16)}
 
 	a, _, err := boot.Open()
 	if err != nil {

@@ -244,11 +244,10 @@ if [ "$RIG" = playshape ]; then
   go build -o "$DRIVER" ./cmd/play-shape || { run_set error '"could not build cmd/play-shape"'; die "could not build $DRIVER"; }
   say "playshape — sending every play shape through the app"
   plan
-  LOGOFF=0
-  [ -f "$APPLOG" ] && LOGOFF=$(stat -c %s "$APPLOG")
+  # Windowless, the app logs to stderr, not aria.log: driver.out is the
+  # run's app log, Web API statuses and the player's errors included.
   "$DRIVER" -out "$OUT" -within "${WITHIN}s" 2>&1 | tee "$OUT/driver.out"
   DRC=${PIPESTATUS[0]}
-  [ -f "$APPLOG" ] && tail -c +"$((LOGOFF + 1))" "$APPLOG" > "$OUT/app.log" 2>/dev/null
   run_set ended_at "$(now)"
   [ "$DRC" = 0 ] || run_set error "$(jq -Rn --arg e "the driver exited $DRC (see driver.out)" '$e')"
   say "deciding"

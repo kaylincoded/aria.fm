@@ -162,7 +162,16 @@ func ReadShapes(r io.Reader) ([]ShapeLine, int, error) {
 		}
 		out = append(out, l)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].T < out[j].T })
+	// A shape's line is written once its call returns, stamped with when the
+	// call began; what the player did in the same millisecond belongs to it,
+	// so on a tie the shape comes first.
+	opens := func(l ShapeLine) bool { return l.K == ShapeKindShape || l.K == ShapeKindSkip }
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].T != out[j].T {
+			return out[i].T < out[j].T
+		}
+		return opens(out[i]) && !opens(out[j])
+	})
 	return out, bad, sc.Err()
 }
 
