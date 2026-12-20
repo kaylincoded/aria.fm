@@ -516,7 +516,7 @@ func (s *Shell) focusTheme() {
 		*t = *ui.DarkTheme()
 		t.FontSize = size
 		t.Font, t.Text, t.Background = fontSans, k.Foreground, k.Background
-		t.Focus = theme.WithAlpha(k.Ring, 0.6)
+		t.Focus = focusColor(k)
 		t.Inverse, t.InverseText = k.Foreground, k.Background
 		t.Scrollbar = k.Border
 		t.TextMuted = theme.WithAlpha(k.MutedForeground, 0.6)
@@ -525,6 +525,11 @@ func (s *Shell) focusTheme() {
 		c.SetTheme(t)
 	})
 }
+
+// focusColor is the keyboard focus ring's color: the theme's ring, whole.
+// At 60% it was 2.5:1 on the default dark ground, under the 3:1 a focus
+// indicator needs (WCAG 1.4.11, 2.4.7; aria.fm-sqdo).
+func focusColor(k *theme.Tokens) style.Color { return k.Ring }
 
 // sidebarPageNeed is the least room the labeled sidebar leaves the page:
 // what it leaves at the md breakpoint, where an "auto" sidebar folds.
