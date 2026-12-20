@@ -8,15 +8,22 @@ import (
 	"image/png"
 )
 
+// MaxScreenshotSide is the widest or tallest screenshot report.aria.fm takes
+// (src/png.ts in the report service).
+const MaxScreenshotSide = 4096
+
 // FitScreenshot returns the window's PNG as it is when it is within max
-// bytes, or halved until it is: a HiDPI window full of artwork can pass the
-// service's 3 MB (aria.fm-gxdu.6). Halving averages each 2×2 block, so text
-// stays readable as far as it can.
+// bytes and MaxScreenshotSide on each side, or halved until it is: a HiDPI
+// window full of artwork can pass the service's 3 MB (aria.fm-gxdu.6), and a
+// 5K one is too wide for it however small it compresses (aria.fm-gxdu.8.6).
+// Halving averages each 2×2 block, so text stays readable as far as it can.
 func FitScreenshot(pngData []byte, max int) ([]byte, error) {
-	if len(pngData) <= max {
-		if _, err := png.DecodeConfig(bytes.NewReader(pngData)); err != nil {
-			return nil, err
-		}
+	cfg, err := png.DecodeConfig(bytes.NewReader(pngData))
+	if err != nil {
+		return nil, err
+	}
+	fits := func(w, h, n int) bool { return n <= max && w <= MaxScreenshotSide && h <= MaxScreenshotSide }
+	if fits(cfg.Width, cfg.Height, len(pngData)) {
 		return pngData, nil
 	}
 	src, err := png.Decode(bytes.NewReader(pngData))
@@ -31,7 +38,7 @@ func FitScreenshot(pngData []byte, max int) ([]byte, error) {
 		if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&b, img); err != nil {
 			return nil, err
 		}
-		if b.Len() <= max {
+		if fits(img.Bounds().Dx(), img.Bounds().Dy(), b.Len()) {
 			return b.Bytes(), nil
 		}
 	}
