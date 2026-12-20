@@ -14,10 +14,18 @@ type nowPlaying struct {
 	// lastPlayerEvent is when librespot last said it paused or played,
 	// which opens playerAuthority's window.
 	lastPlayerEvent time.Time
-	track           *types.Track
-	playing         bool
-	shuffle         bool
-	repeat          string // "off" | "context" | "track"
+	// loading is the song the player said it is loading and has not yet
+	// played or given up on, since loadingAt; the bar shows it loading,
+	// its clock held, whatever the polls say (aria.fm-a3xu).
+	loading   string
+	loadingAt time.Time
+	// loadShown is whether the bar shows the load yet: one the player
+	// settles within loadShowAfter never shows (revealLoad).
+	loadShown bool
+	track     *types.Track
+	playing   bool
+	shuffle   bool
+	repeat    string // "off" | "context" | "track"
 	// shuffleChosen and repeatChosen are when the listener last set each,
 	// which opens modeAuthority's window over the polls.
 	shuffleChosen, repeatChosen time.Time
@@ -94,10 +102,35 @@ func keepChosen[T comparable](local, polled T, chosen *time.Time, at time.Time) 
 	return polled
 }
 
+// loadingMax is how long a load the player never settled is believed: an
+// event lost on the way leaves the bar to the polls again after it.
+const loadingMax = 20 * time.Second
+
+// isLoading reports whether the player is loading a song at at.
+func (s *nowPlaying) isLoading(at time.Time) bool {
+	return s.loading != "" && at.Sub(s.loadingAt) < loadingMax
+}
+
+// playerLoading takes the player's word that it is loading uri: not
+// playing yet, whatever the Web API says, and the clock held.
+func (s *nowPlaying) playerLoading(uri string, at time.Time) {
+	s.loading, s.loadingAt = uri, at
+	if s.track == nil {
+		return
+	}
+	s.playing = false
+	s.clk = s.clk.setRunning(false, at, float64(s.track.DurationMs))
+}
+
+// loadSettled ends a load the player gave up on (player:unavailable).
+func (s *nowPlaying) loadSettled() { s.loading, s.loadShown = "", false }
+
 // playerEvent takes librespot's player:paused or player:playing: the
-// player itself, at once, where a poll would take seconds to agree.
+// player itself, at once, where a poll would take seconds to agree. Either
+// settles a load.
 func (s *nowPlaying) playerEvent(playing bool, at time.Time) {
 	s.lastPlayerEvent = at
+	s.loadSettled()
 	if s.track == nil {
 		return
 	}
@@ -125,6 +158,19 @@ func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	// A different track is an identity change, not a disagreement: there
 	// is no drift to walk off, only a different song.
 	hard := s.track == nil || s.track.ID != ps.Item.ID
+	// While the player loads, the song is not playing, and a known song's
+	// clock stays where it is (aria.fm-a3xu).
+	if s.loading != "" && !s.isLoading(at) {
+		s.loadSettled() // never settled: the polls have the bar again
+	}
+	if s.isLoading(at) {
+		local := *ps
+		local.IsPlaying = false
+		if !hard {
+			local.ProgressMs = int(s.clk.read(at, float64(s.track.DurationMs)))
+		}
+		ps = &local
+	}
 	if hard {
 		s.liked = false
 	}

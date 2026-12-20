@@ -1,6 +1,7 @@
 package window
 
 import (
+	"encoding/json"
 	"reflect"
 	"time"
 
@@ -102,8 +103,19 @@ func listenAll() listenerTable {
 		e.s.sayBlocked(ev.Track.Name, blockedExplicit)
 	})
 	onPlayer(t, func(e *emitter, ev app.PlayerReported, _ time.Time) {
+		e.s.st.loadSettled()
 		e.s.playerUnavailable(ev.Data)
 	}, "player:unavailable")
+	// The player is loading a song: the bar shows it loading until the
+	// player plays it or gives up, however the polls read (aria.fm-a3xu).
+	onPlayer(t, func(e *emitter, ev app.PlayerReported, at time.Time) {
+		var p struct{ Kind, Track string }
+		if json.Unmarshal([]byte(ev.Data), &p) != nil || p.Kind != "loading" || p.Track == "" {
+			return
+		}
+		e.s.st.playerLoading(p.Track, at)
+		e.s.syncGlide(at)
+	}, "player:other")
 	// Song after song would not load, so App paused instead of letting the
 	// library skip on through the list (aria.fm-onez).
 	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {

@@ -78,6 +78,10 @@ type playingView struct {
 	// which shows a spinner; pendingPlay is what clears it (component_bar.go).
 	pendingPlayURI string
 	pendingPlay    pendingPlay
+	// loadSeen is the load revealLoad last armed its timer for, and
+	// loadRevealAt when that load shows (aria.fm-a3xu).
+	loadSeen     string
+	loadRevealAt time.Time
 	// askedTrack is the song a list row's play was last pressed for. The
 	// player can refuse it before any playback state or queue names it, and
 	// the toast still names it (aria.fm-aziy).
