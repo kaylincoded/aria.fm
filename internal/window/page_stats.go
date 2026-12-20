@@ -1372,8 +1372,13 @@ func (s *Shell) statsTracks(items []history.TopItem, n int, by history.Order) {
 	uris := statsTrackURIs(items)
 	items = items[:n]
 	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.layoutW()) }))
+	// Numbered down each column, then the next, as a ranked list reads
+	// (aria.fm-38dv): the cells fill by column, in as many rows as the
+	// longest column needs. The tree, and so Tab, stays 1 to n.
 	ui.Column().Key("stats-tracks").Style(
 		style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
+		style.Rows(func() style.TrackList { return style.Repeat((n+per.Get()-1)/per.Get(), style.FitContent()) }),
+		style.AutoFlow(style.FlowColumn),
 		style.GapX(func() float32 {
 			if per.Get() > 1 {
 				return 40
