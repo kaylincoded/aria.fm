@@ -289,3 +289,31 @@ func TestStatsGenre(t *testing.T) {
 		t.Errorf("no play log: %+v, %v; want ErrNoHistory", g, err)
 	}
 }
+
+// aria.fm-zb1b. An artist's page is asked of the play log, with the query
+// as given.
+func TestStatsArtist(t *testing.T) {
+	r := newHistoryRig(t)
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	for i, artist := range []string{"a", "b", "a"} {
+		if _, err := h.Record(history.Play{
+			Source: history.SourceApp, Provider: "test", PlayedAtMs: at.UnixMilli() + int64(i)*300_000, MsPlayed: 200_000,
+			TrackRef: "track:" + artist, TrackName: artist, Artists: []history.Artist{{Ref: "artist:" + artist, Name: artist}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := r.a.StatsArtist(history.ArtistQuery{ArtistRef: "artist:a", Now: at.AddDate(0, 1, 0), Loc: time.UTC})
+	if err != nil || p == nil || p.Name != "a" || p.Totals.Count != 2 || len(p.Tracks) != 1 || p.Own.Rank != 1 ||
+		p.Months[history.GenreMonths-2].Count != 2 {
+		t.Fatalf("a: %+v, %v; want its two plays, in the month before this one", p, err)
+	}
+	a, _, _, _ := lifecycleApp(t)
+	if p, err := a.StatsArtist(history.ArtistQuery{ArtistRef: "artist:a"}); !errors.Is(err, ErrNoHistory) || p != nil {
+		t.Errorf("no play log: %+v, %v; want ErrNoHistory", p, err)
+	}
+}

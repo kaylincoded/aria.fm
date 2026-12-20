@@ -261,27 +261,31 @@ func (s *Store) Genre(q GenreQuery) (GenrePage, error) {
 	if out.Tracks, err = s.TopTracks(f, q.By, q.Tracks, 0); err != nil {
 		return fail("tracks")
 	}
-	loc := q.Loc
-	if loc == nil {
-		loc = time.UTC
-	}
-	now := q.Now.In(loc)
-	// The first of the month eleven months before this one, to the first
-	// of the next.
-	first := time.Date(now.Year(), now.Month()-(GenreMonths-1), 1, 0, 0, 0, 0, loc)
-	months := Filter{
-		FromMs: first.UnixMilli(), ToMs: first.AddDate(0, GenreMonths, 0).UnixMilli(),
-		MinMsPlayed: CountedMs, Genre: q.Genre,
-	}
-	err = s.each(months, loc, func(at time.Time, ms int64) {
-		if i := (at.Year()-first.Year())*12 + int(at.Month()-first.Month()); i >= 0 && i < GenreMonths {
-			out.Months[i].add(ms)
-		}
-	})
-	if err != nil {
+	if out.Months, err = s.months(Filter{Genre: q.Genre}, q.Now, q.Loc); err != nil {
 		return fail("months")
 	}
 	return out, nil
+}
+
+// months is the counted plays f narrows to, month by month: the
+// GenreMonths that end with now's, by loc's calendar, the oldest first.
+// f's own bounds are not read. A nil loc is UTC.
+func (s *Store) months(f Filter, now time.Time, loc *time.Location) ([GenreMonths]Stat, error) {
+	var out [GenreMonths]Stat
+	if loc == nil {
+		loc = time.UTC
+	}
+	now = now.In(loc)
+	// The first of the month eleven months before this one, to the first
+	// of the next.
+	first := time.Date(now.Year(), now.Month()-(GenreMonths-1), 1, 0, 0, 0, 0, loc)
+	f.FromMs, f.ToMs, f.MinMsPlayed = first.UnixMilli(), first.AddDate(0, GenreMonths, 0).UnixMilli(), CountedMs
+	err := s.each(f, loc, func(at time.Time, ms int64) {
+		if i := (at.Year()-first.Year())*12 + int(at.Month()-first.Month()); i >= 0 && i < GenreMonths {
+			out[i].add(ms)
+		}
+	})
+	return out, err
 }
 
 // forgetGenres removes the genres of artists the history no longer has a
