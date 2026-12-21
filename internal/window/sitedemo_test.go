@@ -85,6 +85,10 @@ const (
 // the app's 13px text drawn at 32.
 const demoFocusMax = 2.5
 
+// demoClockJump is how far the app's clock may run past a frame's time
+// before the reel takes it as a jump (step) rather than catching up.
+const demoClockJump = 120 * time.Millisecond
+
 // demoScrollX is the left gutter of a page, in DIPs: right of the sidebar
 // rail (55), left of the panels and cards (80), on the artist and album
 // pages alike.
@@ -131,6 +135,10 @@ type demoReel struct {
 	// the app that keeps to the app's edges, so there is nothing to
 	// vignette.
 	camera bool
+	// ctx reads the window's clock, and t0 is when the reel's first frame
+	// began on it: frame n is drawn as the app is at t0 + n frames.
+	ctx *ui.Context
+	t0  time.Time
 }
 
 type demoSprite struct {
@@ -144,6 +152,13 @@ func newDemoReel(t *testing.T, tt *ui.Tester, out string) *demoReel {
 		t: t, tt: tt, pressed: -1, cursors: map[int]demoSprite{}, scale: demoScale,
 		frame: image.NewRGBA(image.Rect(0, 0, demoW*demoScale, demoH*demoScale)),
 	}
+	// The window's clock, through a context taken in one of its handlers.
+	if testShell == nil {
+		t.Fatal("demo: no shell to read the window's clock through")
+	}
+	testShell.post(func() { r.ctx = ui.Current() })
+	settle(tt)
+	r.t0 = r.ctx.Now()
 	r.open(out)
 	return r
 }
@@ -312,8 +327,25 @@ func (r *demoReel) rest(x, y float32) {
 // step moves the clock one frame on, lands what that frame started, and
 // writes it with the pointer over it.
 func (r *demoReel) step() {
-	r.tt.Advance(demoFrame)
-	settle(r.tt)
+	// The app is drawn as it is at this frame's time, on its own clock.
+	// Every frame the tester makes moves that clock 16ms (Frame), input
+	// included, so a frame runs only as many as bring it up to the
+	// frame's time: Advance(demoFrame) and a settle moved it 50ms or more
+	// a frame, and the app ran three times and more the video's speed
+	// (the caret blinked every 8 frames, not 32).
+	due := r.t0.Add(time.Duration(r.n+1) * demoFrame)
+	for r.ctx.Now().Add(demoFrame / 2).Before(due) {
+		settle(r.tt)
+	}
+	// What ran past it stays run: a push-in redraws the app at each new
+	// scale, and the covers it reloads land a frame each. Held back to
+	// the frame's time instead, the app would stand still, frozen, until
+	// the frames caught up (two seconds of "Searching…" in the palette's).
+	// A settle's own few frames past it are made up for by the next
+	// frame's running none; only a jump is taken as is.
+	if ahead := r.ctx.Now().Sub(due); ahead > demoClockJump {
+		r.t0 = r.t0.Add(ahead)
+	}
 	r.track()
 	v := r.view(r.n)
 	// The app drawn at the zoom: a DIP of the frame is demoScale pixels,
@@ -413,6 +445,35 @@ func (r *demoReel) scroll(dy float32, d time.Duration) {
 		r.tt.Scroll(ui.Point{X: demoScrollX, Y: r.y}, 0, float32(step))
 		r.step()
 	}
+}
+
+// scrollAt scrolls dy DIPs at x, y, as scroll does, with the drawn pointer
+// left where it is: for a list the frame shows while the pointer is out of
+// it (the Now playing panel, pushed in on).
+func (r *demoReel) scrollAt(x, y, dy float32, d time.Duration) {
+	n := max(1, demoFrames(d))
+	ease := func(t float64) float64 { return demoBezier(0.45, 0, 0.2, 1, t) }
+	for i := 1; i <= n; i++ {
+		step := float64(dy) * (ease(float64(i)/float64(n)) - ease(float64(i-1)/float64(n)))
+		r.tt.Scroll(ui.Point{X: x, Y: y}, 0, float32(step))
+		r.step()
+	}
+}
+
+// waitFor holds until something labeled or showing s shows, for at most
+// limit, and then for after more: for what the app loads, which on the
+// window's clock takes as long as it does in the app.
+func (r *demoReel) waitFor(s string, limit, after time.Duration) {
+	r.t.Helper()
+	for end := r.n + demoFrames(limit); ; r.step() {
+		if _, ok := r.tt.Find(s); ok {
+			break
+		}
+		if r.n >= end {
+			r.t.Fatalf("demo: nothing shows %q after %v", s, limit)
+		}
+	}
+	r.wait(after)
 }
 
 // typeText types s a key at a time, each followed by gap.
@@ -907,7 +968,7 @@ func TestSiteDemos(t *testing.T) {
 		barRight    = ui.Rect{X: 900, Y: 772, W: 460, H: 78}
 		panelCover  = ui.Rect{X: 1041, Y: 0, W: 319, H: 345}
 		panelLyrics = ui.Rect{X: 1041, Y: 345, W: 319, H: 235}
-		panelArtist = ui.Rect{X: 1041, Y: 575, W: 319, H: 200}
+		panelEnd    = ui.Rect{X: 1041, Y: 425, W: 319, H: 345} // scrolled to its end: the artist and the credits
 		panelList   = ui.Rect{X: 1041, Y: 0, W: 319, H: 340}
 	)
 
@@ -966,7 +1027,9 @@ func TestSiteDemos(t *testing.T) {
 			if !ok1 || !ok2 {
 				return nil
 			}
-			top, bottom := show.Y+show.H+2, open.Y-26
+			// The blur reaches 6 DIPs past this, so it starts 10 below
+			// Show lyrics, clear of its descenders.
+			top, bottom := show.Y+show.H+10, open.Y-26
 			return []ui.Rect{{X: panelCover.X + 22, Y: top, W: show.X + show.W - panelCover.X - 22, H: bottom - top}}
 		}
 		r.rest(1192, 690) // straight above the button, crossing no other on the way
@@ -981,14 +1044,23 @@ func TestSiteDemos(t *testing.T) {
 			t.Fatal("demo: the panel isn't showing")
 		}
 		r.focus(panelCover, 0)
-		r.glide(1200, 200, 650*time.Millisecond) // off the button, onto the cover
+		// Off the button and out of the frame, to the rail's empty middle:
+		// beside everything the panel's push-ins show, and over nothing
+		// that lights (a list row would, under it).
+		r.glide(28, 520, 800*time.Millisecond)
 		r.wait(1600 * time.Millisecond)
 		r.focus(panelLyrics, 0)
 		r.wait(3200 * time.Millisecond)
-		r.focus(panelArtist, 0)
-		r.wait(2400 * time.Millisecond)
+		// Down the panel to its end, the credits card whole; scrolled at
+		// the panel's scrollbar, where nothing lights.
+		r.focus(panelEnd, 0)
+		r.scrollAt(1354, 500, 400, 1300*time.Millisecond)
+		r.wait(2600 * time.Millisecond)
 		if !tt.HasText("About the artist") && !tt.HasText("ABOUT THE ARTIST") {
 			t.Error("demo: the panel's artist card isn't showing")
+		}
+		if !tt.HasText("John Shanks") {
+			t.Error("demo: the credits card doesn't show the song's producer")
 		}
 		r.still(filepath.Join(out, "shot-nowplaying.png"))
 		r.close()
@@ -1011,7 +1083,7 @@ func TestSiteDemos(t *testing.T) {
 		r.click(80 * time.Millisecond)
 		r.wait(250 * time.Millisecond)
 		r.focus(panelList, 0)
-		r.wait(700 * time.Millisecond)
+		r.waitFor("Play on "+speaker, 3*time.Second, 500*time.Millisecond)
 		x, y = r.center("Play on " + speaker)
 		r.glide(x, y, 650*time.Millisecond)
 		r.wait(300 * time.Millisecond)

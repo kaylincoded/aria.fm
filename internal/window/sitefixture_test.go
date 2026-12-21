@@ -49,6 +49,9 @@ type siteSnapshot struct {
 	Search    map[string]*types.SearchResults `json:"search"`
 	Pages     sitePages                       `json:"pages"`
 	Stats     *siteStats                      `json:"stats"`
+	// Credits are the songs' credits by track id, from a source the
+	// snapshot names beside them (aria.fm-i1wl.1).
+	Credits map[string]*types.TrackCredits `json:"credits"`
 }
 
 // siteStats is what the Stats demo's history is drawn over
@@ -775,6 +778,12 @@ func (f *siteFixture) GetLyrics(string) (*types.Lyrics, error) {
 	return &types.Lyrics{Provider: "musixmatch", SyncType: "LINE_SYNCED", Lines: fixtureSyncedLines}, nil
 }
 
-// GetTrackCredits has no credits: the fixture's are another song's, and a
-// public page showing them would be a false record (aria.fm-i1wl.1).
-func (f *siteFixture) GetTrackCredits(string) (*types.TrackCredits, error) { return nil, nil }
+// GetTrackCredits is the snapshot's credits for the song, else none: the
+// canned fixture's are another song's, and a public page showing them
+// would be a false record (aria.fm-i1wl.1).
+func (f *siteFixture) GetTrackCredits(uri string) (*types.TrackCredits, error) {
+	if c := f.snap.Credits[strings.TrimPrefix(uri, "spotify:track:")]; c != nil {
+		return c, nil
+	}
+	return nil, nil
+}
