@@ -642,3 +642,51 @@ func TestANarrowRowKeepsItsTitleReadable(t *testing.T) {
 		}
 	}
 }
+
+// The playing row's title is the page's white, not the accent, and casts
+// the shadow its edge bar and eq bars do, so it reads over a photo-backed
+// page (aria.fm-ewbl). Its title's ink is the theme's foreground, and
+// under it is a shade darker than the row's own wash: the shadow.
+func TestPlayingRowTitleIsWhiteWithAShadow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1100, 800, false)
+	row, ok := tt.Find("Pale Moonlight")
+	if !ok {
+		t.Fatalf("no playing row: %q", tt.Texts())
+	}
+	shot(t, tt, "playing-row-title")
+	title := ui.Rect{X: row.X, Y: row.Y, W: row.W * 0.45, H: row.H}
+	if !inkIn(tt, title, s.k.Foreground) {
+		t.Errorf("the playing row's title is not drawn in the foreground %v", s.k.Foreground)
+	}
+	if inkIn(tt, ui.Rect{X: row.X + 40, Y: row.Y, W: row.W*0.45 - 40, H: row.H}, s.k.Primary) {
+		t.Errorf("the playing row's title is still drawn in the accent %v", s.k.Primary)
+	}
+	// The title's own box: from its first to its last column of
+	// foreground ink. A cover or the eq bars beside it are dark in their
+	// own right and would pass for a shadow.
+	img, fg := tt.Image(), toRGBA(s.k.Foreground)
+	x0, x1, y0, y1 := 1<<30, -1, 1<<30, -1
+	for y := int(title.Y); y < int(title.Y+title.H); y++ {
+		for x := int(title.X); x < int(title.X+title.W); x++ {
+			if closeTo(img.RGBAAt(x, y), fg) {
+				x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
+			}
+		}
+	}
+	if x1 < 0 {
+		t.Fatalf("no foreground ink in the title box %v", title)
+	}
+	wash := img.RGBAAt(x1+12, (y0+y1)/2)
+	darkest := 255
+	for y := y0; y <= y1+3; y++ {
+		for x := x0; x <= x1+1; x++ {
+			if c := img.RGBAAt(x, y); int(c.R) < darkest {
+				darkest = int(c.R)
+			}
+		}
+	}
+	t.Logf("title ink x %d-%d y %d-%d, darkest red %d, wash %v", x0, x1, y0, y1, darkest, wash)
+	if darkest >= int(wash.R)-4 {
+		t.Errorf("no shadow under the playing row's title: darkest red %d against the wash's %d", darkest, wash.R)
+	}
+}

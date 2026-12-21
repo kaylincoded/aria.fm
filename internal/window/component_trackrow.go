@@ -182,7 +182,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			// `absolute left-0 top-1 bottom-1` on the ROW. This box is
 			// placed from the row's content box, so the row's own padding
 			// comes off each inset (aria.fm-i24e.19.48).
-			ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Primary })))
+			ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Primary })), style.Shadow(playingBoxShadow))
 		})
 		// The ring of the row the keys are on, over the row's edge, as the
 		// menu's keyed row has it (aria.fm-q8sq).
@@ -192,12 +192,11 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 		})
 		s.rowLead(t, o, size, why)
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-			titleInk := s.color(func() style.Color {
-				if is(o.current) {
-					return k.Primary
-				}
-				return k.Foreground
-			})
+			// The playing row's title is the page's own white, lifted by
+			// playingShadow; the accent is the edge bar's and the eq bars'
+			// to carry, which a rose title over a photo was not legible
+			// enough to (aria.fm-ewbl).
+			titleInk := s.color(func() style.Color { return k.Foreground })
 			linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
 			// The title's line: the title, and an explicit song's E a small
 			// gap after it, inside the title's cell, so no column after it
@@ -426,7 +425,7 @@ func (s *Shell) rowTitle(title string, o trackRowOpts, ink func() style.Color, l
 		}
 		textSM.on(l).Style(style.MinWidth(0))
 		if o.current != nil {
-			l.Style(style.When(s.when(o.current), style.FontWeight(700)))
+			l.Style(style.When(s.when(o.current), style.Of(style.FontWeight(700), playingShadow)))
 		}
 		if o.wrapTitle {
 			l.Style(style.MaxLines(2), style.MaxWidth(style.Percent(100)))
@@ -539,6 +538,19 @@ func (s *Shell) rowLead(t *types.Track, o trackRowOpts, size float32, why func()
 	})
 }
 
+// The playing row's shadow: its title, its edge bar and its eq bars cast
+// the same one, so the three sit on one plane over a photo-backed page
+// (aria.fm-ewbl).
+const (
+	playingShadowX, playingShadowY, playingShadowBlur = 0, 1, 3
+)
+
+var (
+	playingShadowColor = style.RGBA(0, 0, 0, 0.5)
+	playingShadow      = ui.TextShadow(playingShadowX, playingShadowY, playingShadowBlur, playingShadowColor)
+	playingBoxShadow   = style.BoxShadow{X: playingShadowX, Y: playingShadowY, Blur: playingShadowBlur, Color: playingShadowColor}
+)
+
 // eqGlyph is TrackRow's EqGlyph: the row's non-color playing cue. The
 // bars rest at staggered static heights (.eq-bar) so the paused state
 // still reads as "this row is loaded" — its number is hidden — and
@@ -567,7 +579,9 @@ func (s *Shell) eqGlyph(playing func() bool) {
 				g = eqBounce(p.Now(), time.Duration(i)*eqBeat)
 			}
 			h := eqH * g
-			p.Fill(ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}, k.Primary, eqBar/2)
+			bar := ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}
+			p.Shadow(bar, eqBar/2, playingShadowX, playingShadowY, playingShadowBlur, 0, playingShadowColor)
+			p.Fill(bar, k.Primary, eqBar/2)
 		}
 		if live {
 			p.RepaintNext()
