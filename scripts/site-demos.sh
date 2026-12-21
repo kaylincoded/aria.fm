@@ -64,3 +64,10 @@ done
 for f in "${demos[@]/%/.av1.mp4}" "${demos[@]/%/.mp4}" "${stills[@]/%/.webp}"; do
   printf '%8d KB  %s\n' $(( $(stat -c %s "$out/$f") / 1024 )) "$out/$f"
 done
+
+# A browser keeps a cached render under an unchanged URL, so a new render can
+# look like the old one; the site stamps each URL with the file's hash
+# (aria.fm-i1wl.1). Only when the renders landed in the site's own assets.
+if [[ $out -ef $site/assets && -x $site/tools/stamp-assets.sh ]]; then
+  "$site/tools/stamp-assets.sh"
+fi
