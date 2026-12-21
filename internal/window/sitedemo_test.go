@@ -312,12 +312,22 @@ func (r *demoReel) step() {
 	// and before the frame's time is made up, so what it ran counts.
 	if k := r.drawScale(); k != r.scale {
 		r.scale = k
-		r.tt.SetScale(float32(k))
-		settle(r.tt)
+		r.tt.SetScale(float32(k)) // the covers it decodes again land below
 	}
 	due := r.t0.Add(time.Duration(r.n+1) * demoFrame)
 	for r.ctx.Now().Add(demoFrame / 2).Before(due) {
 		settle(r.tt)
+	}
+	// Work in flight lands now, though the frame's time is made up: a
+	// frame an input already ran (a scroll's, a glide's) has no settle to
+	// wait on it, and the covers a scroll brings in stood gray for 76
+	// frames, until some later frame happened to land them. The app shows
+	// a cached cover as it decodes, and so does the demo. One frame lands
+	// what has answered; what that asks for lands on the next, so a chain
+	// of fetches doesn't run the app on past its animations in one frame
+	// (a settle took the Stats page 838ms at once).
+	if demoWorkPending() {
+		demoLand(r.tt)
 	}
 	// What ran past it stays run: the covers a new scale reloads land a
 	// frame each. Held back to the frame's time instead, the app would
@@ -371,6 +381,40 @@ func (r *demoReel) drawScale() float64 {
 	}
 	return demoScale * r.zoomTo.s
 }
+
+// demoWorkPending reports background work in flight, or answered and not
+// yet landed.
+func demoWorkPending() bool { return curFlight.Load().n.Load() > 0 || len(testUpdates) > 0 }
+
+// demoLand waits for the background work in flight, as long as
+// demoLandLimit, lands what has answered, and runs one frame to show it.
+func demoLand(tt *ui.Tester) {
+	f := curFlight.Load()
+	limit := time.After(demoLandLimit)
+wait:
+	for f.n.Load() > 0 {
+		select {
+		case <-ended:
+		case <-limit:
+			break wait
+		}
+	}
+	for {
+		select {
+		case fn := <-testUpdates:
+			landUpdate(fn)
+			continue
+		default:
+		}
+		break
+	}
+	tt.Frame()
+}
+
+// demoLandLimit is how long a frame waits on work in flight: a decode or a
+// fixture read is milliseconds, and work that waits on the window itself
+// lands on a later frame instead.
+const demoLandLimit = 2 * time.Second
 
 func demoFrames(d time.Duration) int { return int(math.Round(d.Seconds() * demoFPS)) }
 
