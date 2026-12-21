@@ -80,6 +80,11 @@ const (
 	demoZoomTime = 720 * time.Millisecond
 )
 
+// A camera move (focus) pushes in on part of the app at most this far, so
+// what it shows keeps some of what is around it: two and a half times is
+// the app's 13px text drawn at 32.
+const demoFocusMax = 2.5
+
 // demoScrollX is the left gutter of a page, in DIPs: right of the sidebar
 // rail (55), left of the panels and cards (80), on the artist and album
 // pages alike.
@@ -118,10 +123,14 @@ type demoReel struct {
 	zoomStarted      int // the frame the zoom first moved on
 	scale            float64
 	mute             bool // draw frames without writing them
-	// blur is the text the frames blur where it shows: the lyric lines,
-	// which in the site fixture are not the playing song's words
-	// (aria.fm-i1wl.1).
-	blur []string
+	// blur is where the frames blur, in the app's DIPs, asked each frame:
+	// the lyric lines, which in the site fixture are not the playing
+	// song's words (aria.fm-i1wl.1).
+	blur func() []ui.Rect
+	// camera is set once focus has moved the view: a push-in on part of
+	// the app that keeps to the app's edges, so there is nothing to
+	// vignette.
+	camera bool
 }
 
 type demoSprite struct {
@@ -245,7 +254,7 @@ func demoSmooth(e0, e1, x float64) float64 {
 // vignette darkens dst, a frame drawn with the view v, by how far the zoom
 // has come in.
 func (r *demoReel) vignette(dst *image.RGBA, v demoView) {
-	if r.zoomZ <= 1 || v.s <= 1 {
+	if r.camera || r.zoomZ <= 1 || v.s <= 1 {
 		return
 	}
 	p := math.Min(1, (v.s-1)/(r.zoomZ-1))
@@ -567,14 +576,16 @@ func (r *demoReel) still(path string) {
 	}
 }
 
-// blurTexts blurs, in dst drawn with the view v, each of r.blur where it
-// shows, past reading: what the page shows is that there are lyrics, and
-// where, not what they say.
+// blurTexts blurs, in dst drawn with the view v, what r.blur names, past
+// reading: what the page shows is that there are lyrics, and where, not
+// what they say.
 func (r *demoReel) blurTexts(dst *image.RGBA, v demoView) {
+	if r.blur == nil {
+		return
+	}
 	k := demoScale * v.s
-	for _, s := range r.blur {
-		b, ok := r.tt.Find(s)
-		if !ok || b.W <= 0 || b.H <= 0 {
+	for _, b := range r.blur() {
+		if b.W <= 0 || b.H <= 0 {
 			continue
 		}
 		const pad = 6.0 // DIPs: the glyphs' ink past their box
@@ -603,20 +614,33 @@ func demoBoxBlur(dst *image.RGBA, rect image.Rectangle, radius, passes int) {
 			}
 		}
 	}
+	tmp := make([]float64, max(w, h)*4)
 	line := func(get func(i int) int, n int) {
-		tmp := make([]float64, n*4)
+		// A running sum over the window, which slides one place a step.
+		var sum [4]float64
+		for j := 0; j <= min(n-1, radius); j++ {
+			o := get(j)
+			for c := range 4 {
+				sum[c] += buf[o+c]
+			}
+		}
 		for i := range n {
-			var sum [4]float64
-			cnt := 0
-			for j := max(0, i-radius); j <= min(n-1, i+radius); j++ {
-				o := get(j)
+			lo, hi := max(0, i-radius), min(n-1, i+radius)
+			cnt := float64(hi - lo + 1)
+			for c := range 4 {
+				tmp[i*4+c] = sum[c] / cnt
+			}
+			if out := i - radius; out >= 0 {
+				o := get(out)
+				for c := range 4 {
+					sum[c] -= buf[o+c]
+				}
+			}
+			if in := i + radius + 1; in < n {
+				o := get(in)
 				for c := range 4 {
 					sum[c] += buf[o+c]
 				}
-				cnt++
-			}
-			for c := range 4 {
-				tmp[i*4+c] = sum[c] / float64(cnt)
 			}
 		}
 		for i := range n {
@@ -640,6 +664,30 @@ func demoBoxBlur(dst *image.RGBA, rect image.Rectangle, radius, passes int) {
 		}
 	}
 }
+
+// focus moves the view, over demoZoomTime, onto b (the app's DIPs) with
+// pad around it: as far in as fits it, up to demoFocusMax, centered on it,
+// and kept inside the app's edges, so the frame is all app. The spotlight
+// demos run at a site column's width, where the whole window's text is too
+// small to read (aria.fm-i1wl.1); this is how they show the part that
+// matters.
+func (r *demoReel) focus(b ui.Rect, pad float32) {
+	x0, y0 := max(0, float64(b.X-pad)), max(0, float64(b.Y-pad))
+	x1, y1 := min(demoW, float64(b.X+b.W+pad)), min(demoH, float64(b.Y+b.H+pad))
+	z := min(demoW/(x1-x0), demoH/(y1-y0), demoFocusMax)
+	z = max(z, 1)
+	tx := demoW/2 - (x0+x1)/2*z
+	ty := demoH/2 - (y0+y1)/2*z
+	tx = min(0, max(tx, demoW-demoW*z))
+	ty = min(0, max(ty, demoH-demoH*z))
+	r.zoomOn, r.camera = "", true
+	r.zoomFrom = r.view(r.n)
+	r.zoomTo = demoView{s: z, tx: tx, ty: ty}
+	r.zoomZ, r.zoomAt = z, r.n
+}
+
+// wide moves the view back out to the whole window.
+func (r *demoReel) wide() { r.focus(ui.Rect{W: demoW, H: demoH}, 0) }
 
 // demoStill writes the tester's last frame, without the pointer.
 func demoStill(t *testing.T, tt *ui.Tester, path string) {
@@ -846,13 +894,30 @@ func TestSiteDemos(t *testing.T) {
 		t.Logf("demo-artist.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
+	// The spotlights' demos run at a site column's width, so each pushes
+	// in on what it is showing (focus). The regions are the app's DIPs at
+	// the demo's 1360x850, read off its frames; what each demo must show is
+	// checked as it goes. Each ends on the frame its still is, which is the
+	// page's poster for it, so the page can loop it by fading back to the
+	// poster (aria.fm-i1wl.1).
+	var (
+		// The panels are 320 wide in a 16:10 frame, so each is shown in
+		// parts short enough to push in to demoFocusMax: what's beside
+		// the panel then takes the least of the frame.
+		barRight    = ui.Rect{X: 900, Y: 772, W: 460, H: 78}
+		panelCover  = ui.Rect{X: 1041, Y: 0, W: 319, H: 345}
+		panelLyrics = ui.Rect{X: 1041, Y: 345, W: 319, H: 235}
+		panelArtist = ui.Rect{X: 1041, Y: 575, W: 319, H: 200}
+		panelList   = ui.Rect{X: 1041, Y: 0, W: 319, H: 340}
+	)
+
 	// Stats: the rail's Stats opens the page over the listener's made-up
-	// history of the snapshot's songs (siteStats), then six months, then
-	// down to the top tracks and albums.
+	// history of the snapshot's songs (siteStats): in on the totals, then
+	// on the ranges as six months is chosen, then down to the top tracks.
 	t.Run("stats", func(t *testing.T) {
 		s, tt := open(t)
 		r := newDemoReel(t, tt, filepath.Join(out, "demo-stats.mkv"))
-		r.rest(900, 520)
+		r.rest(700, 420)
 		r.wait(300 * time.Millisecond)
 		x, y := r.center("Stats")
 		r.glide(x, y, 520*time.Millisecond)
@@ -861,46 +926,67 @@ func TestSiteDemos(t *testing.T) {
 		if s.nav.current().kind != "stats" {
 			t.Fatal("demo: Stats in the rail didn't open the page")
 		}
-		x, y = r.center("6 months")
-		r.glide(x, y-90, 600*time.Millisecond) // off the rail, toward the ranges
-		r.wait(1100 * time.Millisecond)
-		r.still(filepath.Join(out, "shot-stats.png"))
-		r.glide(x, y, 420*time.Millisecond)
-		r.wait(160 * time.Millisecond)
-		r.click(80 * time.Millisecond)
-		r.wait(1200 * time.Millisecond)
-		// Into the page: the header is pinned, and a wheel over it doesn't
-		// scroll the page.
-		r.glide(700, 520, 500*time.Millisecond)
+		r.glide(560, 95, 500*time.Millisecond) // beside the title, over nothing that shows a tooltip
 		r.wait(200 * time.Millisecond)
-		r.scroll(640, 1600*time.Millisecond)
+		r.focus(ui.Rect{X: 80, Y: 60, W: 830, H: 275}, 12) // the title, the tabs, minutes, plays and tracks
+		r.wait(2000 * time.Millisecond)
+		x, y = r.center("6 months")
+		r.focus(ui.Rect{X: 690, Y: 115, W: 640, H: 220}, 8) // the ranges over the cards they change
+		r.glide(x, y, 700*time.Millisecond)
+		r.wait(200 * time.Millisecond)
+		r.click(80 * time.Millisecond)
 		r.wait(1800 * time.Millisecond)
+		r.wide()
+		r.glide(700, 520, 600*time.Millisecond)
+		r.scroll(640, 1500*time.Millisecond)
+		if !tt.HasText("Top albums") {
+			t.Error("demo: the scroll didn't reach the top albums")
+		}
+		r.glide(700, 440, 300*time.Millisecond) // into the gap above the albums
+		r.focus(ui.Rect{X: 80, Y: 160, W: 620, H: 250}, 8) // the top tracks' first column
+		r.wait(2600 * time.Millisecond)
+		r.still(filepath.Join(out, "shot-stats.png"))
 		r.close()
 		t.Logf("demo-stats.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
-	// Now playing: the bar's button opens the panel, cover, lyrics in time
-	// (blurred, r.blur), the artist and the credits.
+	// Now playing: in on the bar, whose button opens the panel; then up its
+	// cover and down to the lyrics (blurred, r.blur), the artist and the
+	// credits.
 	t.Run("nowplaying", func(t *testing.T) {
 		_, tt := open(t)
 		r := newDemoReel(t, tt, filepath.Join(out, "demo-nowplaying.mkv"))
-		for _, l := range fixtureSyncedLines {
-			r.blur = append(r.blur, l.Words)
+		// The lyrics card's lines: everything between its heading's row
+		// (Show lyrics) and the artist card (Open artist), across the
+		// panel's cards. Not line by line: a line found by its words
+		// was missed where the same words show twice.
+		r.blur = func() []ui.Rect {
+			show, ok1 := tt.Find("Show lyrics")
+			open, ok2 := tt.Find("Open artist")
+			if !ok1 || !ok2 {
+				return nil
+			}
+			top, bottom := show.Y+show.H+2, open.Y-26
+			return []ui.Rect{{X: panelCover.X + 22, Y: top, W: show.X + show.W - panelCover.X - 22, H: bottom - top}}
 		}
-		r.rest(1100, 520)
-		r.wait(300 * time.Millisecond)
+		r.rest(1192, 690) // straight above the button, crossing no other on the way
+		r.wait(400 * time.Millisecond)
+		r.focus(barRight, 0)
 		x, y := r.center("Toggle now playing")
-		r.glide(x, y, 700*time.Millisecond)
-		r.wait(160 * time.Millisecond)
+		r.glide(x, y, 900*time.Millisecond)
+		r.wait(200 * time.Millisecond)
 		r.click(80 * time.Millisecond)
-		r.wait(500 * time.Millisecond)
-		// Off the button before its tooltip shows, to rest on the cover.
-		head, ok := tt.Find("Now playing")
-		if !ok {
+		r.wait(250 * time.Millisecond)
+		if _, ok := tt.Find("Now playing"); !ok {
 			t.Fatal("demo: the panel isn't showing")
 		}
-		r.glide(head.X+220, head.Y+300, 650*time.Millisecond)
-		r.wait(5200 * time.Millisecond)
+		r.focus(panelCover, 0)
+		r.glide(1200, 200, 650*time.Millisecond) // off the button, onto the cover
+		r.wait(1600 * time.Millisecond)
+		r.focus(panelLyrics, 0)
+		r.wait(3200 * time.Millisecond)
+		r.focus(panelArtist, 0)
+		r.wait(2400 * time.Millisecond)
 		if !tt.HasText("About the artist") && !tt.HasText("ABOUT THE ARTIST") {
 			t.Error("demo: the panel's artist card isn't showing")
 		}
@@ -909,30 +995,36 @@ func TestSiteDemos(t *testing.T) {
 		t.Logf("demo-nowplaying.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
-	// Remote control: the bar's devices button lists the account's
-	// devices, and the song moves to the kitchen speaker; the bar says
-	// where it plays.
+	// Remote control: in on the bar, whose devices button lists the
+	// account's devices; up to the list, where the song moves to the
+	// kitchen speaker; back down to the bar, which says where it plays.
 	t.Run("remote", func(t *testing.T) {
 		const speaker = "Kitchen speaker"
 		s, tt := open(t)
 		r := newDemoReel(t, tt, filepath.Join(out, "demo-remote.mkv"))
-		r.rest(1100, 520)
-		r.wait(300 * time.Millisecond)
+		r.rest(1000, 600)
+		r.wait(400 * time.Millisecond)
+		r.focus(barRight, 0)
 		x, y := r.center("Toggle devices")
-		r.glide(x, y, 700*time.Millisecond)
-		r.wait(160 * time.Millisecond)
+		r.glide(x, y, 900*time.Millisecond)
+		r.wait(200 * time.Millisecond)
 		r.click(80 * time.Millisecond)
-		r.wait(900 * time.Millisecond)
+		r.wait(250 * time.Millisecond)
+		r.focus(panelList, 0)
+		r.wait(700 * time.Millisecond)
 		x, y = r.center("Play on " + speaker)
 		r.glide(x, y, 650*time.Millisecond)
-		r.wait(260 * time.Millisecond)
+		r.wait(300 * time.Millisecond)
 		r.click(80 * time.Millisecond)
 		// The backend's word that the sound moved, as the real one sends
 		// it once the speaker takes over; the canned fixture only records
 		// the move.
 		r.wait(300 * time.Millisecond)
 		pbEmitter(s).Emit(app.WireEvent("playback:elsewhere", &types.Device{ID: "fixture-device-kitchen", Name: speaker, Type: "Speaker", IsActive: true}))
-		r.wait(2100 * time.Millisecond)
+		r.wait(1500 * time.Millisecond)
+		r.focus(barRight, 0)
+		r.glide(1300, 700, 700*time.Millisecond) // out of the way of the bar
+		r.wait(2200 * time.Millisecond)
 		if _, ok := tt.Find("Toggle devices, playing on " + speaker); !ok {
 			t.Fatalf("demo: the bar doesn't say it plays on %s", speaker)
 		}
