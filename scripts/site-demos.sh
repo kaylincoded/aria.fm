@@ -43,8 +43,7 @@ trap 'rm -rf "$frames"' EXIT INT TERM
 ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -run '^TestSiteDemos$' ./internal/window
 
 mkdir -p "$out"
-# The test also draws demo-palette-idle, the caret's loop; the site blinks
-# the caret in CSS now (its a659653), so it isn't encoded.
+# The caret's loop after the palette's demo is the site's CSS (its a659653).
 demos=(demo-tabs demo-palette demo-artist demo-stats demo-nowplaying demo-remote)
 stills=(shot-library shot-albums shot-palette shot-artist shot-stats shot-nowplaying shot-remote)
 # 2720x1700 to 1700 wide; 4:2:0 video wants an even height, so 1062.

@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +125,6 @@ type demoReel struct {
 	zoomAt           int
 	zoomStarted      int // the frame the zoom first moved on
 	scale            float64
-	mute             bool // draw frames without writing them
 	// blur is where the frames blur, in the app's DIPs, asked each frame:
 	// the lyric lines, which in the site fixture are not the playing
 	// song's words (aria.fm-i1wl.1).
@@ -178,36 +176,6 @@ func (r *demoReel) open(out string) {
 		r.t.Fatalf("ffmpeg: %v", err)
 	}
 	r.enc, r.in = enc, in
-}
-
-// idle is what a demo does once it's done: nothing but what the app
-// itself keeps moving (the palette's caret, blinking). From the frame after
-// the demo's last, it writes period of it to out, a clip to loop for as
-// long as the page shows the demo's end. The frame after the clip must be
-// its first again, byte for byte, or the loop would show a seam: the test
-// fails rather than write one.
-func (r *demoReel) idle(out string, period time.Duration) {
-	r.t.Helper()
-	r.close()
-	r.open(out)
-	n := demoFrames(period)
-	if time.Duration(n)*time.Second != period*demoFPS {
-		r.t.Fatalf("demo: an idle of %v isn't a whole number of frames at %d fps", period, demoFPS)
-	}
-	var first []byte
-	for i := range n {
-		r.step()
-		if i == 0 {
-			first = slices.Clone(r.frame.Pix)
-		}
-	}
-	r.close()
-	r.mute = true // the frame after the loop, drawn to compare, not written
-	r.step()
-	r.mute = false
-	if !bytes.Equal(r.frame.Pix, first) {
-		r.t.Fatalf("demo: the idle doesn't come back to its first frame after %v; its loop would show a seam", period)
-	}
 }
 
 // view is where the zoom has the app at frame n.
@@ -333,34 +301,45 @@ func (r *demoReel) step() {
 	// frame's time: Advance(demoFrame) and a settle moved it 50ms or more
 	// a frame, and the app ran three times and more the video's speed
 	// (the caret blinked every 8 frames, not 32).
+	r.track()
+	v := r.view(r.n)
+	// A push-in draws the app at the scale of its larger end for the whole
+	// move, and each frame is that drawing resampled down to the view's.
+	// SetScale runs a frame of the app's clock and the settle after it
+	// more, so a new scale every frame ran the app three and four times the
+	// video's speed through every push-in (the palette's empty field
+	// blinked every 8 frames, not 32). Now the scale changes twice a move,
+	// and before the frame's time is made up, so what it ran counts.
+	if k := r.drawScale(); k != r.scale {
+		r.scale = k
+		r.tt.SetScale(float32(k))
+		settle(r.tt)
+	}
 	due := r.t0.Add(time.Duration(r.n+1) * demoFrame)
 	for r.ctx.Now().Add(demoFrame / 2).Before(due) {
 		settle(r.tt)
 	}
-	// What ran past it stays run: a push-in redraws the app at each new
-	// scale, and the covers it reloads land a frame each. Held back to
-	// the frame's time instead, the app would stand still, frozen, until
-	// the frames caught up (two seconds of "Searching…" in the palette's).
-	// A settle's own few frames past it are made up for by the next
-	// frame's running none; only a jump is taken as is.
+	// What ran past it stays run: the covers a new scale reloads land a
+	// frame each. Held back to the frame's time instead, the app would
+	// stand still, frozen, until the frames caught up (two seconds of
+	// "Searching…" in the palette's). A settle's own few frames past it
+	// are made up for by the next frames' running none; only a jump is
+	// taken as is.
 	if ahead := r.ctx.Now().Sub(due); ahead > demoClockJump {
 		r.t0 = r.t0.Add(ahead)
-	}
-	r.track()
-	v := r.view(r.n)
-	// The app drawn at the zoom: a DIP of the frame is demoScale pixels,
-	// so a DIP of the app is demoScale*v.s of them.
-	if k := demoScale * v.s; k != r.scale {
-		r.scale = k
-		r.tt.SetScale(float32(k))
-		settle(r.tt)
 	}
 	// The frame is the drawing moved by the view's offset; what the zoom
 	// takes past the app's edge is the stage's black.
 	draw.Draw(r.frame, r.frame.Bounds(), image.Black, image.Point{}, draw.Src)
 	img := r.tt.Image()
 	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
-	draw.Draw(r.frame, img.Bounds().Add(off), img, img.Bounds().Min, draw.Src)
+	if f := demoScale * v.s / r.scale; math.Abs(f-1) < 1e-6 {
+		draw.Draw(r.frame, img.Bounds().Add(off), img, img.Bounds().Min, draw.Src)
+	} else {
+		b := img.Bounds()
+		dr := image.Rect(0, 0, int(math.Round(float64(b.Dx())*f)), int(math.Round(float64(b.Dy())*f))).Add(off)
+		xdraw.BiLinear.Scale(r.frame, dr, img, b, xdraw.Src, nil)
+	}
 	r.vignette(r.frame, v)
 	r.blurTexts(r.frame, v)
 
@@ -375,12 +354,22 @@ func (r *demoReel) step() {
 	sp := r.cursor(k)
 	at := image.Pt(int(math.Round(hx))-sp.pad, int(math.Round(hy))-sp.pad)
 	draw.Draw(r.frame, sp.img.Bounds().Add(at), sp.img, image.Point{}, draw.Over)
-	if !r.mute {
-		if _, err := r.in.Write(r.frame.Pix); err != nil {
-			r.t.Fatalf("ffmpeg: %v", err)
-		}
+	if _, err := r.in.Write(r.frame.Pix); err != nil {
+		r.t.Fatalf("ffmpeg: %v", err)
 	}
 	r.n++
+}
+
+// drawScale is the scale the app is drawn at for this frame: the view's
+// when the camera rests, the larger end's while it moves.
+func (r *demoReel) drawScale() float64 {
+	if r.zoomZ == 0 {
+		return demoScale
+	}
+	if time.Duration(r.n-r.zoomAt)*demoFrame < demoZoomTime {
+		return demoScale * math.Max(r.zoomFrom.s, r.zoomTo.s)
+	}
+	return demoScale * r.zoomTo.s
 }
 
 func demoFrames(d time.Duration) int { return int(math.Round(d.Seconds() * demoFPS)) }
@@ -864,11 +853,9 @@ func TestSiteDemos(t *testing.T) {
 		t.Logf("palette zoom settled at %.3f, offset %.1f,%.1f DIPs; it starts at %.3fs", r.zoomZ, r.zoomTo.tx, r.zoomTo.ty, float64(r.zoomStarted)/demoFPS)
 		// The reduced-motion stand-in for this demo is where it ends: pushed in.
 		r.still(filepath.Join(out, "shot-palette.png"))
-		frames := r.n
-		// Then the caret, blinking on: 530ms on, 530ms off (MyGo's
-		// textarea), so five blinks are a whole number of frames, 318.
-		r.idle(filepath.Join(out, "demo-palette-idle.mkv"), 5*1060*time.Millisecond)
-		t.Logf("demo-palette.mkv: %d frames, %.2fs; demo-palette-idle.mkv loops %d", frames, float64(frames)/demoFPS, r.n-frames-1)
+		// The page blinks the caret on from here in CSS (the site's a659653),
+		// in phase with this last frame.
+		t.Logf("demo-palette.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
 	// The artist page into an album: Noah Kahan's page, its hero and
@@ -1003,7 +990,7 @@ func TestSiteDemos(t *testing.T) {
 		if !tt.HasText("Top albums") {
 			t.Error("demo: the scroll didn't reach the top albums")
 		}
-		r.glide(700, 440, 300*time.Millisecond) // into the gap above the albums
+		r.glide(700, 440, 300*time.Millisecond)            // into the gap above the albums
 		r.focus(ui.Rect{X: 80, Y: 160, W: 620, H: 250}, 8) // the top tracks' first column
 		r.wait(2600 * time.Millisecond)
 		r.still(filepath.Join(out, "shot-stats.png"))
