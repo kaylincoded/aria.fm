@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/app"
+	"aria.fm/pkg/types"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 )
@@ -116,6 +118,10 @@ type demoReel struct {
 	zoomStarted      int // the frame the zoom first moved on
 	scale            float64
 	mute             bool // draw frames without writing them
+	// blur is the text the frames blur where it shows: the lyric lines,
+	// which in the site fixture are not the playing song's words
+	// (aria.fm-i1wl.1).
+	blur []string
 }
 
 type demoSprite struct {
@@ -315,6 +321,7 @@ func (r *demoReel) step() {
 	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
 	draw.Draw(r.frame, img.Bounds().Add(off), img, img.Bounds().Min, draw.Src)
 	r.vignette(r.frame, v)
+	r.blurTexts(r.frame, v)
 
 	// The pointer and its press are in the app, so they zoom with it.
 	k := demoScale * v.s
@@ -547,6 +554,7 @@ func (r *demoReel) still(path string) {
 	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
 	draw.Draw(img, app.Bounds().Add(off), app, app.Bounds().Min, draw.Src)
 	r.vignette(img, v)
+	r.blurTexts(img, v)
 	f, err := os.Create(path)
 	if err != nil {
 		r.t.Fatal(err)
@@ -556,6 +564,80 @@ func (r *demoReel) still(path string) {
 	}
 	if err := f.Close(); err != nil {
 		r.t.Fatal(err)
+	}
+}
+
+// blurTexts blurs, in dst drawn with the view v, each of r.blur where it
+// shows, past reading: what the page shows is that there are lyrics, and
+// where, not what they say.
+func (r *demoReel) blurTexts(dst *image.RGBA, v demoView) {
+	k := demoScale * v.s
+	for _, s := range r.blur {
+		b, ok := r.tt.Find(s)
+		if !ok || b.W <= 0 || b.H <= 0 {
+			continue
+		}
+		const pad = 6.0 // DIPs: the glyphs' ink past their box
+		x0 := (float64(b.X)-pad)*k + v.tx*demoScale
+		y0 := (float64(b.Y)-pad)*k + v.ty*demoScale
+		x1 := (float64(b.X+b.W)+pad)*k + v.tx*demoScale
+		y1 := (float64(b.Y+b.H)+pad)*k + v.ty*demoScale
+		rect := image.Rect(int(x0), int(y0), int(math.Ceil(x1)), int(math.Ceil(y1))).Intersect(dst.Bounds())
+		demoBoxBlur(dst, rect, int(math.Round(6*k)), 3)
+	}
+}
+
+// demoBoxBlur blurs rect of dst in place: passes of a box blur of the given
+// radius, across then down, which together are close to a gaussian.
+func demoBoxBlur(dst *image.RGBA, rect image.Rectangle, radius, passes int) {
+	if rect.Empty() || radius < 1 {
+		return
+	}
+	w, h := rect.Dx(), rect.Dy()
+	buf := make([]float64, w*h*4)
+	for y := range h {
+		for x := range w {
+			o := dst.PixOffset(rect.Min.X+x, rect.Min.Y+y)
+			for c := range 4 {
+				buf[(y*w+x)*4+c] = float64(dst.Pix[o+c])
+			}
+		}
+	}
+	line := func(get func(i int) int, n int) {
+		tmp := make([]float64, n*4)
+		for i := range n {
+			var sum [4]float64
+			cnt := 0
+			for j := max(0, i-radius); j <= min(n-1, i+radius); j++ {
+				o := get(j)
+				for c := range 4 {
+					sum[c] += buf[o+c]
+				}
+				cnt++
+			}
+			for c := range 4 {
+				tmp[i*4+c] = sum[c] / float64(cnt)
+			}
+		}
+		for i := range n {
+			copy(buf[get(i):get(i)+4], tmp[i*4:i*4+4])
+		}
+	}
+	for range passes {
+		for y := range h {
+			line(func(i int) int { return (y*w + i) * 4 }, w)
+		}
+		for x := range w {
+			line(func(i int) int { return (i*w + x) * 4 }, h)
+		}
+	}
+	for y := range h {
+		for x := range w {
+			o := dst.PixOffset(rect.Min.X+x, rect.Min.Y+y)
+			for c := range 4 {
+				dst.Pix[o+c] = uint8(math.Round(buf[(y*w+x)*4+c]))
+			}
+		}
 	}
 }
 
@@ -723,20 +805,24 @@ func TestSiteDemos(t *testing.T) {
 		// Playing a row centers it (the app follows the playing row), so
 		// the wheel brings Porch Light to the middle first and nothing moves
 		// under the pointer when it plays. Rows are measured, not assumed:
-		// track 13 is twelve row pitches below track 1.
-		first, ok1 := tt.Find("End of August")
+		// track 13 is eleven row pitches below track 2. Not from track 1:
+		// the list's first row is taller than the rest (63 DIPs to 54),
+		// and a pitch taken across it overshot by a row and a half.
+		_, ok1 := tt.Find("End of August")
 		second, ok2 := tt.Find("Doors")
-		if !ok1 || !ok2 {
+		no2, ok3 := tt.Find("2")
+		no3, ok4 := tt.Find("3")
+		if !ok1 || !ok2 || !ok3 || !ok4 {
 			t.Fatal("demo: the album's first rows aren't showing")
 		}
-		pitch := second.Y - first.Y
+		pitch := no3.Y - no2.Y
 		// The middle of the list's own box, which the app centers in.
 		st := pageState(s, route{kind: "album", id: albumID}, func() *albumState { return nil })
 		if st == nil || st.frostView.H == 0 {
 			t.Fatal("demo: the album page's list has no box yet")
 		}
 		mid := st.frostView.Y + st.frostView.H/2
-		down := first.Y + 12*pitch + first.H/2 - mid
+		down := second.Y + 11*pitch + second.H/2 - mid
 		r.scroll(down, 1500*time.Millisecond)
 		r.wait(300 * time.Millisecond)
 		// The row's number, which the play button takes the place of on
@@ -758,6 +844,101 @@ func TestSiteDemos(t *testing.T) {
 		}
 		r.close()
 		t.Logf("demo-artist.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+	})
+
+	// Stats: the rail's Stats opens the page over the listener's made-up
+	// history of the snapshot's songs (siteStats), then six months, then
+	// down to the top tracks and albums.
+	t.Run("stats", func(t *testing.T) {
+		s, tt := open(t)
+		r := newDemoReel(t, tt, filepath.Join(out, "demo-stats.mkv"))
+		r.rest(900, 520)
+		r.wait(300 * time.Millisecond)
+		x, y := r.center("Stats")
+		r.glide(x, y, 520*time.Millisecond)
+		r.wait(140 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		if s.nav.current().kind != "stats" {
+			t.Fatal("demo: Stats in the rail didn't open the page")
+		}
+		x, y = r.center("6 months")
+		r.glide(x, y-90, 600*time.Millisecond) // off the rail, toward the ranges
+		r.wait(1100 * time.Millisecond)
+		r.still(filepath.Join(out, "shot-stats.png"))
+		r.glide(x, y, 420*time.Millisecond)
+		r.wait(160 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		r.wait(1200 * time.Millisecond)
+		// Into the page: the header is pinned, and a wheel over it doesn't
+		// scroll the page.
+		r.glide(700, 520, 500*time.Millisecond)
+		r.wait(200 * time.Millisecond)
+		r.scroll(640, 1600*time.Millisecond)
+		r.wait(1800 * time.Millisecond)
+		r.close()
+		t.Logf("demo-stats.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+	})
+
+	// Now playing: the bar's button opens the panel, cover, lyrics in time
+	// (blurred, r.blur), the artist and the credits.
+	t.Run("nowplaying", func(t *testing.T) {
+		_, tt := open(t)
+		r := newDemoReel(t, tt, filepath.Join(out, "demo-nowplaying.mkv"))
+		for _, l := range fixtureSyncedLines {
+			r.blur = append(r.blur, l.Words)
+		}
+		r.rest(1100, 520)
+		r.wait(300 * time.Millisecond)
+		x, y := r.center("Toggle now playing")
+		r.glide(x, y, 700*time.Millisecond)
+		r.wait(160 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		r.wait(500 * time.Millisecond)
+		// Off the button before its tooltip shows, to rest on the cover.
+		head, ok := tt.Find("Now playing")
+		if !ok {
+			t.Fatal("demo: the panel isn't showing")
+		}
+		r.glide(head.X+220, head.Y+300, 650*time.Millisecond)
+		r.wait(5200 * time.Millisecond)
+		if !tt.HasText("About the artist") && !tt.HasText("ABOUT THE ARTIST") {
+			t.Error("demo: the panel's artist card isn't showing")
+		}
+		r.still(filepath.Join(out, "shot-nowplaying.png"))
+		r.close()
+		t.Logf("demo-nowplaying.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+	})
+
+	// Remote control: the bar's devices button lists the account's
+	// devices, and the song moves to the kitchen speaker; the bar says
+	// where it plays.
+	t.Run("remote", func(t *testing.T) {
+		const speaker = "Kitchen speaker"
+		s, tt := open(t)
+		r := newDemoReel(t, tt, filepath.Join(out, "demo-remote.mkv"))
+		r.rest(1100, 520)
+		r.wait(300 * time.Millisecond)
+		x, y := r.center("Toggle devices")
+		r.glide(x, y, 700*time.Millisecond)
+		r.wait(160 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		r.wait(900 * time.Millisecond)
+		x, y = r.center("Play on " + speaker)
+		r.glide(x, y, 650*time.Millisecond)
+		r.wait(260 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		// The backend's word that the sound moved, as the real one sends
+		// it once the speaker takes over; the canned fixture only records
+		// the move.
+		r.wait(300 * time.Millisecond)
+		pbEmitter(s).Emit(app.WireEvent("playback:elsewhere", &types.Device{ID: "fixture-device-kitchen", Name: speaker, Type: "Speaker", IsActive: true}))
+		r.wait(2100 * time.Millisecond)
+		if _, ok := tt.Find("Toggle devices, playing on " + speaker); !ok {
+			t.Fatalf("demo: the bar doesn't say it plays on %s", speaker)
+		}
+		r.still(filepath.Join(out, "shot-remote.png"))
+		r.close()
+		t.Logf("demo-remote.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
 	if m := art.Misses(); len(m) > 0 {
