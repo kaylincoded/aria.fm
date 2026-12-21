@@ -49,6 +49,13 @@ func TestTheStatsHeaderStaysWhileThePageScrolls(t *testing.T) {
 		for _, tab := range tabs {
 			_, tt := statsShort(t, w, 700)
 			tap(t, tt, tab.tab)
+			if tab.tab == "Recap" {
+				// Recap opens on this week, which early on a Monday has no
+				// plays and so nothing to scroll; the week before always has
+				// the fixture's (aria.fm-ydq7: CI red at 07:31 UTC on a
+				// Monday).
+				tap(t, tt, "Earlier")
+			}
 			before := map[string]ui.Rect{}
 			for _, name := range tab.held {
 				before[name] = place(t, tt, name)
