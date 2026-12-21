@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/history"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
@@ -47,6 +48,38 @@ type siteSnapshot struct {
 	Saved     []types.SavedTrack              `json:"saved"`
 	Search    map[string]*types.SearchResults `json:"search"`
 	Pages     sitePages                       `json:"pages"`
+	Stats     *siteStats                      `json:"stats"`
+	// Credits are the songs' credits by track id, from a source the
+	// snapshot names beside them (aria.fm-i1wl.1).
+	Credits map[string]*types.TrackCredits `json:"credits"`
+}
+
+// siteStats is what the Stats demo's history is drawn over
+// (aria.fm-i1wl.1): saved tracks by id, most played first; their artists
+// as the artist page would show them, for the pictures (from Spotify's
+// public oEmbed, which needs no account); and the genres each is filed
+// under. The plays themselves are generated (fixturePlaysOf): the history
+// is made up, over a real library, and says so nowhere it isn't.
+type siteStats struct {
+	Tracks  []string            `json:"tracks"`
+	Artists []types.Artist      `json:"artists"`
+	Genres  map[string][]string `json:"genres"`
+}
+
+// statsTracks are the saved tracks the Stats history plays, in order.
+func (snap *siteSnapshot) statsTracks() ([]types.Track, error) {
+	if snap.Stats == nil {
+		return nil, nil
+	}
+	var out []types.Track
+	for _, id := range snap.Stats.Tracks {
+		i := slices.IndexFunc(snap.Saved, func(st types.SavedTrack) bool { return st.Track.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("site snapshot: stats track %s is not a saved track", id)
+		}
+		out = append(out, snap.Saved[i].Track)
+	}
+	return out, nil
 }
 
 // sitePages are the artist and album pages the demos open, each as its page
@@ -143,6 +176,12 @@ func (f *siteFixture) GetArtist(id string) (*types.Artist, error) {
 		a := p.Artist
 		return &a, nil
 	}
+	if f.snap.Stats != nil {
+		if i := slices.IndexFunc(f.snap.Stats.Artists, func(a types.Artist) bool { return a.ID == id }); i >= 0 {
+			a := f.snap.Stats.Artists[i]
+			return &a, nil
+		}
+	}
 	return nil, fmt.Errorf("artist %s: %w", id, errSiteMissing)
 }
 
@@ -192,6 +231,13 @@ func (f *siteFixture) GetAlbum(id string) (*types.Album, error) {
 			if a.ID == id {
 				return &a, nil
 			}
+		}
+	}
+	// A saved song's album, as the song carries it: Stats asks for the
+	// albums of what was played, which have no page in the snapshot.
+	for _, st := range f.snap.Saved {
+		if a := st.Track.Album; a.ID == id {
+			return &a, nil
 		}
 	}
 	return nil, fmt.Errorf("album %s: %w", id, errSiteMissing)
@@ -446,6 +492,12 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	RegisterFonts()
 	newFlight()
 	f := &siteFixture{fixture: newFixture(), snap: snap, listener: listener, version: siteVersion(t)}
+	if tracks, err := snap.statsTracks(); err != nil {
+		t.Fatal(err)
+	} else if tracks != nil {
+		f.stats.plays = func(end time.Time) []history.Play { return fixturePlaysOf(end, tracks, snap.Playlists[0].URI) }
+		f.stats.genres = snap.Stats.Genres
+	}
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	var tt *ui.Tester
 	// A play lands as the app's events land it (live.go): playback:state
@@ -718,4 +770,20 @@ func TestSiteFixtureLibrary(t *testing.T) {
 	if m := art.Misses(); len(m) > 0 {
 		t.Errorf("%d covers not in %s; run once with ARIA_SITE_FETCH_ART=1:\n  %s", len(m), siteArtRoot(t), strings.Join(m, "\n  "))
 	}
+}
+
+// GetLyrics serves the fixture's synced lines for any song. They are not
+// the real song's words, so the demos blur the lyric lines (aria.fm-i1wl.1).
+func (f *siteFixture) GetLyrics(string) (*types.Lyrics, error) {
+	return &types.Lyrics{Provider: "musixmatch", SyncType: "LINE_SYNCED", Lines: fixtureSyncedLines}, nil
+}
+
+// GetTrackCredits is the snapshot's credits for the song, else none: the
+// canned fixture's are another song's, and a public page showing them
+// would be a false record (aria.fm-i1wl.1).
+func (f *siteFixture) GetTrackCredits(uri string) (*types.TrackCredits, error) {
+	if c := f.snap.Credits[strings.TrimPrefix(uri, "spotify:track:")]; c != nil {
+		return c, nil
+	}
+	return nil, nil
 }

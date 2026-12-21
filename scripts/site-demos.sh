@@ -9,11 +9,13 @@
 # 2720x1700 into a temporary directory (about 1.5 GB, removed after); this
 # encodes them at the site's width, 1700:
 #
-#   demo-tabs, demo-palette, demo-artist   .webm AV1, the page's first choice;
-#                                          .mp4 H.264, for Safari and older browsers
-#   demo-palette-idle                      the same, a seamless loop of the
-#                                          palette's blinking caret, for after
-#   shot-library, shot-albums, shot-palette, shot-artist   .webp
+#   demo-tabs, demo-palette, demo-artist,
+#   demo-stats, demo-nowplaying, demo-remote   .av1.mp4 AV1, the page's first
+#                                          choice, in MP4 so Safari keeps to its
+#                                          MP4 player (the site's f21dfda);
+#                                          .mp4 H.264, for what can't decode AV1
+#   shot-library, shot-albums, shot-palette, shot-artist,
+#   shot-stats, shot-nowplaying, shot-remote   .webp
 #
 # The two videos are held to about the same quality (SSIM ~0.997 against
 # the lossless frames, aria.fm-0gzu.4): AV1 tuned for how it looks (tune=0)
@@ -41,20 +43,30 @@ trap 'rm -rf "$frames"' EXIT INT TERM
 ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -run '^TestSiteDemos$' ./internal/window
 
 mkdir -p "$out"
+# The caret's loop after the palette's demo is the site's CSS (its a659653).
+demos=(demo-tabs demo-palette demo-artist demo-stats demo-nowplaying demo-remote)
+stills=(shot-library shot-albums shot-palette shot-artist shot-stats shot-nowplaying shot-remote)
 # 2720x1700 to 1700 wide; 4:2:0 video wants an even height, so 1062.
 scale=scale=1700:-2:flags=lanczos
 exact=(-fflags +bitexact -flags:v +bitexact -an -pix_fmt yuv420p)
-for demo in demo-tabs demo-palette demo-palette-idle demo-artist; do
+for demo in "${demos[@]}"; do
   ffmpeg -loglevel error -y -i "$frames/$demo.mkv" -vf "$scale" \
-    -c:v libsvtav1 -preset 6 -crf 44 -svtav1-params tune=0 "${exact[@]}" "$out/$demo.webm"
+    -c:v libsvtav1 -preset 6 -crf 44 -svtav1-params tune=0 -movflags +faststart "${exact[@]}" "$out/$demo.av1.mp4"
   ffmpeg -loglevel error -y -i "$frames/$demo.mkv" -vf "$scale" \
     -c:v libx264 -preset slow -crf 22 -movflags +faststart "${exact[@]}" "$out/$demo.mp4"
 done
 # Stills as tools/capture-mkt.ts wrote them: 1700x1063, quality 88.
-for still in shot-library shot-albums shot-palette shot-artist; do
+for still in "${stills[@]}"; do
   magick "$frames/$still.png" -resize 1700x -quality 88 -strip "$out/$still.webp"
 done
 
-for f in demo-tabs.webm demo-tabs.mp4 demo-palette.webm demo-palette.mp4 demo-palette-idle.webm demo-palette-idle.mp4 demo-artist.webm demo-artist.mp4 shot-library.webp shot-albums.webp shot-palette.webp shot-artist.webp; do
+for f in "${demos[@]/%/.av1.mp4}" "${demos[@]/%/.mp4}" "${stills[@]/%/.webp}"; do
   printf '%8d KB  %s\n' $(( $(stat -c %s "$out/$f") / 1024 )) "$out/$f"
 done
+
+# A browser keeps a cached render under an unchanged URL, so a new render can
+# look like the old one; the site stamps each URL with the file's hash
+# (aria.fm-i1wl.1). Only when the renders landed in the site's own assets.
+if [[ $out -ef $site/assets && -x $site/tools/stamp-assets.sh ]]; then
+  "$site/tools/stamp-assets.sh"
+fi

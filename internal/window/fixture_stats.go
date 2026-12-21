@@ -96,17 +96,21 @@ func (f *fixture) statsLog() (*history.Store, error) {
 		if st.plays != nil {
 			plays = st.plays
 		}
-		if _, st.err = st.store.RecordBatch(plays(st.end)); st.err != nil {
+		played := plays(st.end)
+		if _, st.err = st.store.RecordBatch(played); st.err != nil {
 			return
 		}
 		genres := fixtureGenres
 		if st.genres != nil {
 			genres = st.genres
 		}
-		for _, t := range fixtureListened {
-			for _, a := range t.Artists {
-				if filed, asked := genres[a.Name]; asked && st.err == nil {
-					st.err = st.store.SetArtistGenres(a.URI, filed, time.Now())
+		// The genres of the artists the history played, once each.
+		filedFor := map[string]bool{}
+		for _, p := range played {
+			for _, a := range p.Artists {
+				if filed, asked := genres[a.Name]; asked && !filedFor[a.Ref] && st.err == nil {
+					filedFor[a.Ref] = true
+					st.err = st.store.SetArtistGenres(a.Ref, filed, time.Now())
 				}
 			}
 		}
@@ -119,6 +123,13 @@ func (f *fixture) statsLog() (*history.Store, error) {
 // then, and one play in eight skipped before it counts. The same end gives
 // the same plays.
 func fixturePlays(end time.Time) []history.Play {
+	return fixturePlaysOf(end, fixtureListened, fixturePlaylists[0].URI)
+}
+
+// fixturePlaysOf is fixturePlays over tracks, most played first, with
+// the playlist plays coming from playlist: the site's demos draw the
+// same shape of history over their own library (aria.fm-i1wl.1).
+func fixturePlaysOf(end time.Time, tracks []types.Track, playlist string) []history.Play {
 	if end.IsZero() {
 		end = time.Now()
 	}
@@ -134,8 +145,8 @@ func fixturePlays(end time.Time) []history.Play {
 	byWeekday := [7]int{9, 5, 6, 6, 7, 8, 12} // Sunday first
 	// The catalog's head is drawn more often than its tail.
 	pick := func() *types.Track {
-		i := min(next(len(fixtureListened)), next(len(fixtureListened)))
-		return &fixtureListened[i]
+		i := min(next(len(tracks)), next(len(tracks)))
+		return &tracks[i]
 	}
 	var plays []history.Play
 	for back := range 425 {
@@ -162,7 +173,7 @@ func fixturePlays(end time.Time) []history.Play {
 			// One play in three came from a playlist, one in eight was
 			// skipped early, and one in eleven was stopped partway.
 			if next(3) == 0 {
-				p.ContextKind, p.ContextRef = "playlist", fixturePlaylists[0].URI
+				p.ContextKind, p.ContextRef = "playlist", playlist
 			}
 			switch {
 			case next(8) == 0:
