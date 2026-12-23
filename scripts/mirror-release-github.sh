@@ -70,7 +70,7 @@ gl() {
       429)
         wait=$(tr -d '\r' <"$GL_HEADERS" | awk 'tolower($1)=="retry-after:"{n=$2} END{print n+0}')
         if ((wait > 300)); then
-          echo "mirror-release-github: GitLab rate limit, retry after ${wait}s ($(tr -d '\r' <"$GL_HEADERS" | awk 'tolower($1)=="ratelimit-name:"{print $2}')); set ARIA_GITLAB_TOKEN or run again later" >&2
+          echo "mirror-release-github: GitLab rate limit, retry after ${wait}s ($(tr -d '\r' <"$GL_HEADERS" | awk 'tolower($1)=="ratelimit-name:"{print $2}')) from ${*: -1}; run again later" >&2
           exit 1
         fi
         echo "mirror-release-github: GitLab rate limit, waiting ${wait}s (try $try)" >&2
@@ -170,7 +170,23 @@ for tag in "${TAGS[@]}"; do
     gh release upload "$tag" -R "$GITHUB_REPO" --clobber "$WORK/up/$file" >/dev/null
     rm -f "$WORK/up/$file"
     echo "$tag: copied $file ($(stat -c %s "$WORK/src/file") bytes)"
-  done < <(json 'import os; [print(a["url"] + "\t" + os.path.basename(a["direct_asset_url"] or a["url"])) for a in sorted(d["assets"]["links"], key=lambda a: a["url"])]' <<<"$rel")
+  done < <(json '
+import os
+links = d["assets"]["links"]
+# From v0.7.6 on, a "latest alias" link url is a web route
+# (/-/releases/<tag>/downloads/<file>), which ignores the token and counts
+# against the anonymous per-IP limit. It names the same file as a package
+# link, so fetch the bytes from that one (aria.fm-hzgs).
+pkg = {os.path.basename(a["url"]): a["url"] for a in links if "/packages/" in a["url"]}
+rows = []
+for a in links:
+    url = a["url"]
+    if "/-/releases/" in url:
+        url = pkg.get(os.path.basename(url), url)
+    rows.append((url, os.path.basename(a["direct_asset_url"] or a["url"])))
+for url, name in sorted(rows):
+    print(url + "\t" + name)
+' <<<"$rel")
   rm -rf "$WORK/src" "$WORK/up"
 
   rm -f "$notes"
