@@ -820,6 +820,27 @@ matcher returns first and its `.minisig` has to resolve.
 
 ---
 
+## 18. Copy the release to the GitHub mirror — [agent]
+
+`github.com/kaylincoded/aria.fm` is a read-only push mirror of this repository
+(aria.fm-r6pu): GitLab pushes every branch and tag to it, but not releases.
+Once both signing passes are done, copy the release's notes and every file,
+signatures included:
+
+```bash
+scripts/mirror-release-github.sh <tag>
+```
+
+It needs `gh` signed in as `kaylincoded`. The files are copied byte for byte,
+so each `.minisig` still verifies; a re-run skips what GitHub already has.
+GitLab blocks an IP for an hour once its anonymous requests pass a limit: one
+release fits under it, but for a backfill (`--all`) set `ARIA_GITLAB_TOKEN` to
+a `read_api` token (`ssh git@gitlab.com personal_access_token <name> read_api 1`)
+and revoke it afterward. GitHub Actions is off on the mirror and stays off: no
+CI runs there.
+
+---
+
 ## Why this is a runbook and not a checklist item
 
 Contract **C-5** — every published asset carries a signature — was "covered"
