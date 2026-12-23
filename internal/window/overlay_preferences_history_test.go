@@ -513,16 +513,17 @@ func TestADeleteRangeThatFails(t *testing.T) {
 	}
 }
 
-// The question keeps to the dialog at every width, and its line stays
-// where it is as the range is chosen.
+// The question keeps to the dialog at every width, and once a range is
+// asked for its line stays where it is as the days are chosen. Asking for
+// one may move it, to make room for the dates below md (aria.fm-8vaj).
 func TestTheDeleteRangeFits(t *testing.T) {
 	for _, w := range []int{340, 420, 640, 1280} {
 		s, tt, _ := rangePrefs(t, w)
 		tap(t, tt, "Delete")
 		settle(tt)
-		all := place(t, tt, "Cancel")
 		tap(t, tt, "A range of dates")
 		settle(tt)
+		asked := place(t, tt, "Cancel")
 		shot(t, tt, "prefs-history-range-"+strconv.Itoa(w))
 		chooseDays(t, tt, "Choose dates", 3, 2)
 		shot(t, tt, "prefs-history-range-chosen-"+strconv.Itoa(w))
@@ -534,8 +535,8 @@ func TestTheDeleteRangeFits(t *testing.T) {
 			}
 		}
 		if w >= bpSM {
-			if got := place(t, tt, "Cancel"); got.Y != all.Y {
-				t.Errorf("at %d, Cancel moved from %v to %v as the range was chosen", w, all.Y, got.Y)
+			if got := place(t, tt, "Cancel"); got.Y != asked.Y {
+				t.Errorf("at %d, Cancel moved from %v to %v as the range was chosen", w, asked.Y, got.Y)
 			}
 			// Nor when the question takes a second line, as a range
 			// from another year's does.
@@ -543,8 +544,24 @@ func TestTheDeleteRangeFits(t *testing.T) {
 			handled(s, tt, func() { p.deleteFrom, p.deleteTo = ago(400), ago(1) })
 			settle(tt)
 			ask := place(t, tt, "Delete the 7 plays from "+dayWords(ago(400), ago(0))+" to "+dayWords(ago(1), ago(0))+" from the listening history?")
-			if got := place(t, tt, "Cancel"); got.Y != all.Y || ask.H < 2*textXS.line {
-				t.Errorf("at %d, Cancel moved from %v to %v under a question %v high", w, all.Y, got.Y, ask.H)
+			if got := place(t, tt, "Cancel"); got.Y != asked.Y || ask.H < 2*textXS.line {
+				t.Errorf("at %d, Cancel moved from %v to %v under a question %v high", w, asked.Y, got.Y, ask.H)
+			}
+			// Nor when both days carry a year, the longest the dates
+			// run: within a past year, and across two (aria.fm-8vaj).
+			y := ago(0).Year()
+			noon := func(y int, m time.Month, d int) time.Time { return dayNoon(time.Date(y, m, d, 0, 0, 0, 0, time.Local)) }
+			for i, r := range [][2]time.Time{{noon(y-1, 11, 18), noon(y-1, 12, 22)}, {noon(y-2, 12, 18), noon(y-1, 1, 22)}} {
+				handled(s, tt, func() { p.deleteFrom, p.deleteTo = r[0], r[1] })
+				settle(tt)
+				label := periodWords(r[0], r[1], ago(0))
+				shot(t, tt, "prefs-history-range-years-"+strconv.Itoa(i)+"-"+strconv.Itoa(w))
+				if d := place(t, tt, label); d.X+d.W > float32(w)-8 {
+					t.Errorf("at %d, %q is at %+v", w, label, d)
+				}
+				if got := place(t, tt, "Cancel"); got.Y != asked.Y {
+					t.Errorf("at %d, Cancel moved from %v to %v for %q", w, asked.Y, got.Y, label)
+				}
 			}
 		}
 	}

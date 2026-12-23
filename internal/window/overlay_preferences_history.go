@@ -164,6 +164,24 @@ func (s *Shell) historyDelete(p *prefs) {
 	k := &s.k
 	q := bind(s, func() deleteQuestion { return s.deleteQuestionNow(p) })
 	busy := s.when(func() bool { return p.historyBusy })
+	// The range, as a button that opens the calendar on it.
+	dates := func() {
+		b := s.prefsButtonOf("history-delete-dates", "calendar", func() string { return q().dates }, busy)
+		b.OnClick(s.act(func() {
+			if p.historyBusy {
+				return
+			}
+			s.openDates(b, "history-delete", true, p.deleteFrom, p.deleteTo, func(from, to time.Time) {
+				p.deleteFrom, p.deleteTo = from, to
+				s.forgetUnder("history-count")
+			})
+		}))
+	}
+	// Below md the dates have a line of their own under the choice, there
+	// while a range is: beside it, a range whose dates both carry a year
+	// ran past the dialog at 640 and wrapped, so the question and its
+	// buttons dropped a line as the days were chosen (aria.fm-8vaj).
+	wide := s.when(func() bool { return s.winW >= bpMD })
 	ui.Column().Key("delete-history-confirm").Style(style.Gap(8)).Children(func() {
 		ui.Show(func() bool { return !q().empty }, func() {
 			ui.Row().Key("delete-history-what").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -180,20 +198,11 @@ func (s *Shell) historyDelete(p *prefs) {
 						}
 					})
 				})
-				// The range, as a button that opens the calendar on it.
-				ui.Show(func() bool { return q().ranged }, func() {
-					b := s.prefsButtonOf("history-delete-dates", "calendar", func() string { return q().dates }, busy)
-					b.OnClick(s.act(func() {
-						if p.historyBusy {
-							return
-						}
-						s.openDates(b, "history-delete", true, p.deleteFrom, p.deleteTo, func(from, to time.Time) {
-							p.deleteFrom, p.deleteTo = from, to
-							s.forgetUnder("history-count")
-						})
-					}))
-				})
+				ui.Show(func() bool { return wide() && q().ranged }, dates)
 			})
+		})
+		ui.Show(func() bool { return !wide() && !q().empty && q().ranged }, func() {
+			ui.Row().Key("delete-history-dates").Style(style.Align(style.Center)).Children(dates)
 		})
 		// Two lines high whether the question takes one or two, so its
 		// buttons are where they were when the days change.
