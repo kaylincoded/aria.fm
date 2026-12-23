@@ -5,7 +5,7 @@
 ## Executive summary
 
 aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI, `internal/window`,
-is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.14): no webview, no
+is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.15): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
 directly and receives App's events, typed (`app/events.go`), through an
 `app.Emitter` that hands each one to its listener on the window's main
@@ -74,8 +74,8 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    afterwards whether one is held, so the app cannot log it
    (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
    devices, these are the ways it happens.
-   Read from MyGo v1.0.0-beta.14's `single_instance.go` (with
-   `single_instance_unix.go` and `single_instance_other.go`), which since
+   Read from MyGo v1.0.0-beta.15's `single_instance.go` (with
+   `single_instance_unix.go` and `single_instance_windows.go`), which since
    v0.9.2 locks a file rather than a socket (aria.fm-c8do) and since the
    1.0 betas keeps both in a folder only the user can reach (aria.fm-gt8g):
 
@@ -90,12 +90,12 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
      logs `mygo: … runs without the single instance lock` and no lock is
      held. Where the lock file cannot be opened or locked, no lock is held
      and nothing is logged.
-   - On Windows the files keep their older names, `mygo-<uid>-<12 hex>.lock`
-     and `.sock`, in the first of `$XDG_RUNTIME_DIR`, `%TEMP%` and `/tmp`
-     where the socket's path stays under 100 bytes: a `%TEMP%` whose socket
-     path reaches 100 bytes, which a user name of about 46 characters does,
-     sends both files to `/tmp`, which Windows rarely has, and no lock is
-     held.
+   - On Windows the files keep their older names, `mygo--1-<12 hex>.lock`
+     and `.sock` (`os.Getuid` is -1 there), in the first existing folder of
+     `%TEMP%`, its 8.3 short path, `%LocalAppData%` and its short path where
+     the socket's path stays under 100 bytes, so a long or non-ASCII user
+     name falls back to a short path. Where none will do, MyGo logs
+     `mygo: … runs without the single instance lock` and no lock is held.
    - Two launches that do not share that folder do not share a lock: the
      Flatpak and a host package on one machine (the sandbox has its own
      runtime directory), a second Windows session with its own temp folder,

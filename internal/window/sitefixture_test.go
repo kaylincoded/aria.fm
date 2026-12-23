@@ -56,8 +56,8 @@ type siteSnapshot struct {
 
 // siteStats is what the Stats demo's history is drawn over
 // (aria.fm-i1wl.1): saved tracks by id, most played first; their artists
-// as the artist page would show them, for the pictures (from Spotify's
-// public oEmbed, which needs no account); and the genres each is filed
+// as the artist page would show them, for the pictures (from the
+// service's public oEmbed, which needs no account); and the genres each is filed
 // under. The plays themselves are generated (fixturePlaysOf): the history
 // is made up, over a real library, and says so nowhere it isn't.
 type siteStats struct {
@@ -782,7 +782,7 @@ func (f *siteFixture) GetLyrics(string) (*types.Lyrics, error) {
 // canned fixture's are another song's, and a public page showing them
 // would be a false record (aria.fm-i1wl.1).
 func (f *siteFixture) GetTrackCredits(uri string) (*types.TrackCredits, error) {
-	if c := f.snap.Credits[strings.TrimPrefix(uri, "spotify:track:")]; c != nil {
+	if c := f.snap.Credits[uri[strings.LastIndexByte(uri, ':')+1:]]; c != nil {
 		return c, nil
 	}
 	return nil, nil

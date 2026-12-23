@@ -140,9 +140,12 @@ func TestTextIsTrackedAsTheBody(t *testing.T) {
 	}
 
 	// Cards are cardMin wide or more but for two to a row
-	// (aria.fm-0hrx.34): two at 360 wide are about as wide as the 0.8.x
-	// app's five at 1100, which cut the name.
-	s, tt, _ := newTestShell(t, 360, 1200, false)
+	// (aria.fm-0hrx.34): two at 356 wide are about as wide as the 0.8.x
+	// app's five at 1100, which cut the name. It was 360 until MyGo
+	// beta.15 laid Linux text out unhinted, as GTK 4 does (#4145), and the
+	// name untracked came to fit there by 0.3 (aria.fm-8vaj): 356 puts the
+	// room back between the name tracked and untracked.
+	s, tt, _ := newTestShell(t, 356, 1200, false)
 	onShell(s, tt, func() { s.tab = "albums" })
 	settleMotion(tt)
 	const name = "Nothing Lasts Forever"
