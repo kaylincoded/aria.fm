@@ -35,6 +35,9 @@ type historyState struct {
 	// genresRestUntil is when learning genres may ask the provider again
 	// after it failed (aria.fm-wl67.23).
 	genresRestUntil time.Time
+	// detailsRestUntil is the same for the albums and artists of imported
+	// plays (aria.fm-wl67.5).
+	detailsRestUntil time.Time
 }
 
 // ConnectHistory hands App the listener's play log and the id of the

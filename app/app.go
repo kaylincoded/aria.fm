@@ -328,6 +328,7 @@ func (a *App) Startup() {
 	go a.emitLoop()
 	go a.reachLoop()
 	go a.genreLoop()
+	go a.detailsLoop()
 	work.Go(updateLog, "autoCheckUpdates", a.autoCheckUpdates)
 }
 

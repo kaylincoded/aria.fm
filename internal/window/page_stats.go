@@ -442,8 +442,7 @@ func (s *Shell) statsOverviewBody(st *statsState) {
 				case statsPhaseLoading:
 					s.skeletonRows(8)
 				case statsPhaseEmpty:
-					s.emptyState("stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
-						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
+					s.statsFirstDay()
 				case statsPhaseQuiet:
 					s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing played "+k.words+".", "A longer period has more.", nil)

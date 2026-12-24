@@ -123,6 +123,9 @@ type contentView struct {
 	// opened: a page that shows the history reads it again when this moves
 	// (aria.fm-wl67.26).
 	recorded int
+	// importing is that a history is being read in from files, whichever
+	// of the places that offer it was used (aria.fm-wl67.5).
+	importing bool
 	// dates is the calendar that chooses dates (component_datepicker.go).
 	dates datePicker
 	// focus is the album row the next album page centers once

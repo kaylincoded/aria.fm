@@ -136,6 +136,8 @@ type Backend interface {
 	SetKeepHistory(on bool) error
 	HistoryCount() (int, error)
 	ExportHistory(path string) (int, error)
+	ImportHistory(paths []string) (history.ImportResult, error)
+	HistoryImported() (history.Imported, error)
 	DeleteHistory() error
 	HistoryCountBetween(fromMs, toMs int64) (int, error)
 	DeleteHistoryBetween(fromMs, toMs int64) (int, error)

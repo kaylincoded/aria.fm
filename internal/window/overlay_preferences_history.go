@@ -23,8 +23,8 @@ import (
 // it there is nowhere to export to, and the row is not drawn.
 var chooseSaveFile func(name string) (string, error)
 
-// EnableFileDialogs lets the app ask the system where to save a file (main
-// only).
+// EnableFileDialogs lets the app ask the system where to save a file, and
+// which to read (main only).
 func EnableFileDialogs() {
 	chooseSaveFile = func(name string) (string, error) {
 		return mygo.Dialog.Save(mygo.SaveDialogOptions{
@@ -35,6 +35,15 @@ func EnableFileDialogs() {
 				{Name: "JSON Lines", Extensions: []string{"jsonl"}},
 			},
 			CreateDirectories: true,
+		})
+	}
+	chooseImportFiles = func() ([]string, error) {
+		return mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Title:    "Import listening history",
+			Multiple: true,
+			Filters: []mygo.FileFilter{
+				{Name: "Listening history", Extensions: []string{"zip", "json", "jsonl"}},
+			},
 		})
 	}
 }
@@ -61,6 +70,8 @@ func (s *Shell) historyTab(p *prefs) {
 						func() error { return s.b.SetKeepHistory(!keep) })
 				})
 			})
+
+		s.historyImportRow()
 
 		if chooseSaveFile != nil {
 			s.prefsRow("export-history", "Export",
@@ -329,6 +340,7 @@ func (s *Shell) deleteHistory(p *prefs) {
 			s.forgetUnder("stats:")
 			s.forgetUnder("own:")
 			s.forgetUnder("history-count")
+			s.forgetUnder("history-imported")
 			if ranged {
 				s.toast("Deleted "+plural(n, "play"), toastInfo, "")
 				return

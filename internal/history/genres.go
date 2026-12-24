@@ -289,12 +289,13 @@ func (s *Store) months(f Filter, now time.Time, loc *time.Location) ([GenreMonth
 }
 
 // forgetGenres removes the genres of artists the history no longer has a
-// play of: what is deleted leaves nothing behind that says what it was.
+// play of, and the notes on its tracks: what is deleted leaves nothing
+// behind that says what it was.
 func (s *Store) forgetGenres() error {
 	for _, table := range []string{"artist_genres", "artist_genres_learned"} {
 		if _, err := s.db.Exec(`DELETE FROM ` + table + ` WHERE artist_ref NOT IN (SELECT artist_ref FROM play_artists)`); err != nil {
 			return fmt.Errorf("history: forget genres: %w", err)
 		}
 	}
-	return nil
+	return s.forgetDetails()
 }
