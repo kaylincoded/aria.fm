@@ -457,13 +457,19 @@ func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 		s.hintAlbum(&a)
 		s.navAlbum("al-1")
 	})
+	// Up to the frame the rows come in with, and no further: each frame moves
+	// the fade on by 16 ms, and how many follow is up to how the rest of the
+	// page's updates bunch together (aria.fm-2g5d).
 	pump := func() {
 		for {
+			if _, in := tt.Find("Midnight Lucidity"); in {
+				return
+			}
 			select {
 			case fn := <-testUpdates:
 				landUpdate(fn)
 				tt.Frame()
-			case <-time.After(20 * time.Millisecond):
+			case <-time.After(2 * time.Second):
 				return
 			}
 		}
@@ -495,6 +501,7 @@ func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 	if first < 0 {
 		t.Fatalf("no rows once the album landed: %q", tt.Texts())
 	}
+	settle(tt)
 	tt.Advance(time.Second)
 	tt.Frame()
 	rest := title()
