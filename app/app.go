@@ -153,6 +153,8 @@ type App struct {
 	// when it is not; soloRouteFailed is that it could not be made.
 	soloRoute       *soloist.Route
 	soloRouteFailed bool
+	// soloBlocked is that the system keeps Soloist's audio from it.
+	soloBlocked bool
 	// soloAgain stops the running Soloist for another to start at once, and
 	// soloLoud is the loudness this one was started with.
 	soloAgain func()

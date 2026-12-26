@@ -166,9 +166,11 @@ func (h Home) Start(ctx context.Context, b Build, name string, o Options, onStat
 		return nil, fmt.Errorf("soloist: %w", err)
 	}
 
+	o.Route.follow(cmd.Process.Pid)
 	p := &Player{exe: h.path(b), data: h.data(), done: make(chan struct{}), stop: stop}
 	go func() {
 		err := cmd.Wait()
+		o.Route.follow(0)
 		switch asked := ctx.Err() != nil; {
 		case out.failed() != nil:
 			p.err = out.failed()

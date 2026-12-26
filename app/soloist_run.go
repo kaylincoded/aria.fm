@@ -39,6 +39,9 @@ type SoloistState struct {
 	Refused bool
 	// Shaped is whether the equalizer and mono audio work with it here.
 	Shaped bool
+	// Blocked is that they would, once the listener lets aria.fm have
+	// Soloist's audio in the system's settings.
+	Blocked bool
 	// Device is the name to look for in the service's app.
 	Device string
 	// Done and Total are the download's bytes, Total 0 while unknown.
@@ -62,6 +65,7 @@ func (a *App) Soloist() SoloistState {
 	}
 	st.Supported, st.Refused, st.Device = supported, a.refused, connectDeviceName()
 	st.Shaped = shaped && (a.soloRoute != nil || !a.soloRouteFailed)
+	st.Blocked = st.Shaped && a.soloBlocked
 	return st
 }
 

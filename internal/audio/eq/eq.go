@@ -292,3 +292,16 @@ func clamp16(v float64) int16 {
 func (e *Equalizer) Reset() {
 	e.state = [2][BandCount]biquadState{}
 }
+
+// ProcessFloat32 is ProcessS16LE for samples as numbers around ±1, which are
+// not clamped.
+func (e *Equalizer) ProcessFloat32(buf []float32) {
+	c := e.cfg.Load()
+	if !c.active {
+		return
+	}
+	for i := 0; i+1 < len(buf); i += 2 {
+		buf[i] = float32(e.run(c, 0, float64(buf[i])) * c.makeup)
+		buf[i+1] = float32(e.run(c, 1, float64(buf[i+1])) * c.makeup)
+	}
+}

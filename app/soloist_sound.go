@@ -26,7 +26,7 @@ func (a *App) soloSound() soloist.Sound {
 // openSoloRoute makes the way Soloist's audio takes, and returns what
 // closes it. Without one Soloist plays as it is.
 func (a *App) openSoloRoute(ctx context.Context, h soloist.Home) func() {
-	r, err := h.OpenRoute(ctx, a.soloSound())
+	r, err := h.OpenRoute(ctx, a.soloSound(), a.noteSoloBlocked)
 	if err != nil {
 		playbackLog.Warn("soloist: plays without the equalizer and mono audio", "err", err)
 	}
@@ -36,10 +36,20 @@ func (a *App) openSoloRoute(ctx context.Context, h soloist.Home) func() {
 	a.shapeSoloist() // the settings may have changed meanwhile
 	return func() {
 		a.mu.Lock()
-		a.soloRoute, a.soloRouteFailed = nil, false
+		a.soloRoute, a.soloRouteFailed, a.soloBlocked = nil, false, false
 		a.mu.Unlock()
 		r.Close()
 	}
+}
+
+// noteSoloBlocked keeps whether the listener has not let aria.fm have
+// Soloist's audio, which macOS asks them, and tells the window.
+func (a *App) noteSoloBlocked(blocked bool) {
+	playbackLog.Info("soloist: the system keeps its audio from the equalizer", "blocked", blocked)
+	a.mu.Lock()
+	a.soloBlocked = blocked
+	a.mu.Unlock()
+	a.emitEvent(SoloistChanged{a.Soloist()})
 }
 
 // shapeSoloist hands the settings to the route there is.

@@ -766,6 +766,17 @@ func (s *Shell) playbackTab(p *prefs) {
 				Style(mygostyle.TextColor(s.tokenAlpha(&s.k.MutedForeground, 0.9)))
 		})
 
+		// macOS asks before one app may have another's audio, and this is
+		// the only place a no would show (aria.fm-hlxw.9).
+		ui.Show(s.when(func() bool { return soloistSetup(s).st.Blocked }), func() {
+			ui.Column().Key("soloist-blocked").Style(mygostyle.Gap(8)).Children(func() {
+				textXS.on(ui.Text("macOS isn't letting aria.fm shape Soloist's sound, so mono audio and the equalizer do nothing. To allow it, turn on aria.fm under System Audio Recording Only.")).
+					Style(mygostyle.LineHeight(1.5), mygostyle.TextColor(s.tokenAlpha(&s.k.MutedForeground, 0.9)))
+				s.prefsButton("soloist-blocked-open", "external-link", "Open System Settings", func() bool { return false }).
+					Style(mygostyle.AlignSelf(mygostyle.Start)).OnClick(s.act(func() { openLink(audioCaptureSettings) }))
+			})
+		})
+
 		s.prefsRow("mono", "Mono audio", "Plays the same sound in both ears.", func() {
 			s.toggleSwitch("mono-toggle", func() bool { return p.settings.Audio.Mono }, "Mono audio", func() {
 				if !p.loaded {
@@ -1195,3 +1206,7 @@ func firstImage(imgs []types.Image) string {
 	}
 	return imgs[0].URL
 }
+
+// audioCaptureSettings opens the list macOS keeps of who may have other
+// apps' audio.
+const audioCaptureSettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"

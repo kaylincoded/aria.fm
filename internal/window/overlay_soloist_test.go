@@ -359,3 +359,28 @@ func TestSigningOutSaysTheSoloistKeyGoesOnlyWhereThereIsOne(t *testing.T) {
 		settle(r.tt)
 	}
 }
+
+func TestPreferencesSaysWhenTheSystemKeepsSoloistsAudio(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	r := &soloistRig{s: s, tt: tt, e: &emitter{update: s.update, s: s}, calls: calls}
+	var opened []string
+	old := openLink
+	openLink = func(u string) { opened = append(opened, u) }
+	t.Cleanup(func() { openLink = old })
+	const says = "macOS isn't letting aria.fm shape Soloist's sound, so mono audio and the equalizer do nothing. To allow it, turn on aria.fm under System Audio Recording Only."
+	r.at(app.SoloistReady, func(st *app.SoloistState) { st.Shaped = true })
+	handled(s, tt, func() { s.prefs().tab = "playback" })
+	if r.tt.HasText(says) {
+		t.Error("says so with nothing kept from it")
+	}
+	r.at(app.SoloistReady, func(st *app.SoloistState) { st.Shaped, st.Blocked = true, true })
+	settle(r.tt)
+	if !r.tt.HasText(says) {
+		t.Fatalf("does not say why nothing changes: %q", r.tt.Texts())
+	}
+	shot(t, r.tt, "soloist-blocked")
+	tap(t, r.tt, "Open System Settings")
+	if len(opened) != 1 || opened[0] != audioCaptureSettings {
+		t.Errorf("opened %q", opened)
+	}
+}

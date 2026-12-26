@@ -186,7 +186,9 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 	}
 	// Its saved position is seconds behind the one it had reached.
 	saved := s.State == soloist.Paused && !a.soloPlayed && a.localPos.valid && a.localPos.uri == s.Track
+	route := a.soloRoute
 	a.mu.Unlock()
+	route.Playing(s.Active && s.State == soloist.Playing)
 	a.resumeOnSoloist()
 
 	if s.Active && (!was.Active || s.Volume != was.Volume) && s.Volume != a.GetLocalVolume() {

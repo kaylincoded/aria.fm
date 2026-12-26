@@ -64,7 +64,7 @@ func TestLiveRoute(t *testing.T) {
 	}
 	defer func() { _ = exec.Command("pactl", "unload-module", strings.TrimSpace(string(mod))).Run() }()
 	t.Setenv("PIPEWIRE_NODE", sink) // the route's way out
-	r, err := Home{Root: t.TempDir()}.OpenRoute(t.Context(), Sound{})
+	r, err := Home{Root: t.TempDir()}.OpenRoute(t.Context(), Sound{}, nil)
 	if err != nil || r == nil {
 		t.Fatal(r, err)
 	}
