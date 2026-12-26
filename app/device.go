@@ -136,7 +136,8 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 // or a cdylib without lrs_load_tracks. App.Play's album replay still backs
 // that route.
 func (a *App) loadListHere(opts webapi.PlayOptions) bool {
-	if opts.ContextURI != "" || len(opts.URIs) == 0 || a.librespot == nil {
+	// Soloist takes no list of its own (soloist.go).
+	if opts.ContextURI != "" || len(opts.URIs) == 0 || a.librespot == nil || a.standIn() != nil {
 		return false
 	}
 	if id := a.deviceID(); id == "" || opts.DeviceID != id {

@@ -82,6 +82,8 @@ type PlaybackSettings struct {
 	// Soloist plays through the service's own player, for an account that
 	// is refused audio here (aria.fm-hlxw).
 	Soloist bool `json:"soloist,omitempty"`
+	// SoloistAsked is that the listener was offered it and said not now.
+	SoloistAsked bool `json:"soloist_asked,omitempty"`
 }
 
 // UISettings holds interface preferences.

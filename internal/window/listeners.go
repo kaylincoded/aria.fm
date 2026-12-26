@@ -132,10 +132,19 @@ func listenAll() listenerTable {
 	})
 	// This account gets no sound here. Its other devices still do, and
 	// aria.fm still controls them (aria.fm-c7r6).
-	on(t, func(e *emitter, _ app.AccountRefused, _ time.Time) {
+	on(t, func(e *emitter, ev app.AccountRefused, _ time.Time) {
 		s := e.s
+		switch {
+		case ev.Soloist && !ev.Asked:
+			s.openSoloist()
+			return
+		case ev.Soloist:
+			s.toastAction(refusedMessage, toastInfo, "warn", "Set up Soloist", s.openSoloist)
+			return
+		}
 		s.toastAction(refusedMessage, toastInfo, "warn", "Choose a device", func() { s.devicesOpen = true })
 	})
+	on(t, func(e *emitter, ev app.SoloistChanged, _ time.Time) { soloistSetup(e.s).st = ev.SoloistState })
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).
 	on(t, func(e *emitter, _ app.PlayRecorded, _ time.Time) {

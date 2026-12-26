@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/theme"
 	"aria.fm/internal/updater"
@@ -33,6 +34,8 @@ type fixture struct {
 	// settings is the file the Preferences panes read and write
 	// (fixture_prefs.go), nil until something asks for it.
 	settings *settings.Settings
+	// solo is Soloist's stage, which a test moves (fixture_soloist.go).
+	solo app.SoloistState
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
 	// noMediaControls stands for a platform with no bridge to the system's

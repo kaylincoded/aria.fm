@@ -79,6 +79,13 @@ type Backend interface {
 	HasMediaControls() bool
 	IsManagedInstall() bool
 	IsSignedIn() bool
+	// Soloist is how far along Soloist is, and the rest its setup
+	// (aria.fm-hlxw.1).
+	Soloist() app.SoloistState
+	SetUpSoloist(key string) error
+	RetrySoloist()
+	SkipSoloist() error
+	RemoveSoloist()
 	Next() error
 	Pause() error
 	PendingWhatsNew() *whatsnew.Notes

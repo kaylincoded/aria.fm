@@ -61,6 +61,10 @@ type playbackTrack struct {
 	// from one state to another (soloist.go). Guarded by mu.
 	soloLast    soloist.Status
 	soloStateAt time.Time
+	// soloState is what the window shows of it (soloist_run.go), and refused
+	// that the account gets no audio here. Guarded by mu.
+	soloState SoloistState
+	refused   bool
 	// soloStop ends the running Soloist, nil while there is none. Guarded by mu.
 	soloStop func()
 	// soloVolumeMu is held while Soloist is given a volume, and

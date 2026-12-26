@@ -696,6 +696,7 @@ func (s *Shell) playbackTab(p *prefs) {
 	enabled := s.when(func() bool { return p.settings.Audio.EQ.Enabled })
 
 	ui.Column().Style(mygostyle.Gap(16)).Children(func() {
+		s.soloistRow()
 		s.prefsRow("autoplay", "Autoplay similar songs",
 			"When an album, playlist or queue runs out, playback goes on with songs like them.",
 			func() {

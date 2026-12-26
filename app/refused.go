@@ -34,5 +34,9 @@ func (a *App) noteRefused() {
 		return // Soloist plays for it.
 	}
 	playbackLog.Warn("this account is refused every audio key; nothing will play on this device")
-	a.emitEvent(AccountRefused{})
+	a.mu.Lock()
+	a.refused = true
+	a.mu.Unlock()
+	_, supported := a.soloistHome()
+	a.emitEvent(AccountRefused{Soloist: supported, Asked: supported && a.settings.Get().Playback.SoloistAsked})
 }

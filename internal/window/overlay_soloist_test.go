@@ -1,0 +1,155 @@
+package window
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
+	"aria.fm/internal/soloist"
+)
+
+// soloistRig is the window of an account given no audio, with Soloist to
+// offer it.
+type soloistRig struct {
+	s     *Shell
+	tt    *ui.Tester
+	e     *emitter
+	calls chan string
+}
+
+func newSoloistRig(t *testing.T, ev app.AccountRefused) *soloistRig {
+	t.Helper()
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	r := &soloistRig{s: s, tt: tt, e: &emitter{update: s.update, s: s}, calls: calls}
+	r.at(app.SoloistOff, nil)
+	r.e.Emit(ev)
+	settle(tt)
+	return r
+}
+
+// at moves Soloist to stage.
+func (r *soloistRig) at(stage app.SoloistStage, more func(*app.SoloistState)) {
+	st := app.SoloistState{Stage: stage, Supported: true, Refused: true, Device: "aria.fm (nova) Soloist"}
+	if more != nil {
+		more(&st)
+	}
+	r.s.b.(*fixture).solo = st
+	r.e.Emit(app.SoloistChanged{SoloistState: st})
+	settle(r.tt)
+}
+
+func (r *soloistRig) wants(t *testing.T, texts ...string) {
+	t.Helper()
+	for _, w := range texts {
+		if !r.tt.HasText(w) {
+			t.Errorf("no %q: %q", w, r.tt.Texts())
+		}
+	}
+}
+
+func (r *soloistRig) told(call string) func() bool {
+	return func() bool { return slices.Contains(called(r.calls), call) }
+}
+
+func eventually(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); !ok(); settle(tt) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never: %s", what)
+		}
+	}
+}
+
+func TestARefusedAccountIsTakenThroughSettingUpSoloist(t *testing.T) {
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true})
+	r.wants(t, "Play music with Soloist", "developer.spotify.com/dashboard/soloist")
+	if len(r.s.toasts.items) != 0 {
+		t.Errorf("and a toast with it: %+v", r.s.toasts.items)
+	}
+	shot(t, r.tt, "soloist-1-key")
+
+	typeInto(t, r.tt, "Soloist key", "not a key")
+	tap(t, r.tt, "Set up")
+	eventually(t, r.tt, "the key is refused", func() bool { return r.tt.HasText("That doesn't look like a Soloist key. Copy it again from Spotify's page.") })
+	shot(t, r.tt, "soloist-1-wrong")
+	handled(r.s, r.tt, func() { soloistSetup(r.s).key = "" })
+	typeInto(t, r.tt, "Soloist key", "abc123")
+	if slices.Contains(r.tt.Texts(), "abc123") {
+		t.Error("the key is shown as it is typed")
+	}
+	tap(t, r.tt, "Set up")
+	eventually(t, r.tt, "the key is handed over", r.told("set-up-soloist:abc123"))
+	if soloistSetup(r.s).key != "" {
+		t.Error("the window kept the key")
+	}
+
+	r.at(app.SoloistGetting, func(st *app.SoloistState) { st.Done, st.Total = 7_500_000, 21_300_000 })
+	r.wants(t, "Downloading Soloist", "7.5 of 21.3 MB")
+	shot(t, r.tt, "soloist-2-download")
+	r.at(app.SoloistStarting, nil)
+	r.wants(t, "Starting Soloist")
+	r.at(app.SoloistPairing, nil)
+	r.wants(t, "Choose Soloist in Spotify, once", "aria.fm (nova) Soloist")
+	shot(t, r.tt, "soloist-3-pair")
+	r.at(app.SoloistReady, nil)
+	r.wants(t, "Soloist is ready")
+	shot(t, r.tt, "soloist-4-ready")
+	tap(t, r.tt, "Done")
+	settle(r.tt)
+	if soloistSetup(r.s).open || slices.Contains(called(r.calls), "skip-soloist") {
+		t.Error("Done did not just close it")
+	}
+}
+
+func TestSoloistIsOfferedOnce(t *testing.T) {
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true})
+	tap(t, r.tt, "Not now")
+	eventually(t, r.tt, "the answer is kept", r.told("skip-soloist"))
+
+	// The next time it is a toast that can open it.
+	r.e.Emit(app.AccountRefused{Soloist: true, Asked: true})
+	settle(r.tt)
+	if soloistSetup(r.s).open || !r.tt.HasText(refusedMessage) {
+		t.Fatalf("want the toast alone: %q", r.tt.Texts())
+	}
+	tap(t, r.tt, "Set up Soloist")
+	settle(r.tt)
+	r.wants(t, "Play music with Soloist")
+}
+
+func TestASoloistThatDidNotStartSaysWhyAndTriesAgain(t *testing.T) {
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true})
+	r.at(app.SoloistFailed, func(st *app.SoloistState) { st.Err = app.ErrSoloistDownload })
+	r.wants(t, "Soloist didn't start", soloistProblem(app.ErrSoloistDownload))
+	shot(t, r.tt, "soloist-failed")
+	tap(t, r.tt, "Try again")
+	eventually(t, r.tt, "it is tried again", r.told("retry-soloist"))
+	tap(t, r.tt, "Use a different key")
+	settle(r.tt)
+	r.wants(t, "Paste it here.")
+	if soloistProblem(soloist.ErrExpired) == soloistProblem(soloist.ErrInUse) {
+		t.Error("two problems, one explanation")
+	}
+}
+
+func TestPreferencesHasSoloistForWhomItIsFor(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	handled(s, tt, func() { s.prefs().tab = "playback" })
+	settle(tt)
+	if tt.HasText("Soloist") {
+		t.Fatal("offered to an account that plays here")
+	}
+	r := &soloistRig{s: s, tt: tt, e: &emitter{update: s.update, s: s}, calls: calls}
+	r.at(app.SoloistReady, nil)
+	r.wants(t, "Soloist", "Remove")
+	shot(t, tt, "soloist-prefs-ready")
+	tap(t, tt, "Remove")
+	eventually(t, tt, "it is removed", r.told("remove-soloist"))
+	r.at(app.SoloistPairing, nil)
+	tap(t, tt, "Continue")
+	settle(tt)
+	r.wants(t, "Choose Soloist in Spotify, once")
+}

@@ -28,13 +28,22 @@ const exitExpired = 10
 // an aria.fm that was killed.
 var ErrInUse = errors.New("soloist: another one is running here")
 
+// ErrKey is text that cannot be a key.
+var ErrKey = errors.New("soloist: that is not a key")
+
+// ValidKey is whether key could be one: the service does not say what they
+// look like, so only what cannot be is refused.
+func ValidKey(key string) bool {
+	return key != "" && len(key) <= 4096 && strings.IndexFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) < 0
+}
+
 // SaveKey gives the program the listener's key, which it keeps with its
 // data. It goes in on standard input: an argument shows in the process list.
 // The program does not check it; a wrong one shows when it signs in.
 func (h Home) SaveKey(ctx context.Context, b Build, key string) error {
 	key = strings.TrimSpace(key)
-	if key == "" || len(key) > 4096 || strings.IndexFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
-		return errors.New("soloist: that is not a key")
+	if !ValidKey(key) {
+		return ErrKey
 	}
 	if err := os.MkdirAll(h.data(), 0o700); err != nil {
 		return fmt.Errorf("soloist: %w", err)

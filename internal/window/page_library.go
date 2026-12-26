@@ -454,7 +454,7 @@ func (s *Shell) libraryLists() *libraryLists {
 // textEntryOpen reports whether something over the page is taking text, so
 // the filter's unchorded "/" stays out of it.
 func (s *Shell) textEntryOpen() bool {
-	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen()
+	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen() || soloistSetup(s).open
 }
 
 // songsView is what the Songs tab shows: its rows, or without any, that the

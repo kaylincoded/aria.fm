@@ -1,16 +1,12 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 
 	"aria.fm/internal/librespot"
-	"aria.fm/internal/settings"
 	"aria.fm/internal/soloist"
 	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
@@ -33,10 +29,6 @@ type soloPlayer interface {
 	SetVolume(percent int) error
 	Activate() error
 }
-
-// errLoadsByWebAPI sends a list the Web API way, which loadListHere does on
-// any error.
-var errLoadsByWebAPI = errors.New("soloist: lists are played through the Web API")
 
 // engine is App's player: the engine, with Soloist's transport in place of
 // its own while there is one.
@@ -73,13 +65,6 @@ func (e *engine) Pause() error      { return e.transport().Pause() }
 func (e *engine) Next() error       { return e.transport().Next() }
 func (e *engine) Prev() error       { return e.transport().Prev() }
 func (e *engine) Seek(ms int) error { return e.transport().Seek(ms) }
-
-func (e *engine) LoadTracks(uris []string, start, positionMs int) error {
-	if e.standIn() != nil {
-		return errLoadsByWebAPI
-	}
-	return e.player.LoadTracks(uris, start, positionMs)
-}
 
 // standIn is the Soloist playing in the engine's place, nil for none.
 func (a *App) standIn() soloPlayer {
@@ -173,9 +158,11 @@ const soloFreshStream = 2 * time.Second
 func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 	if !s.SignedIn {
 		a.setStandIn(nil)
+		a.setSoloist(SoloistPairing, nil)
 		return
 	}
 	a.setStandIn(p)
+	a.setSoloist(SoloistReady, nil)
 
 	now := a.now()
 	a.mu.Lock()
@@ -253,155 +240,4 @@ func (a *App) atStandIn(ps *types.PlaybackState) *types.PlaybackState {
 		own.ProgressMs = min(own.ProgressMs, ps.Item.DurationMs)
 	}
 	return &own
-}
-
-// soloistRestarts is how long to wait before each start in a row that did
-// not last.
-var soloistRestarts = []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}
-
-// soloistSettled is how long a run lasts for the next to count as the first.
-const soloistSettled = 5 * time.Minute
-
-func (a *App) soloistHome() (soloist.Home, bool) {
-	if a.settings == nil || !soloist.Supported() {
-		return soloist.Home{}, false
-	}
-	// Beside the settings, not in the cache: it holds the listener's key and
-	// sign-in, which clearing the cache must not take.
-	return soloist.Home{Root: filepath.Join(filepath.Dir(a.settings.Path()), "soloist")}, true
-}
-
-// soloistWanted is whether the listener set Soloist up and left it on.
-func (a *App) soloistWanted() bool { return a.settings != nil && a.settings.Get().Playback.Soloist }
-
-// startSoloist runs Soloist if it is wanted and not running yet, until
-// stopSoloist or Shutdown.
-func (a *App) startSoloist() {
-	h, ok := a.soloistHome()
-	if !ok || !a.soloistWanted() {
-		return
-	}
-	a.mu.Lock()
-	if a.soloStop != nil {
-		a.mu.Unlock()
-		return
-	}
-	ctx, cancel := context.WithCancel(a.ctx)
-	done := make(chan struct{})
-	a.soloStop = func() { cancel(); <-done }
-	a.mu.Unlock()
-	work.Go(playbackLog, "runSoloist", func() {
-		defer close(done)
-		a.runSoloist(ctx, h)
-		cancel()
-	})
-}
-
-// stopSoloist ends it and puts the engine back.
-func (a *App) stopSoloist() {
-	a.mu.Lock()
-	stop := a.soloStop
-	a.soloStop = nil
-	a.mu.Unlock()
-	if stop != nil {
-		stop()
-	}
-	a.setStandIn(nil)
-}
-
-func (a *App) runSoloist(ctx context.Context, h soloist.Home) {
-	defer a.setStandIn(nil)
-	for failed := 0; ctx.Err() == nil; {
-		began := time.Now()
-		err := a.runSoloistOnce(ctx, h)
-		a.setStandIn(nil)
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Since(began) > soloistSettled {
-			failed = 0
-		}
-		if failed == len(soloistRestarts) || errors.Is(err, soloist.ErrUnsupported) {
-			playbackLog.Error("soloist: giving up", "err", err)
-			return
-		}
-		wait := soloistRestarts[failed]
-		failed++
-		playbackLog.Warn("soloist: stopped; starting it again", "err", err, "in", wait)
-		select {
-		case <-ctx.Done():
-		case <-time.After(wait):
-		}
-	}
-}
-
-// runSoloistOnce runs the current build until it ends, getting one first if
-// there is none that still runs.
-func (a *App) runSoloistOnce(ctx context.Context, h soloist.Home) error {
-	b, ok := h.Current()
-	if !ok || h.Due(b) {
-		got, err := h.Download(ctx, nil)
-		switch {
-		case err == nil:
-			b = got
-		case !ok:
-			return err
-		default:
-			playbackLog.Warn("soloist: could not look for a newer build", "err", err)
-		}
-	}
-	// p is nil until Start has returned it, which the first events can beat,
-	// and again once it has gone, so that a late one does not bring it back.
-	var mu sync.Mutex
-	var p *soloist.Player
-	mu.Lock()
-	got, err := h.Start(ctx, b, soloistDeviceName(), func(s soloist.Status) {
-		mu.Lock()
-		defer mu.Unlock()
-		if p != nil {
-			a.onSoloist(p, s)
-		}
-	})
-	p = got
-	mu.Unlock()
-	if err != nil {
-		return err
-	}
-	playbackLog.Info("soloist: running", "version", b.Version)
-	err = got.Err()
-	mu.Lock()
-	p = nil
-	mu.Unlock()
-	return err
-}
-
-// forgetSoloist ends it and removes the listener's key and sign-in with it,
-// which are one account's and must not play for the next.
-func (a *App) forgetSoloist() {
-	a.stopSoloist()
-	h, ok := a.soloistHome()
-	if !ok {
-		return
-	}
-	if a.soloistWanted() {
-		if err := a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist = false }); err != nil {
-			playbackLog.Warn("soloist: switch off", "err", err)
-		}
-	}
-	if err := h.Forget(); err != nil {
-		playbackLog.Warn("soloist: forget the key", "err", err)
-	}
-}
-
-// UseSoloist turns Soloist on or off, from now on.
-func (a *App) UseSoloist(on bool) error {
-	if err := a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist = on }); err != nil {
-		return err
-	}
-	if on {
-		a.startSoloist()
-	} else {
-		a.stopSoloist()
-	}
-	return nil
 }

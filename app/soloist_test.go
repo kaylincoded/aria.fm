@@ -250,3 +250,52 @@ func TestSigningOutForgetsSoloist(t *testing.T) {
 		t.Error("Soloist is still on")
 	}
 }
+
+func TestSoloistsStagesReachTheWindow(t *testing.T) {
+	r := newSoloRig(t)
+	if st := r.a.Soloist(); st.Stage != SoloistOff {
+		t.Fatalf("stage %q before anything", st.Stage)
+	}
+	r.a.onSoloist(r.solo, soloist.Status{})
+	r.a.onSoloist(r.solo, soloist.Status{}) // nothing new
+	r.a.onSoloist(r.solo, soloist.Status{SignedIn: true})
+	if got := r.names("soloist:"); len(got) != 2 {
+		t.Errorf("told %d times, want 2", len(got))
+	}
+	if st := r.a.Soloist(); st.Stage != SoloistReady || st.Device != soloistDeviceName() {
+		t.Errorf("state %+v", st)
+	}
+	if err := r.a.SetUpSoloist(" two words "); err != soloist.ErrKey {
+		t.Errorf("took what is no key: %v", err)
+	}
+}
+
+// Asked once per account: not again after Not now or Remove, and again for
+// whoever signs in next.
+func TestSoloistIsOfferedOncePerAccount(t *testing.T) {
+	r := newSoloRig(t)
+	if _, ok := r.a.soloistHome(); !ok {
+		t.Skip("no Soloist for this computer")
+	}
+	asked := func() bool {
+		r.a.noteRefused()
+		r.em.mu.Lock()
+		defer r.em.mu.Unlock()
+		ev, ok := r.em.events[len(r.em.events)-1].data.(AccountRefused)
+		if !ok || !ev.Soloist {
+			t.Fatalf("event %+v", r.em.events[len(r.em.events)-1])
+		}
+		return ev.Asked
+	}
+	if asked() {
+		t.Error("asked before it was")
+	}
+	r.a.RemoveSoloist()
+	if !asked() || !r.a.Soloist().Refused {
+		t.Error("offered again to who removed it")
+	}
+	r.a.forgetSoloist() // as signing out does
+	if r.a.Soloist().Refused || asked() {
+		t.Error("the next account is not offered it")
+	}
+}
