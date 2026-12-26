@@ -226,9 +226,9 @@ func (s *Shell) askClientID(id string) {
 func (s *Shell) clientIDSays(f *clientIDForm) (line string, ink *style.Color) {
 	k := &s.k
 	id := strings.TrimSpace(f.id)
-	missing := "No app has that Client ID. If you copied the client secret, copy the Client ID instead."
+	missing := "That one doesn't work. Did you copy the client secret by mistake?"
 	if n := utf8.RuneCountInString(id); n != 32 {
-		missing = fmt.Sprintf("That isn't a Client ID. They usually have 32 characters, and this has %d.", n)
+		missing = fmt.Sprintf("That doesn't look like a Client ID. They're usually 32 characters, and this is %d.", n)
 	}
 	switch {
 	case f.wrong:
@@ -242,13 +242,13 @@ func (s *Shell) clientIDSays(f *clientIDForm) (line string, ink *style.Color) {
 		return "Checking…", &k.MutedForeground
 	case clientIDExists:
 		if f.picked && id == f.seen {
-			return "Got it from your clipboard, and it's a real one. Now sign in.", &k.Success
+			return "Got it from your clipboard. You're ready to sign in.", &k.Success
 		}
-		return "That's a real Client ID. Now sign in.", &k.Success
+		return "Looks good. You're ready to sign in.", &k.Success
 	case clientIDMissing:
 		return missing, &k.Destructive
 	case clientIDNoAnswer:
-		return "aria.fm couldn't check this one. You can still try signing in.", &k.MutedForeground
+		return "aria.fm couldn't check this one, but you can still try signing in.", &k.MutedForeground
 	}
 	return "", nil
 }

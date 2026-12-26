@@ -147,7 +147,7 @@ func TestAWrongClientIDAndAFailedSignInSaySo(t *testing.T) {
 		err  error
 		want string
 	}{
-		{app.ErrClientID, "That isn't a Client ID. They usually have 32 characters, and this has 3."},
+		{app.ErrClientID, "That doesn't look like a Client ID. They're usually 32 characters, and this is 3."},
 		{fmt.Errorf("auth: bind: %w", portTaken(t)), "which signing in needs. Close it and try again."},
 		{errors.New("spotify denied: access_denied"), "Could not sign in"},
 	} {
@@ -334,7 +334,7 @@ func TestACopiedClientIDFillsItselfIn(t *testing.T) {
 	if f.id != testClientID {
 		t.Errorf("the field holds %q", f.id)
 	}
-	showsAll(t, tt, "Got it from your clipboard, and it's a real one. Now sign in.")
+	showsAll(t, tt, "Got it from your clipboard. You're ready to sign in.")
 	shot(t, tt, "client-id-picked")
 	if clip.copy(tt, secret); f.id != testClientID {
 		t.Error("the secret took the Client ID's place")
@@ -405,10 +405,10 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 	shot(t, tt, "client-id-check-asking")
 	close(hold)
 	settle(tt)
-	if f.check != clientIDMissing || tt.HasText("Got it from your clipboard, and it's a real one. Now sign in.") {
+	if f.check != clientIDMissing || tt.HasText("Got it from your clipboard. You're ready to sign in.") {
 		t.Errorf("a secret: %v, %q", f.check, tt.Texts())
 	}
-	showsAll(t, tt, "No app has that Client ID. If you copied the client secret, copy the Client ID instead.")
+	showsAll(t, tt, "That one doesn't work. Did you copy the client secret by mistake?")
 	shot(t, tt, "client-id-check-missing")
 	if clip.copy(tt, testClientID); f.id != testClientID || f.check != clientIDExists {
 		t.Errorf("then the Client ID: %q, %v", f.id, f.check)
@@ -425,9 +425,9 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 		want clientIDCheck
 		says string
 	}{
-		{"0000000000000000000000000000000a", clientIDNoAnswer, "aria.fm couldn't check this one. You can still try signing in."},
-		{"NewShape-01", clientIDExists, "That's a real Client ID. Now sign in."},
-		{testClientID[:31], clientIDMissing, "That isn't a Client ID. They usually have 32 characters, and this has 31."},
+		{"0000000000000000000000000000000a", clientIDNoAnswer, "aria.fm couldn't check this one, but you can still try signing in."},
+		{"NewShape-01", clientIDExists, "Looks good. You're ready to sign in."},
+		{testClientID[:31], clientIDMissing, "That doesn't look like a Client ID. They're usually 32 characters, and this is 31."},
 		{"", clientIDUnasked, "Already have a Client ID? Paste it here."},
 	} {
 		s.update(func() { f.id = tc.id })
