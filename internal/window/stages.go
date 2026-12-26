@@ -134,8 +134,8 @@ func (s *Shell) stageBand() {
 	k := &s.k
 	s.brandBand(ui.Row().Style(style.NoShrink(true), style.Align(style.Center)), 16, func() bool { return true }).Children(func() {
 		ui.Row().Children(func() {
-			textXL.on(ui.Text("aria").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5))
-			textXL.on(ui.Text(".fm").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
+			textXL.on(ui.Text("aria")).Style(style.Font(fontWordmark), style.LetterSpacing(-0.5))
+			textXL.on(ui.Text(".fm")).Style(style.Font(fontWordmark), style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
 		})
 	})
 }
