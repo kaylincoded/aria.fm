@@ -1,6 +1,7 @@
 package window
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/theme"
 )
 
@@ -421,6 +423,7 @@ func (s *Shell) blockedState() string {
 // starts.
 func (s *Shell) signIn() {
 	s.conn.busy, s.conn.signInFault = true, nil
+	clientIDSetup(s).done = 0
 	epoch := s.epoch
 	background(func() {
 		err := s.b.SignIn()
@@ -432,6 +435,7 @@ func (s *Shell) signIn() {
 			switch {
 			case err == nil:
 				s.acct.signedIn = true
+			case errors.Is(err, app.ErrSignInCanceled):
 			case s.epoch == epoch:
 				s.conn.signInFault = err
 			}

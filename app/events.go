@@ -87,6 +87,10 @@ type AccountRefused struct{ Soloist, Asked bool }
 // SoloistChanged is Soloist further along, or stopped (soloist:changed).
 type SoloistChanged struct{ SoloistState }
 
+// SignInStepped is how many of a sign-in's two consents are done, from 0 as
+// it starts: sign-in:step (aria.fm-gq6v).
+type SignInStepped struct{ Done int }
+
 // PlayRecorded is a play written to the listening history:
 // history:recorded. The Stats page reads the history again on it
 // (aria.fm-wl67.26).
@@ -113,6 +117,7 @@ func (PlayRecorded) EventName() string    { return "history:recorded" }
 func (PlaybackHeld) EventName() string    { return "playback:held" }
 func (AccountRefused) EventName() string  { return "playback:refused" }
 func (SoloistChanged) EventName() string  { return "soloist:changed" }
+func (SignInStepped) EventName() string   { return "sign-in:step" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
@@ -133,6 +138,7 @@ func (PlayRecorded) Payload() any      { return nil }
 func (PlaybackHeld) Payload() any      { return nil }
 func (e AccountRefused) Payload() any  { return e }
 func (e SoloistChanged) Payload() any  { return e.SoloistState }
+func (e SignInStepped) Payload() any   { return e.Done }
 func (e PlayerReported) Payload() any  { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
@@ -185,6 +191,9 @@ func WireEvent(name string, data any) Event {
 	case "soloist:changed":
 		st, _ := data.(SoloistState)
 		return SoloistChanged{st}
+	case "sign-in:step":
+		n, _ := data.(int)
+		return SignInStepped{n}
 	case "playback:elsewhere":
 		d, _ := data.(*types.Device)
 		return PlayingElsewhere{d}

@@ -74,7 +74,16 @@ func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
 	drain(calls)
 	typeClientID(t, tt, testClientID)
 	toTheBrowser(t, tt)
+	if !tt.HasText("1") {
+		t.Errorf("the first step is not the one to do: %q", tt.Texts())
+	}
 	shot(t, tt, "client-id-waiting")
+	s.update(func() { clientIDSetup(s).done = 1 })
+	alive(tt, 100*time.Millisecond)
+	if tt.HasText("1") || !tt.HasText("2") {
+		t.Errorf("the first step is not ticked off: %q", tt.Texts())
+	}
+	shot(t, tt, "client-id-waiting-2")
 	close(f.conn.clientIDWait)
 	eventually(t, tt, "signed in", func() bool { return s.acct.signedIn && !clientIDSetup(s).open })
 	if got := called(calls); !slices.Contains(got, "sign-in-with "+testClientID) {
@@ -208,5 +217,36 @@ func TestTheSetupFitsASmallWindow(t *testing.T) {
 	b, ok := tt.Find("Sign in")
 	if !ok || b.Y+b.H > 560 || b.X+b.W > 420 {
 		t.Errorf("Sign in is at %+v", b)
+	}
+}
+
+// The stage's own button shows the same two steps, and a page that was
+// closed doesn't leave the button dead.
+func TestTheStageShowsTheStepsAndCanBeCanceled(t *testing.T) {
+	s, tt, calls := signedOut(t, 1280, 800)
+	f := s.b.(*fixture)
+	f.conn.signInWait, f.conn.signInErr = make(chan struct{}), app.ErrSignInCanceled
+	before := place(t, tt, signInPrimary)
+	if err := tt.Click(signInPrimary); err != nil {
+		t.Fatal(err)
+	}
+	alive(tt, 100*time.Millisecond)
+	showsAll(t, tt, "Library", "Playback", "Cancel")
+	if got := place(t, tt, signInPrimary); got != before {
+		t.Errorf("the button moved from %v to %v", before, got)
+	}
+	shot(t, tt, "stage-sign-in-steps")
+	drain(calls)
+	if err := tt.Click("Cancel sign-in"); err != nil {
+		t.Fatal(err)
+	}
+	alive(tt, 100*time.Millisecond)
+	if !slices.Contains(called(calls), "cancel-sign-in") {
+		t.Error("nothing was canceled")
+	}
+	close(f.conn.signInWait)
+	settle(tt)
+	if s.conn.busy || s.conn.signInFault != nil {
+		t.Errorf("busy %v, fault %v", s.conn.busy, s.conn.signInFault)
 	}
 }

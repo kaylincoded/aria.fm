@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -102,4 +103,48 @@ func TestASignInThatNeverComesBackCanBeCanceled(t *testing.T) {
 		go func() { _ = a.SignIn() }()
 	})
 	a.CancelSignIn()
+}
+
+// The window is told as each of the two consents is given, the first being
+// what signed in is read from.
+func TestSignInSaysWhichConsentIsDone(t *testing.T) {
+	a, _ := signInApp(t, &fakeSignIn{})
+	held := a.auth.(*fakeAuth)
+	a.signIn = &steppedSignIn{signedIn: &held.signedIn}
+	var said stepsSaid
+	a.emit = &said
+	if err := a.SignIn(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(said, stepsSaid{0, 1}) {
+		t.Errorf("steps %v, want 0 then 1", said)
+	}
+}
+
+type stepsSaid []int
+
+func (s *stepsSaid) Emit(ev Event) {
+	if st, ok := ev.(SignInStepped); ok {
+		*s = append(*s, st.Done)
+	}
+}
+
+// steppedSignIn is a provider whose first grant lands on the second poll and
+// whose second lands on the fourth.
+type steppedSignIn struct {
+	fakeSignIn
+	signedIn *bool
+}
+
+func (f *steppedSignIn) CompleteSignIn(context.Context, *sdk.CompleteSignInRequest) (*sdk.CompleteSignInResponse, error) {
+	f.polls++
+	*f.signedIn = f.polls >= 2
+	if f.polls >= 4 {
+		return &sdk.CompleteSignInResponse{Account: &sdk.Account{}}, nil
+	}
+	return &sdk.CompleteSignInResponse{Pending: true}, nil
+}
+
+func (f *steppedSignIn) BeginSignIn(context.Context, *sdk.BeginSignInRequest) (*sdk.BeginSignInResponse, error) {
+	return &sdk.BeginSignInResponse{FlowId: "flow", Step: &sdk.BeginSignInResponse_OpenUrl{OpenUrl: "https://consent/1"}}, nil
 }

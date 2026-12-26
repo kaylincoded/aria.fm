@@ -258,6 +258,7 @@ func (s *Shell) soloistPairing(f *soloistForm, say func(string)) {
 		textSM.on(ui.Text(s.text(func() string { return f.st.Device }))).Style(style.AlignSelf(style.Start), style.Padding(6, 10, 6, 10), style.Radius(roundSM),
 			style.FontWeight(500), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground })))
 	})
+	s.soloistNote("Music may start playing here when you do.")
 	s.soloistNote("Not in the list, Unavailable, or stuck connecting? Try a phone on the same Wi-Fi. A firewall, a VPN or guest Wi-Fi can get in the way. If both say Unavailable, it may not be anything on your side: try again later.")
 	textXS.on(ui.Text("Waiting for you to choose it…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }

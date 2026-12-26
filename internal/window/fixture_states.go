@@ -29,12 +29,20 @@ type fixtureConn struct {
 	clientID     string
 	clientIDErr  error
 	clientIDWait chan struct{}
+	// signInWait holds the plain sign-in there the same way.
+	signInWait chan struct{}
 }
 
 func (f *fixture) GetSessionState() app.SessionStatePayload { return f.conn.session }
 func (f *fixture) GetReachState() app.ReachStatePayload     { return f.conn.reach }
 
-func (f *fixture) SignIn() error       { f.record("sign-in"); return f.conn.signInErr }
+func (f *fixture) SignIn() error {
+	f.record("sign-in")
+	if f.conn.signInWait != nil {
+		<-f.conn.signInWait
+	}
+	return f.conn.signInErr
+}
 func (f *fixture) OwnClientID() string { return f.conn.clientID }
 func (f *fixture) CancelSignIn()       { f.record("cancel-sign-in") }
 func (f *fixture) SignInWithClientID(id string) error {

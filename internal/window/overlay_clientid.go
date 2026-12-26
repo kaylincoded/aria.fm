@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"strconv"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -34,7 +35,10 @@ type clientIDForm struct {
 	// given up on says nothing to the next.
 	waiting bool
 	try     int
-	fault   error
+	// done is how many of the browser's two consents are, for whichever
+	// sign-in is out there.
+	done  int
+	fault error
 }
 
 func clientIDSetup(s *Shell) *clientIDForm {
@@ -89,7 +93,7 @@ func (s *Shell) signInWithClientID(id string) {
 	f := clientIDSetup(s)
 	f.try++
 	try := f.try
-	f.waiting, f.wrong, f.fault = true, false, nil
+	f.waiting, f.wrong, f.fault, f.done = true, false, nil, 0
 	s.conn.busy, s.conn.signInFault = true, nil
 	background(func() {
 		err := s.b.SignInWithClientID(id)
@@ -240,13 +244,65 @@ func (s *Shell) clientIDWaiting(f *clientIDForm) {
 	say := func(words string) {
 		textSM.on(ui.Text(words)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 	}
-	say("Spotify asks you to agree twice: once for your library and once for playback.")
+	s.signInSteps()
+	say("Spotify asks you to agree twice, in the same tab: once for your library and once for playback.")
 	say("Check that the page names the account you registered with. If it doesn't, choose “Not you?” there.")
 	s.soloistNote("Does the page show an error instead? “Invalid client” means the Client ID is wrong. “Invalid redirect URI” means the address in your app isn't exactly the one in step 3. Go back, fix it and try again.")
 	textXS.on(ui.Text("Waiting for you to agree…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }
 
-// clientIDLink is the sign-in stage's way into the setup.
+// signInSteps is the browser's two consents, ticked off as they are given:
+// the header of the pages it shows between them (the provider's pages.go).
+func (s *Shell) signInSteps() {
+	f := clientIDSetup(s)
+	k := &s.k
+	ui.DynamicOn(bind(s, func() int { return f.done }), func(done int) {
+		said := "Step 1 of 2: library"
+		if done > 0 {
+			said = "Step 2 of 2: playback"
+		}
+		ui.Row().Key("sign-in-steps").Label(said).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			for i, name := range []string{"Library", "Playback"} {
+				if i > 0 {
+					ui.Box().Style(style.Width(24), style.Height(1), style.Background(s.color(func() style.Color {
+						if done >= i {
+							return k.Primary
+						}
+						return k.Border
+					})))
+				}
+				ui.Row().Style(style.Width(18), style.Height(18), style.Radius(roundFull), style.BorderWidth(1), style.Justify(style.Center), style.Align(style.Center),
+					style.BorderColor(s.color(func() style.Color {
+						if i <= done {
+							return k.Primary
+						}
+						return k.Border
+					})), style.Background(s.color(func() style.Color {
+						if i < done {
+							return k.Primary
+						}
+						return style.Color{}
+					}))).Children(func() {
+					if i < done {
+						ui.Icon(icon("check")).Style(style.FontSize(11), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+						return
+					}
+					textPx(10.5).on(ui.Text(strconv.Itoa(i + 1))).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+				})
+				textXS.on(ui.Text(name)).Style(style.TextColor(s.color(func() style.Color {
+					if i <= done {
+						return k.Foreground
+					}
+					return theme.WithAlpha(k.MutedForeground, 0.8)
+				})))
+			}
+		})
+	})
+}
+
+// clientIDLink is the sign-in stage's way into the setup. While a sign-in is
+// out in the browser its line has the steps instead, and the way back from a
+// page that was closed.
 func (s *Shell) clientIDLink() {
 	f := clientIDSetup(s)
 	k := &s.k
@@ -257,7 +313,19 @@ func (s *Shell) clientIDLink() {
 		}
 		return "First time here? Register aria.fm with Spotify"
 	})
-	b := ui.ButtonBase().Key("client-id-open").Label(label).Style(style.AlignSelf(style.Start), style.Margin(8, 0, 0, 0))
+	ui.Show(s.when(func() bool { return s.conn.busy }), func() {
+		ui.Row().Key("sign-in-progress").Style(style.Height(18), style.Margin(8, 0, 0, 0), style.Gap(16), style.Align(style.Center)).Children(func() {
+			s.signInSteps()
+			c := ui.ButtonBase().Key("sign-in-cancel").Label("Cancel sign-in")
+			c.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) }, func() style.Color { return k.Foreground }))
+			c.OnClick(s.act(func() { background(s.b.CancelSignIn) })).Children(func() { textXS.on(ui.Text("Cancel")).Style(style.Underline(true)) })
+		})
+	}, func() { s.clientIDOpener(label) })
+}
+
+func (s *Shell) clientIDOpener(label func() string) {
+	k := &s.k
+	b := ui.ButtonBase().Key("client-id-open").Label(label).Style(style.AlignSelf(style.Start), style.Height(18), style.Margin(8, 0, 0, 0))
 	b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }, func() style.Color { return k.Foreground }))
 	b.OnClick(s.act(s.openClientID)).Children(func() {
 		textXS.on(ui.Text(label)).Style(style.LineHeight(1.5), style.Underline(true))

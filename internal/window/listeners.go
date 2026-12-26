@@ -144,6 +144,7 @@ func listenAll() listenerTable {
 		}
 		s.toastAction(refusedMessage, toastInfo, "warn", "Choose a device", func() { s.devicesOpen = true })
 	})
+	on(t, func(e *emitter, ev app.SignInStepped, _ time.Time) { clientIDSetup(e.s).done = ev.Done })
 	on(t, func(e *emitter, ev app.SoloistChanged, _ time.Time) { soloistSetup(e.s).st = ev.SoloistState })
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).

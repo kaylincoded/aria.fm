@@ -46,6 +46,11 @@ func (a *App) SignIn() error {
 	if err := a.openConsent(begin.GetOpenUrl()); err != nil {
 		return err
 	}
+	// The first consent's grant is what being signed in is read from, so it
+	// says when the first of the two is done. Over a grant already held it
+	// can't, and the steps stay at the first.
+	step := !a.auth.IsSignedIn()
+	a.emitEvent(SignInStepped{0})
 poll:
 	for {
 		select {
@@ -64,7 +69,12 @@ poll:
 		if resp.GetAccount() != nil {
 			break poll
 		}
+		if step && a.auth.IsSignedIn() {
+			step = false
+			a.emitEvent(SignInStepped{1})
+		}
 		if next := resp.GetOpenUrl(); next != "" {
+			// The browser goes on to it by itself unless its tab was closed.
 			sessionLog.Info("SignIn: first consent done, opening the next")
 			if err := a.openConsent(next); err != nil {
 				return err
