@@ -13,6 +13,7 @@ import (
 	"aria.fm/internal/settings"
 	"aria.fm/internal/soloist"
 	"aria.fm/internal/work"
+	"aria.fm/pkg/types"
 )
 
 // Soloist in the engine's place, for an account that is refused audio here
@@ -231,6 +232,27 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 			tell(librespot.EventPlayerStopped, map[string]string{"track": was.Track})
 		}
 	}
+}
+
+// atStandIn is ps with Soloist's own position when it plays that song. The
+// service's is 10 to 180 ms behind it, another amount at each poll, which
+// the lyrics showed as lagging and catching up (aria.fm-hlxw.2).
+func (a *App) atStandIn(ps *types.PlaybackState) *types.PlaybackState {
+	if ps == nil || ps.Item == nil || a.standIn() == nil {
+		return ps
+	}
+	a.mu.RLock()
+	s, here := a.soloLast, a.ariaDeviceID
+	a.mu.RUnlock()
+	if !s.Active || s.Track != ps.Item.URI || ps.Device.ID != here {
+		return ps
+	}
+	own := *ps
+	own.ProgressMs = s.Position(a.now())
+	if ps.Item.DurationMs > 0 {
+		own.ProgressMs = min(own.ProgressMs, ps.Item.DurationMs)
+	}
+	return &own
 }
 
 // soloistRestarts is how long to wait before each start in a row that did

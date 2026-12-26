@@ -65,8 +65,19 @@ type Status struct {
 
 	State       State
 	Track, Name string
-	// PositionMs is where Track was when it last said so.
+	// PositionMs is where Track was at AtMs, in Unix time, going on from
+	// there at Speed: 0 while it is paused or loading.
 	PositionMs int
+	AtMs       int64
+	Speed      float64
+}
+
+// Position is where Track is at now.
+func (s Status) Position(now time.Time) int {
+	if s.Speed <= 0 || s.AtMs == 0 {
+		return s.PositionMs
+	}
+	return s.PositionMs + int(float64(max(now.UnixMilli()-s.AtMs, 0))*s.Speed)
 }
 
 // State is what it is doing with Track, in its own words.
@@ -227,7 +238,9 @@ func readStatus(r io.Reader, on func(Status)) {
 			Status   *State `json:"status"`
 			Item     *item  `json:"item"`
 			Position *struct {
-				Ms int `json:"position_ms"`
+				Ms    int     `json:"position_ms"`
+				At    int64   `json:"timestamp_ms"`
+				Speed float64 `json:"speed"`
 			} `json:"position"`
 		}
 		if json.Unmarshal([]byte(event), &e) != nil {
@@ -244,12 +257,12 @@ func readStatus(r io.Reader, on func(Status)) {
 		set(&s.State, e.Status)
 		if e.Item != nil {
 			if e.Item.URI != s.Track {
-				s.PositionMs = 0
+				s.PositionMs, s.AtMs, s.Speed = 0, 0, 0
 			}
 			s.Track, s.Name = e.Item.URI, e.Item.Decorations.Identity.Name
 		}
 		if e.Position != nil {
-			s.PositionMs = e.Position.Ms
+			s.PositionMs, s.AtMs, s.Speed = e.Position.Ms, e.Position.At, e.Position.Speed
 		}
 		on(s)
 	}

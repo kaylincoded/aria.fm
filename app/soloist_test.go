@@ -183,6 +183,35 @@ func TestWhatSoloistSaysArrivesAsTheEnginesEvents(t *testing.T) {
 	}
 }
 
+// The service's position wavers from poll to poll, and the lyrics with it.
+func TestThePositionIsSoloistsOwn(t *testing.T) {
+	r := newSoloRig(t)
+	s := r.signedIn("a")
+	s.PositionMs, s.AtMs, s.Speed = 30000, r.a.now().UnixMilli(), 1
+	r.a.onSoloist(r.solo, s)
+	poll := func(track, device string, progressMs int) int {
+		r.clock.Add(2000)
+		ps := &types.PlaybackState{IsPlaying: true, ProgressMs: progressMs, Item: historyTrack(track)}
+		ps.Item.URI = trackURI(track)
+		ps.Device.ID = device
+		r.api.set(ps)
+		r.a.pollPlayback()
+		r.a.mu.RLock()
+		defer r.a.mu.RUnlock()
+		return r.a.lastState.ProgressMs
+	}
+	if got := poll("a", "solo-device", 31820); got != 32000 {
+		t.Errorf("at %d, want Soloist's 32000", got)
+	}
+	if got := poll("a", "solo-device", 33990); got != 34000 {
+		t.Errorf("at %d, want Soloist's 34000", got)
+	}
+	// A song Soloist has not said it is on: the service's word.
+	if got := poll("b", "solo-device", 700); got != 700 {
+		t.Errorf("another song at %d, want 700", got)
+	}
+}
+
 func TestARefusedAccountWithSoloistIsNotToldAgain(t *testing.T) {
 	r := newSoloRig(t)
 	if err := r.a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist = true }); err != nil {

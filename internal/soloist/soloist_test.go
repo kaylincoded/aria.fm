@@ -221,10 +221,10 @@ func TestStatusAddsUpWhatTheEventsSay(t *testing.T) {
 	// As ctl trace printed them on 2026-12-26 with 2.1.1.16, shortened.
 	const trace = `connected to ws://127.0.0.1:44343
 1 {"type":"auth_state","logged_in":true,"is_active":true,"device_name":"x"}
-2 {"type":"playback_state","status":"paused","item":{"uri":"track:a","decorations":{"identity":{"name":"A"}}},"position":{"position_ms":1936,"speed":0},"volume":25,"is_active":true}
+2 {"type":"playback_state","status":"paused","item":{"uri":"track:a","decorations":{"identity":{"name":"A"}}},"position":{"position_ms":1936,"timestamp_ms":1000,"speed":0},"volume":25,"is_active":true}
 3 {"type":"volume_changed","volume":12}
 4 {"type":"playback_changed","status":"playing"}
-5 {"type":"position_sync","position":{"position_ms":30000,"speed":1}}
+5 {"type":"position_sync","position":{"position_ms":30000,"timestamp_ms":2000,"speed":1}}
 6 {"type":"queue_changed","previous":[]}
 7 {"type":"track_changed","item":{"uri":"track:b","decorations":{"identity":{"name":"B"}}}}
 8 {"type":"playback_changed","status":"buffering"}
@@ -233,17 +233,23 @@ func TestStatusAddsUpWhatTheEventsSay(t *testing.T) {
 	var got []Status
 	readStatus(strings.NewReader(trace), func(s Status) { got = append(got, s) })
 	want := []Status{
-		{true, true, 0, "", "", "", 0},
-		{true, true, 25, Paused, "track:a", "A", 1936},
-		{true, true, 12, Paused, "track:a", "A", 1936},
-		{true, true, 12, Playing, "track:a", "A", 1936},
-		{true, true, 12, Playing, "track:a", "A", 30000},
-		{true, true, 12, Playing, "track:b", "B", 0},
-		{true, true, 12, Buffering, "track:b", "B", 0},
-		{true, false, 12, Buffering, "track:b", "B", 0},
+		{true, true, 0, "", "", "", 0, 0, 0},
+		{true, true, 25, Paused, "track:a", "A", 1936, 1000, 0},
+		{true, true, 12, Paused, "track:a", "A", 1936, 1000, 0},
+		{true, true, 12, Playing, "track:a", "A", 1936, 1000, 0},
+		{true, true, 12, Playing, "track:a", "A", 30000, 2000, 1},
+		{true, true, 12, Playing, "track:b", "B", 0, 0, 0},
+		{true, true, 12, Buffering, "track:b", "B", 0, 0, 0},
+		{true, false, 12, Buffering, "track:b", "B", 0, 0, 0},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)
+	}
+	// Paused it stays; playing it goes on; a new song waits to load.
+	for i, ms := range map[int]int{3: 1936, 4: 30500, 6: 0} {
+		if got := want[i].Position(time.UnixMilli(2500)); got != ms {
+			t.Errorf("status %d: at %d, want %d", i, got, ms)
+		}
 	}
 }
 
