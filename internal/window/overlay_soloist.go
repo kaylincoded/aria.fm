@@ -16,6 +16,8 @@ import (
 
 func init() { registerOverlay("soloist", (*Shell).soloistOverlay) }
 
+func init() { registerOverlay("soloist-remove", (*Shell).soloistRemoveConfirm) }
+
 // Setting up Soloist, the service's own player, for an account it lets play
 // nothing here (aria.fm-hlxw.1). It has no TSX source: it is a new surface,
 // built from the report dialog's parts, and PARITY.md says so. The order of
@@ -28,8 +30,10 @@ func init() { registerOverlay("soloist", (*Shell).soloistOverlay) }
 const soloistKeyURL = "https://developer.spotify.com/dashboard/soloist"
 
 type soloistForm struct {
-	open bool
-	st   app.SoloistState
+	// removing is that Remove was pressed and waits for a yes.
+	removing bool
+	open     bool
+	st       app.SoloistState
 	// key is what was typed, dropped as soon as it is handed over; again is
 	// a failed setup going back to it, and wrong that it cannot be a key.
 	key          string
@@ -370,10 +374,33 @@ func (s *Shell) soloistRow() {
 					default:
 						s.prefsButton("soloist-continue", "chevron-right", "Continue", no).OnClick(s.act(s.openSoloist))
 					}
-					s.prefsButton("soloist-remove", "trash-2", "Remove", no).OnClick(s.act(func() { background(s.b.RemoveSoloist) }))
+					s.prefsButton("soloist-remove", "trash-2", "Remove", no).OnClick(s.act(func() { f.removing = true }))
 				})
 			})
 		})
 		s.prefsRule("soloist-rule")
+	})
+}
+
+// soloistRemoveConfirm asks before Soloist goes, over Preferences: the music
+// stops with it, and there is no way back but the whole setup
+// (aria.fm-hlxw.10).
+func (s *Shell) soloistRemoveConfirm() {
+	k := &s.k
+	f := soloistSetup(s)
+	s.dialog(fieldSignal(s, &f.removing), "Remove Soloist", 400, func() {
+		s.dialogTitle("Remove Soloist?")
+		without := "Your account may not be able to play music on this computer without it."
+		if f.st.Refused {
+			without = "Your account can't play music on this computer without it."
+		}
+		textSM.on(ui.Text(without + " Your key and Soloist's sign-in are removed too, so you'd have to set it up again to get it back.")).
+			Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+		s.dialogButtons(&playlistOps{}, "Remove Soloist", "", func() bool { return false }, false,
+			func() { f.removing = false },
+			func() {
+				f.removing = false
+				background(s.b.RemoveSoloist)
+			})
 	})
 }

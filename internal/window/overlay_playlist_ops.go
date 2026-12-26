@@ -254,7 +254,7 @@ func (s *Shell) dialogButtons(op *playlistOps, label, busyLabel string, blocked 
 			}).Group()
 
 		disabled := s.when(func() bool { return op.busy || blocked() })
-		danger := strings.HasPrefix(label, "Delete")
+		danger := strings.HasPrefix(label, "Delete") || strings.HasPrefix(label, "Remove")
 		bg := func() style.Color {
 			if danger {
 				return k.Destructive

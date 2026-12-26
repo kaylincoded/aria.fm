@@ -2,6 +2,7 @@ package window
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,6 +151,8 @@ func TestPreferencesHasSoloistForWhomItIsFor(t *testing.T) {
 	r.wants(t, "Soloist", "Remove")
 	shot(t, tt, "soloist-prefs-ready")
 	tap(t, tt, "Remove")
+	settle(tt)
+	tap(t, tt, "Remove Soloist")
 	eventually(t, tt, "it is removed", r.told("remove-soloist"))
 	r.at(app.SoloistPairing, nil)
 	tap(t, tt, "Continue")
@@ -279,4 +282,41 @@ func TestPreferencesSaysWhereSoloistsAudioCannotBeShaped(t *testing.T) {
 		}
 	}
 	shot(t, tt, "soloist-unshaped")
+}
+
+// It went at one press, with the music, the key and the sign-in
+// (aria.fm-hlxw.10).
+func TestRemovingSoloistAsksFirst(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	handled(s, tt, func() { s.prefs().tab = "playback" })
+	r := &soloistRig{s: s, tt: tt, e: &emitter{update: s.update, s: s}, calls: calls}
+	for _, refused := range []bool{true, false} {
+		r.at(app.SoloistReady, func(st *app.SoloistState) { st.Refused = refused })
+		says := "Your account may not be able to play music on this computer without it."
+		if refused {
+			says = "Your account can't play music on this computer without it."
+		}
+		for name, back := range map[string]func(){
+			"Cancel":            func() { tap(t, tt, "Cancel") },
+			"Escape":            func() { tt.Key(0, ui.KeyEscape) },
+			"a press beside it": func() { tt.ClickAt(ui.Point{X: 300, Y: 150}) },
+		} {
+			tap(t, tt, "Remove")
+			settle(tt)
+			r.wants(t, "Remove Soloist?")
+			if !strings.Contains(strings.Join(tt.Texts(), " "), says) {
+				t.Errorf("refused %v: no %q in %q", refused, says, tt.Texts())
+			}
+			shot(t, tt, "soloist-remove-confirm")
+			back()
+			settle(tt)
+			if tt.HasText("Remove Soloist?") || !s.preferencesOpen {
+				t.Errorf("after %s: asking %v, Preferences open %v", name, tt.HasText("Remove Soloist?"), s.preferencesOpen)
+			}
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := called(calls); slices.Contains(got, "remove-soloist") {
+		t.Errorf("removed without a yes: %q", got)
+	}
 }
