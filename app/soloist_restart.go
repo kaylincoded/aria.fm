@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"time"
 
 	"aria.fm/internal/soloist"
@@ -84,14 +85,27 @@ func (a *App) dropSoloResume() {
 // resumeOnSoloist goes on with the song the last Soloist stopped in, as the
 // engine does after a dropped session.
 func (a *App) resumeOnSoloist() {
+	p := a.standIn()
 	a.mu.Lock()
 	r := a.soloResume
 	a.soloResume = nil
 	a.mu.Unlock()
-	if r == nil || a.now().Sub(r.at) > soloResumeWindow || a.remoteID() != "" {
+	if r == nil || p == nil || a.now().Sub(r.at) > soloResumeWindow || a.remoteID() != "" {
 		return
 	}
 	work.Go(playbackLog, "resumeOnSoloist", func() {
+		if a.carryOnSoloist(r.track(), r.opts.PositionMs) {
+			return
+		}
+		if a.standIn() != p {
+			// It went too, before the song did: the next one's to go on with.
+			a.mu.Lock()
+			if a.soloResume == nil {
+				a.soloResume = r
+			}
+			a.mu.Unlock()
+			return
+		}
 		opts := r.opts
 		if opts.DeviceID = a.waitForDevice(5 * time.Second); opts.DeviceID == "" {
 			playbackLog.Warn("soloist: back, but not in the device list; the song stays paused")
@@ -100,5 +114,64 @@ func (a *App) resumeOnSoloist() {
 		if err := a.playWithRetry(opts); err != nil {
 			playbackLog.Warn("soloist: go on with the song", "err", err)
 		}
+	})
+}
+
+// track is the song p starts at, "" when it does not name one.
+func (p *issuedPlay) track() string {
+	switch o := p.opts.Offset; {
+	case o != nil:
+		return o.URI
+	case len(p.opts.URIs) > 0:
+		return p.opts.URIs[0]
+	}
+	return ""
+}
+
+// How long a new Soloist gets to say which song it has, and then to play it.
+const (
+	soloLoads = 2 * time.Second
+	soloPlays = 3 * time.Second
+)
+
+// carryOnSoloist has Soloist go on with track at ms, and reports whether it
+// did. One that starts loads the song it was in by itself, paused, in the
+// list it was in. That list cannot be asked for by a play: of a similar song
+// added after one the service names a list that does not hold it, and starts
+// that from its top (aria.fm-hlxw.6).
+func (a *App) carryOnSoloist(track string, ms int) bool {
+	p := a.standIn()
+	if p == nil || track == "" {
+		return false
+	}
+	is := func(within time.Duration, ok func(soloist.Status) bool) bool {
+		for end := time.Now().Add(within); ; time.Sleep(20 * time.Millisecond) {
+			a.mu.RLock()
+			s := a.soloLast
+			a.mu.RUnlock()
+			if a.standIn() != p {
+				return false
+			}
+			if ok(s) {
+				return true
+			}
+			if a.ctx.Err() != nil || time.Now().After(end) {
+				return false
+			}
+		}
+	}
+	if !is(soloLoads, func(s soloist.Status) bool { return s.Track == track }) {
+		return false
+	}
+	playbackLog.Info("soloist: goes on with the song it has", "position", ms)
+	a.setPlayerStopped(false)
+	a.readyStandIn()
+	if err := errors.Join(p.Seek(ms), p.Play()); err != nil {
+		playbackLog.Warn("soloist: go on with the song it has", "err", err)
+		return false
+	}
+	// Another song by now is one the listener chose.
+	return is(soloPlays, func(s soloist.Status) bool {
+		return s.Track != track || s.State == soloist.Playing || s.State == soloist.Buffering
 	})
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,19 +70,72 @@ func TestARestartedSoloistsOldPositionIsNotTaken(t *testing.T) {
 	}
 }
 
+// It has the song, in its list, by itself: a play that names the list again
+// started a playlist over when the song was one added after it.
 func TestMusicGoesOnWhenSoloistIsBack(t *testing.T) {
 	r, s := interrupted(t)
 	s.State, s.PositionMs = soloist.Paused, 20_871
+	r.solo.take()
+	r.a.onSoloist(r.solo, s)
+	var told []string
+	soon(t, "the song goes on", func() bool {
+		told = append(told, r.solo.take()...)
+		return slices.Contains(told, "play")
+	})
+	i := slices.IndexFunc(told, func(s string) bool { return strings.HasPrefix(s, "seek 25") })
+	if i < 0 || i > slices.Index(told, "play") {
+		t.Errorf("told %q, want a seek to where it was and then play", told)
+	}
+	s.State = soloist.Playing
+	r.a.onSoloist(r.solo, s)
+	time.Sleep(100 * time.Millisecond)
+	r.a.mu.RLock()
+	defer r.a.mu.RUnlock()
+	if r.a.unplayed != nil {
+		t.Errorf("and it was asked for as well: %+v", r.a.unplayed.opts)
+	}
+}
+
+func TestASongSoloistNoLongerHasIsPlayedAgain(t *testing.T) {
+	r, s := interrupted(t)
+	s.State, s.Track, s.PositionMs = soloist.Idle, "", 0
 	r.a.onSoloist(r.solo, s)
 	r.a.mu.Lock()
 	r.a.ariaDeviceID = "solo-device"
 	r.a.mu.Unlock()
-	soon(t, "the song is played again", func() bool {
+	for end := time.Now().Add(soloLoads + 2*time.Second); ; time.Sleep(20 * time.Millisecond) {
+		r.a.mu.RLock()
+		p := r.a.unplayed
+		r.a.mu.RUnlock()
+		if p != nil {
+			if p.track() != trackURI("a") || p.opts.PositionMs < 25_000 {
+				t.Errorf("played %+v", p.opts)
+			}
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("never played")
+		}
+	}
+}
+
+// Two settings changed at once stop it twice, the second time before the
+// song had gone on.
+func TestASoloistStoppedAgainAtOnceStillGoesOn(t *testing.T) {
+	r, s := interrupted(t)
+	s.State = soloist.Paused
+	early := s
+	early.Track = ""
+	r.a.onSoloist(r.solo, early)
+	r.a.soloistStopped()
+	soon(t, "the song is kept", func() bool {
 		r.a.mu.RLock()
 		defer r.a.mu.RUnlock()
-		p := r.a.unplayed
-		return p != nil && p.opts.PositionMs >= 25_000 && (slices.Contains(p.opts.URIs, trackURI("a")) || p.opts.Offset != nil && p.opts.Offset.URI == trackURI("a"))
+		return r.a.soloResume != nil
 	})
+	r.solo.take()
+	r.a.onSoloist(r.solo, s)
+	soon(t, "it goes on", func() bool { return slices.Contains(r.solo.take(), "play") })
 }
 
 func TestAPausedSongStaysPausedWhenSoloistIsBack(t *testing.T) {

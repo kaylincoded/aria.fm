@@ -567,6 +567,9 @@ func (a *App) Resume() error {
 	// the pinned track at the pinned position instead.
 	frozenPlay := a.frozenResumeOptions()
 	if frozenPlay != nil {
+		if o := frozenPlay; a.carryOnSoloist((&issuedPlay{opts: *o}).track(), o.PositionMs) {
+			return nil
+		}
 		id := a.waitForDevice(2 * time.Second)
 		if id == "" {
 			return webapi.ErrNoActiveDevice
