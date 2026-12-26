@@ -1,0 +1,233 @@
+package soloist
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"aria.fm/internal/logx"
+)
+
+var log = logx.Area("soloist")
+
+// exitExpired is the program's exit code for a build past its 90 days.
+const exitExpired = 10
+
+// ErrInUse is another Soloist running on the same data, such as one left by
+// an aria.fm that was killed.
+var ErrInUse = errors.New("soloist: another one is running here")
+
+// SaveKey gives the program the listener's key, which it keeps with its
+// data. It goes in on standard input: an argument shows in the process list.
+// The program does not check it; a wrong one shows when it signs in.
+func (h Home) SaveKey(ctx context.Context, b Build, key string) error {
+	key = strings.TrimSpace(key)
+	if key == "" || len(key) > 4096 || strings.IndexFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
+		return errors.New("soloist: that is not a key")
+	}
+	if err := os.MkdirAll(h.data(), 0o700); err != nil {
+		return fmt.Errorf("soloist: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, h.path(b), "setup-api-key", "--data-dir", h.data())
+	hideWindow(cmd)
+	cmd.Stdin = strings.NewReader(key + "\n")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("soloist: save the key: %w", err)
+	}
+	return nil
+}
+
+// Forget stops nothing, and removes the key, the sign-in and the device id.
+func (h Home) Forget() error { return os.RemoveAll(h.data()) }
+
+// Status is what a running Soloist says of itself.
+type Status struct {
+	// SignedIn is false until someone picks it once in the service's own
+	// app, on the same network and account.
+	SignedIn bool
+	// Active is whether it is the device that plays.
+	Active bool
+}
+
+// Player is a running Soloist.
+type Player struct {
+	// DeviceID is its id among the account's Connect devices.
+	DeviceID string
+
+	done chan struct{}
+	err  error
+	stop context.CancelFunc
+}
+
+// Start runs b as the Connect device name until ctx ends or Stop. onStatus
+// hears each change, from a goroutine of its own.
+func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Status)) (*Player, error) {
+	if err := os.MkdirAll(h.data(), 0o700); err != nil {
+		return nil, fmt.Errorf("soloist: %w", err)
+	}
+	ctx, stop := context.WithCancel(ctx)
+	cmd := exec.CommandContext(ctx, h.path(b),
+		"--device-name", name, "--integrator-name", "aria.fm",
+		"--data-dir", h.data(), "--cache-dir", filepath.Join(h.Root, "cache"), "--cache-size", "512",
+		"--ws", "127.0.0.1:0")
+	hideWindow(cmd)
+	cmd.Cancel = func() error { return interrupt(cmd.Process) }
+	cmd.WaitDelay = 3 * time.Second
+	out := &tail{}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := startOwned(cmd); err != nil {
+		stop()
+		return nil, fmt.Errorf("soloist: %w", err)
+	}
+
+	p := &Player{done: make(chan struct{}), stop: stop}
+	go func() {
+		err := cmd.Wait()
+		switch asked := ctx.Err() != nil; {
+		case asked:
+			p.err = nil
+		case cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == exitExpired:
+			p.err = ErrExpired
+		case strings.Contains(out.String(), "another session is running"):
+			p.err = ErrInUse
+		default:
+			p.err = fmt.Errorf("soloist: stopped by itself (%v): %s", err, out.String())
+		}
+		stop()
+		close(p.done)
+	}()
+
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		// The files may be another run's, so they count once the program
+		// has put its own number there.
+		if h.read("soloist.pid") == strconv.Itoa(cmd.Process.Pid) && h.read("ws.port") != "" {
+			if p.DeviceID = h.read(".device_id"); p.DeviceID != "" {
+				break
+			}
+		}
+		select {
+		case <-p.done:
+			return nil, p.err
+		case <-time.After(50 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			p.Stop()
+			return nil, errors.New("soloist: started and never became ready")
+		}
+	}
+	go h.watch(ctx, b, onStatus)
+	return p, nil
+}
+
+// Stop ends it and returns once it has gone.
+func (p *Player) Stop() { p.stop(); <-p.done }
+
+// Done closes when it has gone, and Err then says why: nil when it was
+// stopped, ErrExpired, or how it failed.
+func (p *Player) Done() <-chan struct{} { return p.done }
+
+func (p *Player) Err() error { <-p.done; return p.err }
+
+// read is what one of the program's small files says, "" when it is not there.
+func (h Home) read(name string) string {
+	raw, err := os.ReadFile(filepath.Join(h.data(), name))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// watch follows the program's events with its own ctl command, and starts
+// that again if it ends first.
+func (h Home) watch(ctx context.Context, b Build, onStatus func(Status)) {
+	var last Status
+	told := false
+	for ctx.Err() == nil {
+		cmd := exec.CommandContext(ctx, h.path(b), "ctl", "trace", "--data-dir", h.data())
+		hideWindow(cmd)
+		out, err := cmd.StdoutPipe()
+		if err == nil {
+			err = startOwned(cmd)
+		}
+		if err != nil {
+			log.Warn("cannot follow the player", "err", err)
+		} else {
+			readStatus(out, func(s Status) {
+				if !told || s != last {
+					last, told = s, true
+					onStatus(s)
+				}
+			})
+			_ = cmd.Wait()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// readStatus reads ctl trace's lines, a time and an event each, and hands on
+// what auth_state says.
+func readStatus(r io.Reader, on func(Status)) {
+	lines := bufio.NewScanner(r)
+	lines.Buffer(nil, 4<<20)
+	for lines.Scan() {
+		_, event, ok := strings.Cut(lines.Text(), " ")
+		if !ok || !strings.HasPrefix(event, "{") {
+			continue
+		}
+		var e struct {
+			Type     string `json:"type"`
+			LoggedIn bool   `json:"logged_in"`
+			IsActive bool   `json:"is_active"`
+		}
+		if json.Unmarshal([]byte(event), &e) == nil && e.Type == "auth_state" {
+			on(Status{SignedIn: e.LoggedIn, Active: e.IsActive})
+		}
+	}
+	// A line too long ends the scan; the program must not block on it.
+	_, _ = io.Copy(io.Discard, r)
+}
+
+// tail keeps the end of what the program prints, for the reason it stopped.
+type tail struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = append(t.b, p...)
+	if n := len(t.b) - 2048; n > 0 {
+		t.b = append(t.b[:0], t.b[n:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.b))
+}
+
+func interrupt(p *os.Process) error {
+	if runtime.GOOS == "windows" {
+		return p.Kill()
+	}
+	return p.Signal(os.Interrupt)
+}
