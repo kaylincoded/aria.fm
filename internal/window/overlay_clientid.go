@@ -415,7 +415,12 @@ func (s *Shell) clientIDSteps(f *clientIDForm) {
 	})
 	textSM.on(ui.Text("Don't have one? Make it here:")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 	s.soloistSay(1, "Open Spotify's form, with the account you listen on.", func() {
-		textSM.on(ui.Link("developer.spotify.com/dashboard/create", clientIDDashboard)).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				textSM.on(ui.Link("developer.spotify.com/dashboard/create", clientIDDashboard)).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+			})
+			s.clientIDCopyButton(f, "link", clientIDDashboard)
+		})
 	})
 	s.soloistSay(2, "Paste these in:", func() {
 		s.clientIDCopy(f, "App name", clientIDAppName)
@@ -442,20 +447,26 @@ func (s *Shell) clientIDCopy(f *clientIDForm, field, value string) {
 			textPx(11).on(ui.Text(field)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 			textXS.on(ui.Text(value)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
 		})
-		b := ui.ButtonBase().Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy " + field)
-		b.Style(s.themed(func() style.Attr {
-			return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
-				style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
-		}))
-		b.OnClick(s.act(func() { s.pendingClipboard, f.copied = value, field }))
-		b.Children(func() {
-			textXS.on(ui.Text(s.text(func() string {
-				if f.copied == field {
-					return "Copied"
-				}
-				return "Copy"
-			})))
-		})
+		s.clientIDCopyButton(f, field, value)
+	})
+}
+
+// clientIDCopyButton copies value, and says so until another is copied.
+func (s *Shell) clientIDCopyButton(f *clientIDForm, field, value string) {
+	k := &s.k
+	b := ui.ButtonBase().Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy " + field)
+	b.Style(s.themed(func() style.Attr {
+		return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
+			style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
+	}))
+	b.OnClick(s.act(func() { s.pendingClipboard, f.copied = value, field }))
+	b.Children(func() {
+		textXS.on(ui.Text(s.text(func() string {
+			if f.copied == field {
+				return "Copied"
+			}
+			return "Copy"
+		})))
 	})
 }
 

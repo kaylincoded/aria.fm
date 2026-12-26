@@ -76,9 +76,11 @@ func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
 	clickOn(t, tt, signInPrimary)
 	showsAll(t, tt, "Register aria.fm with Spotify", clientIDRedirect, "developer.spotify.com/dashboard/create")
 	shot(t, tt, "client-id-steps")
-	clickOn(t, tt, "Copy Redirect URIs")
-	if got := tt.Clipboard(); got != clientIDRedirect {
-		t.Errorf("copied %q", got)
+	for button, want := range map[string]string{"Copy link": clientIDDashboard, "Copy Redirect URIs": clientIDRedirect} {
+		clickOn(t, tt, button)
+		if got := tt.Clipboard(); got != want {
+			t.Errorf("%s copied %q", button, got)
+		}
 	}
 	drain(calls)
 	typeClientID(t, tt, testClientID)
