@@ -29,6 +29,8 @@ type fixtureConn struct {
 	clientID     string
 	clientIDErr  error
 	clientIDWait chan struct{}
+	// clientIDCheck answers for a Client ID; nil, each one exists.
+	clientIDCheck func(id string) (bool, error)
 	// signInWait holds the plain sign-in there the same way.
 	signInWait chan struct{}
 }
@@ -45,6 +47,12 @@ func (f *fixture) SignIn() error {
 }
 func (f *fixture) OwnClientID() string { return f.conn.clientID }
 func (f *fixture) CancelSignIn()       { f.record("cancel-sign-in") }
+func (f *fixture) CheckClientID(id string) (bool, error) {
+	if f.conn.clientIDCheck != nil {
+		return f.conn.clientIDCheck(id)
+	}
+	return true, nil
+}
 func (f *fixture) SignInWithClientID(id string) error {
 	f.record("sign-in-with " + id)
 	if f.conn.clientIDWait != nil {

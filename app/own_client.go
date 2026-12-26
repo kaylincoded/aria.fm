@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"aria.fm/internal/settings"
 	sdk "aria.fm/sdk/schema/v1alpha1"
@@ -28,6 +29,27 @@ var clientIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // clientIDSetter is an authenticator that can ask with a listener's own id.
 type clientIDSetter interface{ SetClientID(id string) }
+
+// clientIDChecker is an authenticator that can ask whether an id is one.
+type clientIDChecker interface {
+	CheckClientID(ctx context.Context, id string) (bool, error)
+}
+
+// CheckClientID is whether the service knows id as some app's Client ID. It
+// says nothing of whose, and an error is no answer either way.
+func (a *App) CheckClientID(id string) (bool, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if !clientIDShape.MatchString(id) {
+		return false, nil
+	}
+	c, ok := a.auth.(clientIDChecker)
+	if !ok {
+		return false, errors.New("this sign-in can't check a Client ID")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
+	defer cancel()
+	return c.CheckClientID(ctx, id)
+}
 
 // OwnClientID is the listener's own Client ID, or "" for aria.fm's. It stays
 // after a sign-out, so signing in again doesn't ask for it.

@@ -131,6 +131,7 @@ type Backend interface {
 	// The sign-in with the listener's own Client ID, and giving up on one
 	// that is waiting for the browser (aria.fm-gq6v).
 	OwnClientID() string
+	CheckClientID(id string) (bool, error)
 	SignInWithClientID(id string) error
 	CancelSignIn()
 	SignOut() error

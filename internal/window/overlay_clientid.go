@@ -33,6 +33,16 @@ const (
 	clientIDAppAbout = "My own copy of aria.fm, a desktop music player"
 )
 
+// clientIDCheck is the mark in the field.
+type clientIDCheck int
+
+const (
+	clientIDUnknown clientIDCheck = iota // too short to ask, or no answer
+	clientIDAsking
+	clientIDExists
+	clientIDMissing
+)
+
 type clientIDForm struct {
 	open bool
 	// saved is the listener's own Client ID, "" while they use aria.fm's.
@@ -42,6 +52,10 @@ type clientIDForm struct {
 	// came from the clipboard by itself.
 	copied string
 	picked bool
+	// check is what the service says of the id in the field, and checked the
+	// id it was asked about.
+	check   clientIDCheck
+	checked string
 	// seen is the clipboard as last read, and unwatch stops the watch on it.
 	seen    string
 	unwatch func()
@@ -81,6 +95,7 @@ func (s *Shell) openClientID() {
 		f.unwatch = s.clip.OnChanged(func() { s.update(s.pickClientID) })
 		s.pickClientID()
 	}
+	s.checkClientID()
 	background(func() {
 		id := s.b.OwnClientID()
 		s.update(func() {
@@ -130,7 +145,7 @@ var clientIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // pickClientID fills in a Client ID that was just copied. It runs only while
 // the steps are up, and keeps nothing that isn't one. The app's secret has
 // the same shape and is on the same page, so what is in the field already
-// stays, unless it is the one being changed.
+// stays, unless it is the one being changed or no app has it.
 func (s *Shell) pickClientID() {
 	f := clientIDSetup(s)
 	if !f.open || f.waiting || s.clip == nil {
@@ -141,10 +156,68 @@ func (s *Shell) pickClientID() {
 		return
 	}
 	f.seen = text
-	if f.id != "" && f.id != f.saved || text == f.id {
+	if f.id != "" && f.id != f.saved && f.check != clientIDMissing || text == f.id {
 		return
 	}
 	f.id, f.picked, f.wrong, f.fault = text, true, false, nil
+	s.checkClientID()
+}
+
+// checkClientID asks the service about the id in the field, once for each.
+func (s *Shell) checkClientID() {
+	f := clientIDSetup(s)
+	id := strings.ToLower(strings.TrimSpace(f.id))
+	if id == f.checked {
+		return
+	}
+	f.checked, f.check = id, clientIDUnknown
+	switch {
+	case len(id) < 32:
+		return
+	case !clientIDShape.MatchString(id):
+		f.check = clientIDMissing
+		return
+	}
+	f.check = clientIDAsking
+	background(func() {
+		known, err := s.b.CheckClientID(id)
+		if err != nil {
+			logQuiet("check a Client ID", err)
+		}
+		s.update(func() {
+			switch {
+			case f.checked != id:
+			case err != nil:
+				f.check = clientIDUnknown
+			case known:
+				f.check = clientIDExists
+			default:
+				f.check = clientIDMissing
+			}
+		})
+	})
+}
+
+// clientIDMark is the check's mark, at the end of the field.
+func (s *Shell) clientIDMark(f *clientIDForm) {
+	k := &s.k
+	ui.Row().Key("client-id-mark").PassThrough(true).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(12), style.Align(style.Center)).Children(func() {
+		ui.DynamicOn(bind(s, func() clientIDCheck { return f.check }), func(is clientIDCheck) {
+			mark := func(label, glyph string, ink *style.Color) {
+				ui.Box().Label(label).Children(func() {
+					ui.Icon(icon(glyph)).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return *ink })))
+				})
+			}
+			switch is {
+			case clientIDAsking:
+				ui.Box().Label("Checking the Client ID").Children(func() { loaderSpin(14, ui.Untrack(func() style.Color { return k.MutedForeground })) })
+			case clientIDExists:
+				mark("Client ID found", "check", &k.Success)
+			case clientIDMissing:
+				mark("Not a Client ID", "x", &k.Destructive)
+			}
+		})
+	})
 }
 
 // cancelClientID gives up on the browser and goes back to the steps.
@@ -263,14 +336,22 @@ func (s *Shell) clientIDSteps(f *clientIDForm) {
 	// First, for whoever has one: the steps below are only for making it.
 	ui.Column().Style(style.Gap(6)).Children(func() {
 		textSM.on(ui.Text("Already have a Client ID? Paste it here.")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
-		in := ui.TextInputBase(fieldSignal(s, &f.id)).Placeholder("Client ID").OnSubmit(s.act(func() {
-			if f.id != "" {
-				s.signInWithClientID(f.id)
-			}
-		}))
-		s.dialogInput(textSM.on(in.Key("client-id-in").Label("Client ID")))
-		ui.Show(s.when(func() bool { return f.picked && f.id == f.seen }), func() {
+		ui.Watch(bind(s, func() string { return f.id }), func(_, _ string) { s.checkClientID() })
+		// The input is made in the box, which is what the mark is placed in.
+		ui.Box().Style(style.Position(style.Relative)).Children(func() {
+			in := ui.TextInputBase(fieldSignal(s, &f.id)).Placeholder("Client ID").OnSubmit(s.act(func() {
+				if f.id != "" {
+					s.signInWithClientID(f.id)
+				}
+			}))
+			s.dialogInput(textSM.on(in.Key("client-id-in").Label("Client ID"))).Style(style.Padding(8, 38, 8, 12))
+			s.clientIDMark(f)
+		})
+		ui.Show(s.when(func() bool { return f.picked && f.id == f.seen && f.check != clientIDMissing }), func() {
 			textXS.on(ui.Text("Got it from your clipboard. Now sign in.")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+		})
+		ui.Show(s.when(func() bool { return f.check == clientIDMissing && !f.wrong && f.fault == nil }), func() {
+			textXS.on(ui.Text("No app has that Client ID. If you copied the client secret, copy the Client ID instead.")).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
 		ui.Show(s.when(func() bool { return f.wrong }), func() {
 			textXS.on(ui.Text("That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))

@@ -372,3 +372,55 @@ func TestWhatACopiedClientIDReplaces(t *testing.T) {
 		t.Errorf("over what was typed: the field holds %q", clientIDSetup(s).id)
 	}
 }
+
+// The field says whether the service knows the Client ID in it, and a secret
+// copied by mistake gives way to the Client ID copied after it.
+func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
+	const secret = "ffffffffffffffffffffffffffffffff"
+	s, tt, _ := newcomer(t, 1280, 800)
+	clip, hold := &fakeClip{}, make(chan struct{})
+	s.clip = clip
+	s.b.(*fixture).conn.clientIDCheck = func(id string) (bool, error) {
+		<-hold
+		switch id {
+		case testClientID:
+			return true, nil
+		case secret:
+			return false, nil
+		}
+		return false, errors.New("no answer")
+	}
+	clickOn(t, tt, signInPrimary)
+	f := clientIDSetup(s)
+	clip.text = secret
+	for _, fn := range clip.listeners {
+		fn()
+	}
+	alive(tt, 100*time.Millisecond)
+	if f.check != clientIDAsking {
+		t.Errorf("while it asks: %v", f.check)
+	}
+	shot(t, tt, "client-id-check-asking")
+	close(hold)
+	settle(tt)
+	if f.check != clientIDMissing || tt.HasText("Got it from your clipboard. Now sign in.") {
+		t.Errorf("a secret: %v, %q", f.check, tt.Texts())
+	}
+	showsAll(t, tt, "No app has that Client ID. If you copied the client secret, copy the Client ID instead.")
+	shot(t, tt, "client-id-check-missing")
+	if clip.copy(tt, testClientID); f.id != testClientID || f.check != clientIDExists {
+		t.Errorf("then the Client ID: %q, %v", f.id, f.check)
+	}
+	shot(t, tt, "client-id-check-exists")
+	field, _ := tt.Find("Client ID")
+	if mark := place(t, tt, "Client ID found"); mark.Y < field.Y || mark.Y+mark.H > field.Y+field.H || mark.X+mark.W > field.X+field.W {
+		t.Errorf("the mark at %+v is not in the field at %+v", mark, field)
+	}
+	// No answer is no verdict, and too little to ask about isn't one either.
+	for _, id := range []string{"0000000000000000000000000000000a", "0123"} {
+		s.update(func() { f.id = id })
+		if settle(tt); f.check != clientIDUnknown {
+			t.Errorf("%q: %v", id, f.check)
+		}
+	}
+}

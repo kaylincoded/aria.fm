@@ -1,7 +1,7 @@
 aead.dev/minisign v0.3.0 h1:8Xafzy5PEVZqYDNP60yJHARlW1eOQtsKNp/Ph2c0vRA=
 aead.dev/minisign v0.3.0/go.mod h1:NLvG3Uoq3skkRMDuc3YHpWUTMTrSExqm+Ij73W13F6Y=
-aria.fm/provider/spotify v0.0.0-20261226172828-693b3213093d h1:pwQxAfoPDwhoYsN8cABpmLlA5fiSdy5MB8rXslnD02Q=
-aria.fm/provider/spotify v0.0.0-20261226172828-693b3213093d/go.mod h1:6IpcWbwAh4qtAe5J4O3rK0nk37DYHamV9IzbNGk5IJw=
+aria.fm/provider/spotify v0.0.0-20261226175555-b1e4c3998e58 h1:kyu3vFffvOo4y+OMwjsjKQUTsnkDsGSHqeNVwXelXXg=
+aria.fm/provider/spotify v0.0.0-20261226175555-b1e4c3998e58/go.mod h1:6IpcWbwAh4qtAe5J4O3rK0nk37DYHamV9IzbNGk5IJw=
 aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783 h1:/rcN9hNMaKQHnhrYvKtctL5c2kCb/I/osRYxsHZ+GdM=
 aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783/go.mod h1:NC0A5m3tlKtrn6H+Os4GZ0sPv6QX8bX5VkyWDz6uNk0=
 github.com/ProtonMail/go-crypto v1.4.1 h1:9RfcZHqEQUvP8RzecWEUafnZVtEvrBVL9BiF67IQOfM=

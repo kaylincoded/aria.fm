@@ -165,3 +165,29 @@ func TestATurnedAwaySignInIsClearedAndNamed(t *testing.T) {
 		t.Errorf("%d sign-outs, want the first grant cleared once", role.signOuts)
 	}
 }
+
+type checkingAuth struct {
+	fakeAuth
+	asked []string
+}
+
+func (c *checkingAuth) CheckClientID(_ context.Context, id string) (bool, error) {
+	c.asked = append(c.asked, id)
+	return id == ownClientID, nil
+}
+
+// What can't be a Client ID isn't sent anywhere, and the rest is asked about
+// as it will be used.
+func TestCheckClientIDAsksOnlyAboutWhatCouldBeOne(t *testing.T) {
+	a, _ := signInApp(t, &fakeSignIn{})
+	auth := &checkingAuth{}
+	a.auth = auth
+	for id, want := range map[string]bool{"": false, "my secret": false, " 0123456789ABCDEF0123456789abcdef ": true} {
+		if got, err := a.CheckClientID(id); got != want || err != nil {
+			t.Errorf("%q: %v, %v", id, got, err)
+		}
+	}
+	if !slices.Equal(auth.asked, []string{ownClientID}) {
+		t.Errorf("asked about %q", auth.asked)
+	}
+}
