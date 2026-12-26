@@ -184,6 +184,9 @@ type chromeView struct {
 	// pendingClipboard is written to the clipboard at the next frame: menu
 	// actions run without the frame's context.
 	pendingClipboard string
+	// clip is the system clipboard, for the Client ID setup to read; nil,
+	// there is none.
+	clip clipboardSource
 	// reportLogPath and reportDraftPath are aria.log and the bug report's
 	// draft file (overlay_report.go); empty, there is no log to attach and
 	// no draft is kept.

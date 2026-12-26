@@ -76,7 +76,7 @@ func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
 	clickOn(t, tt, signInPrimary)
 	showsAll(t, tt, "Register aria.fm with Spotify", clientIDRedirect, "developer.spotify.com/dashboard/create")
 	shot(t, tt, "client-id-steps")
-	clickOn(t, tt, "Copy redirect URI")
+	clickOn(t, tt, "Copy Redirect URI")
 	if got := tt.Clipboard(); got != clientIDRedirect {
 		t.Errorf("copied %q", got)
 	}
@@ -283,5 +283,92 @@ func TestATurnedAwaySignInOpensTheSetup(t *testing.T) {
 	shot(t, tt, "client-id-turned-away")
 	if s.conn.busy || s.acct.signedIn || clientIDSetup(s).id != testClientID {
 		t.Errorf("busy %v, signed in %v, field %q", s.conn.busy, s.acct.signedIn, clientIDSetup(s).id)
+	}
+}
+
+// fakeClip is another program's clipboard, and who listens to it.
+type fakeClip struct {
+	text      string
+	listeners map[int]func()
+	n         int
+}
+
+func (c *fakeClip) Text() string { return c.text }
+
+func (c *fakeClip) OnChanged(fn func()) (off func()) {
+	if c.listeners == nil {
+		c.listeners = map[int]func(){}
+	}
+	c.n++
+	n := c.n
+	c.listeners[n] = fn
+	return func() { delete(c.listeners, n) }
+}
+
+func (c *fakeClip) copy(tt *ui.Tester, text string) {
+	c.text = text
+	for _, fn := range c.listeners {
+		fn()
+	}
+	settle(tt)
+}
+
+// A Client ID copied from the service's page is in the field when the
+// listener comes back. Nothing else is taken, the secret copied after it
+// least of all, and nobody listens once the setup is closed.
+func TestACopiedClientIDFillsItselfIn(t *testing.T) {
+	const secret = "ffffffffffffffffffffffffffffffff"
+	s, tt, _ := newcomer(t, 1280, 800)
+	clip := &fakeClip{text: "what was there before"}
+	s.clip = clip
+	clickOn(t, tt, signInPrimary)
+	f := clientIDSetup(s)
+	for _, other := range []string{clientIDRedirect, "0123456789abcdef", testClientID + "0", ""} {
+		if clip.copy(tt, other); f.id != "" {
+			t.Errorf("took %q for a Client ID", other)
+		}
+	}
+	clip.copy(tt, " "+testClientID+"\n")
+	if f.id != testClientID {
+		t.Errorf("the field holds %q", f.id)
+	}
+	showsAll(t, tt, "Got it from your clipboard. Now sign in.")
+	shot(t, tt, "client-id-picked")
+	if clip.copy(tt, secret); f.id != testClientID {
+		t.Error("the secret took the Client ID's place")
+	}
+	clickOn(t, tt, "Not now")
+	if len(clip.listeners) != 0 {
+		t.Error("the clipboard is still watched with the setup closed")
+	}
+}
+
+// One copied before the setup was opened counts too; one being changed is
+// replaced by the next copied; and what was typed is left alone.
+func TestWhatACopiedClientIDReplaces(t *testing.T) {
+	const next = "fedcba9876543210fedcba9876543210"
+	s, tt, _ := newcomer(t, 1280, 800)
+	clip := &fakeClip{text: testClientID}
+	s.clip = clip
+	clickOn(t, tt, signInPrimary)
+	if got := clientIDSetup(s).id; got != testClientID {
+		t.Errorf("copied before: the field holds %q", got)
+	}
+
+	s, tt, _ = signedOut(t, 1280, 800)
+	clip = &fakeClip{}
+	s.clip = clip
+	clickOn(t, tt, "Change your Client ID")
+	if clip.copy(tt, next); clientIDSetup(s).id != next {
+		t.Errorf("changing it: the field holds %q", clientIDSetup(s).id)
+	}
+
+	s, tt, _ = newcomer(t, 1280, 800)
+	clip = &fakeClip{}
+	s.clip = clip
+	clickOn(t, tt, signInPrimary)
+	typeClientID(t, tt, "typed")
+	if clip.copy(tt, next); clientIDSetup(s).id != "typed" {
+		t.Errorf("over what was typed: the field holds %q", clientIDSetup(s).id)
 	}
 }

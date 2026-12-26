@@ -2,9 +2,13 @@ package window
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
+	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
@@ -24,13 +28,23 @@ const (
 	// clientIDRedirect is where the provider listens for the consent page
 	// (auth.DefaultRedirectURI, which a test holds it to).
 	clientIDRedirect = "http://127.0.0.1:8888/callback"
+	// What the form asks for besides, so that nobody has to think one up.
+	clientIDAppName  = "aria.fm"
+	clientIDAppAbout = "My own copy of aria.fm, a desktop music player"
 )
 
 type clientIDForm struct {
 	open bool
 	// saved is the listener's own Client ID, "" while they use aria.fm's.
-	saved, id     string
-	wrong, copied bool
+	saved, id string
+	wrong     bool
+	// copied is what was last copied from the steps, and picked that id
+	// came from the clipboard by itself.
+	copied string
+	picked bool
+	// seen is the clipboard as last read, and unwatch stops the watch on it.
+	seen    string
+	unwatch func()
 	// waiting is a sign-in out in the browser, and try counts them, so one
 	// given up on says nothing to the next.
 	waiting bool
@@ -59,7 +73,14 @@ func (s *Shell) loadClientID() {
 func (s *Shell) openClientID() {
 	f := clientIDSetup(s)
 	s.preferencesOpen = false
+	if f.unwatch != nil {
+		f.unwatch()
+	}
 	*f = clientIDForm{open: true, saved: f.saved, id: f.saved, try: f.try}
+	if s.clip != nil {
+		f.unwatch = s.clip.OnChanged(func() { s.update(s.pickClientID) })
+		s.pickClientID()
+	}
 	background(func() {
 		id := s.b.OwnClientID()
 		s.update(func() {
@@ -72,9 +93,58 @@ func (s *Shell) openClientID() {
 }
 
 func (s *Shell) closeClientID() {
-	f := clientIDSetup(s)
 	s.cancelClientID()
+	s.shutClientID()
+}
+
+// shutClientID takes the setup down, and with it the watch on the clipboard.
+func (s *Shell) shutClientID() {
+	f := clientIDSetup(s)
 	f.open = false
+	if f.unwatch != nil {
+		f.unwatch()
+		f.unwatch = nil
+	}
+}
+
+// clipboardSource is the part of the system clipboard the setup listens to.
+type clipboardSource interface {
+	Text() string
+	OnChanged(fn func()) (off func())
+}
+
+type systemClipboard struct{}
+
+func (systemClipboard) OnChanged(fn func()) (off func()) { return mygo.Clipboard.OnChanged(fn) }
+
+func (systemClipboard) Text() string {
+	b, err := mygo.Clipboard.ReadFormat(transfer.Text)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+var clientIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// pickClientID fills in a Client ID that was just copied. It runs only while
+// the steps are up, and keeps nothing that isn't one. The app's secret has
+// the same shape and is on the same page, so what is in the field already
+// stays, unless it is the one being changed.
+func (s *Shell) pickClientID() {
+	f := clientIDSetup(s)
+	if !f.open || f.waiting || s.clip == nil {
+		return
+	}
+	text := strings.TrimSpace(s.clip.Text())
+	if !clientIDShape.MatchString(text) || text == f.seen {
+		return
+	}
+	f.seen = text
+	if f.id != "" && f.id != f.saved || text == f.id {
+		return
+	}
+	f.id, f.picked, f.wrong, f.fault = text, true, false, nil
 }
 
 // cancelClientID gives up on the browser and goes back to the steps.
@@ -111,7 +181,8 @@ func (s *Shell) signInWithClientID(id string) {
 			s.acct.signedIn = in
 			switch {
 			case err == nil:
-				f.open, s.acct.signedIn = false, true
+				s.shutClientID()
+				s.acct.signedIn = true
 			case errors.Is(err, app.ErrClientID):
 				f.wrong = true
 			case !errors.Is(err, app.ErrSignInCanceled):
@@ -189,38 +260,18 @@ func (s *Shell) clientIDSteps(f *clientIDForm) {
 	k := &s.k
 	textSM.on(ui.Text("Spotify lets only a few accounts share one app's registration, so you make your own. It's free with Premium, takes a few minutes, and you do it once.")).
 		Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
-	s.soloistSay(1, "Open Spotify's developer dashboard, with the account you listen on.", func() {
-		textSM.on(ui.Link("developer.spotify.com/dashboard/create", clientIDDashboard)).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
-	})
-	s.soloistSay(2, "Create an app. Any name and description will do.", nil)
-	s.soloistSay(3, "Under Redirect URIs, add exactly this:", func() {
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			textXS.on(ui.Text(clientIDRedirect)).Style(style.Font(fontMono)).Style(style.Padding(6, 10, 6, 10), style.Radius(roundSM), style.MinWidth(0),
-				style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
-			b := ui.ButtonBase().Key("client-id-copy").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy redirect URI")
-			b.Style(s.themed(func() style.Attr {
-				return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
-					style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
-			}))
-			b.OnClick(s.act(func() { s.pendingClipboard, f.copied = clientIDRedirect, true }))
-			b.Children(func() {
-				textXS.on(ui.Text(s.text(func() string {
-					if f.copied {
-						return "Copied"
-					}
-					return "Copy"
-				})))
-			})
-		})
-	})
-	s.soloistSay(4, "Tick Web API, accept the terms and save.", nil)
-	s.soloistSay(5, "Copy the app's Client ID and paste it here. You don't need the secret.", func() {
+	// First, for whoever has one: the steps below are only for making it.
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		textSM.on(ui.Text("Already have a Client ID? Paste it here.")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 		in := ui.TextInputBase(fieldSignal(s, &f.id)).Placeholder("Client ID").OnSubmit(s.act(func() {
 			if f.id != "" {
 				s.signInWithClientID(f.id)
 			}
 		}))
 		s.dialogInput(textSM.on(in.Key("client-id-in").Label("Client ID")))
+		ui.Show(s.when(func() bool { return f.picked && f.id == f.seen }), func() {
+			textXS.on(ui.Text("Got it from your clipboard. Now sign in.")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+		})
 		ui.Show(s.when(func() bool { return f.wrong }), func() {
 			textXS.on(ui.Text("That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
@@ -228,13 +279,50 @@ func (s *Shell) clientIDSteps(f *clientIDForm) {
 			textXS.on(ui.Text(s.text(func() string { line, _ := signInFaultCopy(f.fault); return line }))).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
 	})
+	textSM.on(ui.Text("Don't have one? Make it here:")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+	s.soloistSay(1, "Open Spotify's form, with the account you listen on.", func() {
+		textSM.on(ui.Link("developer.spotify.com/dashboard/create", clientIDDashboard)).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+	})
+	s.soloistSay(2, "Paste these in:", func() {
+		s.clientIDCopy(f, "App name", clientIDAppName)
+		s.clientIDCopy(f, "App description", clientIDAppAbout)
+		s.clientIDCopy(f, "Redirect URI", clientIDRedirect)
+	})
+	s.soloistSay(3, "Tick Web API, accept the terms and save.", nil)
+	s.soloistSay(4, "Copy the Client ID it gives you, then come back. aria.fm fills it in for you. Leave the client secret where it is.", nil)
 	// Changing it, over a sign-in that works.
 	ui.Show(s.when(func() bool { return s.acct.signedIn && s.blockedState() == "" }), func() {
 		s.soloistNote("Signing in with a different Client ID signs you out first.")
 	})
-	s.soloistNote("If Spotify says your account is not ready, wait a few minutes and try again. You can close aria.fm and come back.")
+	s.soloistNote("Spotify wants a verified email address first. If it says your account is not ready, wait a few minutes and try again. You can close aria.fm and come back.")
 	// Seen on a real Premium account: everything worked but the sound.
 	s.soloistNote("This opens your library in aria.fm. Whether your account can play music here is up to Spotify. If it can't, aria.fm tells you what else you can do.")
+}
+
+// clientIDCopy is one of the form's fields: its name there, what goes in it,
+// and a button that copies that.
+func (s *Shell) clientIDCopy(f *clientIDForm, field, value string) {
+	k := &s.k
+	ui.Row().Key("client-id-field-"+field).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(1)).Children(func() {
+			textPx(11).on(ui.Text(field)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
+			textXS.on(ui.Text(value)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
+		})
+		b := ui.ButtonBase().Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy " + field)
+		b.Style(s.themed(func() style.Attr {
+			return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
+				style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
+		}))
+		b.OnClick(s.act(func() { s.pendingClipboard, f.copied = value, field }))
+		b.Children(func() {
+			textXS.on(ui.Text(s.text(func() string {
+				if f.copied == field {
+					return "Copied"
+				}
+				return "Copy"
+			})))
+		})
+	})
 }
 
 func (s *Shell) clientIDWaiting(f *clientIDForm) {
@@ -245,7 +333,7 @@ func (s *Shell) clientIDWaiting(f *clientIDForm) {
 	s.signInSteps()
 	say("Spotify asks you to agree twice, in the same tab: once for your library and once for playback.")
 	say("Check that the page names the account you registered with. If it doesn't, choose “Not you?” there.")
-	s.soloistNote("Does the page show an error instead? “Invalid client” means the Client ID is wrong. “Invalid redirect URI” means the address in your app isn't exactly the one in step 3. Go back, fix it and try again.")
+	s.soloistNote("Does the page show an error instead? “Invalid client” means the Client ID is wrong. “Invalid redirect URI” means the address in your app isn't exactly the one in step 2. Go back, fix it and try again.")
 	textXS.on(ui.Text("Waiting for you to agree…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }
 
