@@ -62,6 +62,8 @@ your computer. The project only hears from you if you send a bug report.
 
 One Go executable, with the interface drawn by [MyGo](https://github.com/egoist/mygo)
 and [librespot](https://github.com/librespot-org/librespot) playing in the same process.
+The bridge between them is [librespot-ffi](https://gitlab.com/cmdly/librespot-ffi), our own
+Rust library, which lets Go drive librespot directly without cgo.
 Start with the [architecture](docs/architecture.md) or the
 [development guide](docs/development-guide.md).
 
