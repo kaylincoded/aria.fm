@@ -86,7 +86,6 @@ func (s *Shell) resetSession() {
 	s.navOpen, s.moreOpen, s.lyricsOpen = false, false, false
 	s.showPanel("")
 	s.paletteOpen, s.preferencesOpen, s.confirmSignOut = false, false, false
-	*soloistSetup(s) = soloistForm{}
 	s.newPlaylistOpen, s.newPlaylistURIs, s.creditsFor = false, nil, nil
 	s.menu = menuState{}
 	s.profileAsked, s.avatarWarmed = false, false

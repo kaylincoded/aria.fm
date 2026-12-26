@@ -73,7 +73,9 @@ func TestARefusedAccountIsTakenThroughSettingUpSoloist(t *testing.T) {
 
 	typeInto(t, r.tt, "Soloist key", "not a key")
 	tap(t, r.tt, "Set up")
-	eventually(t, r.tt, "the key is refused", func() bool { return r.tt.HasText("That doesn't look like a Soloist key. Copy it again from Spotify's page.") })
+	eventually(t, r.tt, "the key is refused", func() bool {
+		return r.tt.HasText("That doesn't look like a Soloist key. Copy it again from Spotify's page.")
+	})
 	shot(t, r.tt, "soloist-1-wrong")
 	handled(r.s, r.tt, func() { soloistSetup(r.s).key = "" })
 	typeInto(t, r.tt, "Soloist key", "abc123")
@@ -152,4 +154,20 @@ func TestPreferencesHasSoloistForWhomItIsFor(t *testing.T) {
 	tap(t, tt, "Continue")
 	settle(tt)
 	r.wants(t, "Choose Soloist in Spotify, once")
+}
+
+// Signing out clears the setup, and the next account's still shows.
+func TestSoloistsSetupIsTheAccounts(t *testing.T) {
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true})
+	typeInto(t, r.tt, "Soloist key", "abc123")
+	r.s.update(func() { r.s.acct.signedIn = false })
+	settle(r.tt)
+	if f := soloistSetup(r.s); f.open || f.key != "" {
+		t.Fatalf("the setup outlives the session: open %v", f.open)
+	}
+	r.s.update(func() { r.s.acct.signedIn = true })
+	settle(r.tt)
+	r.e.Emit(app.AccountRefused{Soloist: true})
+	settle(r.tt)
+	r.wants(t, "Play music with Soloist")
 }
