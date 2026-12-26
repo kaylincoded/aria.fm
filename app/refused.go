@@ -14,22 +14,26 @@ func (a *App) checkPlayback() {
 	if proven || a.soloistWanted() {
 		return
 	}
-	if a.askPlayback() {
+	if a.askPlayback(func() bool { return true }) {
 		a.noteRefused(false)
 	}
 }
 
 // askPlayback asks whether the account is refused, and keeps the answer. No
-// answer keeps what was known, and counts as not refused.
-func (a *App) askPlayback() bool {
+// answer keeps what was known, and counts as not refused; so does one that
+// comes when still says it is about nobody any more.
+func (a *App) askPlayback(still func() bool) bool {
 	refused, err := a.librespot.CheckPlayback()
 	if err != nil {
 		playbackLog.Warn("could not tell whether this account can play", "err", err)
 		return false
 	}
 	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !still() {
+		return false
+	}
 	a.refused, a.playbackProven = refused, !refused
-	a.mu.Unlock()
 	return refused
 }
 
@@ -37,7 +41,8 @@ func (a *App) askPlayback() bool {
 // plays without it: a run that began with Soloist never asked. Nothing is
 // said, since who removed it was told; the next play says it.
 func (a *App) recheckPlayback() {
-	a.askPlayback()
+	// Signing out unsets it, and the answer was the last account's.
+	a.askPlayback(func() bool { return a.settings.Get().Playback.SoloistAsked })
 	a.emitEvent(SoloistChanged{a.Soloist()})
 }
 

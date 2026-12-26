@@ -284,18 +284,18 @@ func TestSoloistIsOfferedOncePerAccount(t *testing.T) {
 		r.a.noteRefused(false)
 		r.em.mu.Lock()
 		defer r.em.mu.Unlock()
-		ev, ok := r.em.events[len(r.em.events)-1].data.(AccountRefused)
-		if !ok || !ev.Soloist {
-			t.Fatalf("event %+v", r.em.events[len(r.em.events)-1])
+		for _, e := range slices.Backward(r.em.events) {
+			if ev, ok := e.data.(AccountRefused); ok && ev.Soloist {
+				return ev.Asked
+			}
 		}
-		return ev.Asked
+		t.Fatalf("not told: %+v", r.em.events)
+		return false
 	}
 	if asked() {
 		t.Error("asked before it was")
 	}
 	r.a.RemoveSoloist()
-	// Its own word, and then the answer's.
-	soon(t, "the account was asked about again", func() bool { return len(r.names("soloist:changed")) == 2 })
 	if !asked() || !r.a.Soloist().Refused {
 		t.Error("offered again to who removed it")
 	}

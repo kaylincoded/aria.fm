@@ -325,14 +325,15 @@ func (a *App) forgetSoloist() {
 	if !ok {
 		return
 	}
-	a.mu.Lock()
-	a.refused = false
-	a.mu.Unlock()
 	if pb := a.settings.Get().Playback; pb.Soloist || pb.SoloistAsked {
 		if err := a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist, s.Playback.SoloistAsked = false, false }); err != nil {
 			playbackLog.Warn("soloist: switch off", "err", err)
 		}
 	}
+	// After the switch, which recheckPlayback goes by.
+	a.mu.Lock()
+	a.refused = false
+	a.mu.Unlock()
 	if err := h.Forget(); err != nil {
 		playbackLog.Warn("soloist: forget the key", "err", err)
 	}
