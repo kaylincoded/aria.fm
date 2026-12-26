@@ -453,7 +453,9 @@ func (a *App) requestSessionRestart(withClear bool) error {
 //
 // Callers must hold a.mu.
 func (a *App) captureResumeLocked() bool {
-	if a.resumeOnReconnect != nil {
+	// Soloist plays on whatever becomes of the engine's session
+	// (aria.fm-hlxw.8).
+	if a.resumeOnReconnect != nil || a.standIn() != nil {
 		return false
 	}
 	// A play issued moments ago that never started is what the listener is
@@ -568,7 +570,7 @@ func (a *App) resumeAfterReconnect() {
 	snap := a.resumeOnReconnect
 	a.resumeOnReconnect = nil
 	a.mu.Unlock()
-	if snap == nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
+	if snap == nil || a.standIn() != nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
 		return
 	}
 	if id := a.waitForDevice(3 * time.Second); id == "" {
