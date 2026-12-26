@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 
 	"aria.fm/internal/webapi"
@@ -17,7 +18,7 @@ import (
 // GetAccountProfile returns the signed-in user's /v1/me profile for the
 // Preferences Account tab (display name, email, plan, avatar).
 func (a *App) GetAccountProfile() (*webapi.CurrentUser, error) {
-	user, err := a.api.GetCurrentUser(a.ctx)
+	user, err := a.currentUser()
 	if err == nil {
 		a.cacheUserProfile(user)
 	}
@@ -59,12 +60,43 @@ func (a *App) getSpotifyUserCountry() (string, error) {
 }
 
 func (a *App) fetchAndCacheUser() error {
-	user, err := a.api.GetCurrentUser(a.ctx)
+	user, err := a.currentUser()
 	if err != nil {
 		return fmt.Errorf("app: fetch user profile: %w", err)
 	}
 	a.cacheUserProfile(user)
 	return nil
+}
+
+// currentUser is the listener's profile, with the plan and country asked for
+// separately when the profile leaves them out (webapi.AccountState). They
+// stay empty when that has no answer either.
+func (a *App) currentUser() (*webapi.CurrentUser, error) {
+	user, err := a.api.GetCurrentUser(a.ctx)
+	if err != nil || user == nil || user.Product != "" && user.Country != "" {
+		return user, err
+	}
+	if a.askAccount == nil || a.sessionAuth == nil || !a.sessionAuth.IsSignedIn() {
+		return user, nil
+	}
+	token, err := a.sessionAuth.GetAccessToken(a.ctx)
+	if err != nil || token == "" {
+		sessionLog.Warn("account state: no session token", "err", err)
+		return user, nil
+	}
+	state, err := a.askAccount(a.ctx, token)
+	if err != nil {
+		// Once more: a wrong guess here shows a listener the wrong screen.
+		state, err = a.askAccount(a.ctx, token)
+	}
+	if err != nil {
+		sessionLog.Warn("account state", "err", err)
+		return user, nil
+	}
+	full := *user
+	full.Product = cmp.Or(full.Product, state.Product)
+	full.Country = cmp.Or(full.Country, state.Country)
+	return &full, nil
 }
 
 // cacheUserProfile stores the user ID and market off an already-fetched

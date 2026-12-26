@@ -283,12 +283,12 @@ func (a *App) librespotGrantToken() (string, bool) {
 	return token, true
 }
 
-// preflightAccount checks the account can use aria.fm before librespot
+// preflightAccount checks the account can use aria.fm before the engine
 // starts. Returns (Connecting, true) to proceed, or a terminal state and
 // false. Transient errors proceed: a flaky /v1/me shouldn't lock out a valid
 // user, and a real 403 recurs on the next reconnect's check.
 func (a *App) preflightAccount() (SessionLifecycle, bool) {
-	me, err := a.api.GetCurrentUser(a.ctx)
+	me, err := a.currentUser()
 	if err != nil {
 		var apiErr *webapi.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
@@ -300,6 +300,10 @@ func (a *App) preflightAccount() (SessionLifecycle, bool) {
 		return SessionConnecting, true
 	}
 	a.cacheUserProfile(me)
+	if me.Product == "" {
+		sessionLog.Warn("preflight: the account's plan is unknown, proceeding")
+		return SessionConnecting, true
+	}
 	if !strings.EqualFold(me.Product, "premium") {
 		sessionLog.Warn("preflight: aria.fm requires premium", "product", me.Product)
 		return SessionPremiumRequired, false

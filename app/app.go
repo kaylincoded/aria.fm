@@ -52,8 +52,8 @@ const (
 	// Terminal states from the pre-flight account check (aria.fm-i31,
 	// aria.fm-089); reconnecting can't fix either, so there is no backoff.
 	//
-	//   - premium-required: a Free account makes librespot abort the whole
-	//     process, so it is detected from /v1/me's `product` first.
+	//   - premium-required: a Free account makes the engine abort the whole
+	//     process, so it is detected from the plan (currentUser) first.
 	//   - not-registered: the account isn't on the Spotify dev-app allowlist
 	//     (development mode, 25-user cap); every Web API call 403s.
 	SessionPremiumRequired SessionLifecycle = "premium-required"
@@ -122,6 +122,9 @@ type App struct {
 	// sessionAuth holds the second grant, minted by librespot's client-id
 	// and used ONLY to start the librespot session. See auth.SessionClientID.
 	sessionAuth authenticator
+	// askAccount asks for the plan and country with the session's token
+	// (currentUser). Nil doesn't ask.
+	askAccount func(ctx context.Context, token string) (*webapi.AccountState, error)
 	// sessionCreds holds the reusable librespot credential that lets later
 	// launches skip the second consent (aria.fm-xzbk.3). Nil is supported;
 	// the OAuth grant is the fallback.
@@ -215,6 +218,7 @@ func New(
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
 		openURL:      browser.OpenURL,
+		askAccount:   webapi.GetAccountState,
 	}
 	// A nil *librespot.Session stored in the interface would be non-nil and
 	// defeat every `a.librespot == nil` guard.
