@@ -226,7 +226,7 @@ func (s *Shell) soloistKey(f *soloistForm, say func(string)) {
 			textXS.on(ui.Text("That doesn't look like a Soloist key. Copy it again from Spotify's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
 	})
-	s.soloistNote("Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify app, on this computer or your phone. The equalizer, volume normalization and mono audio don't work with Soloist.")
+	s.soloistNote("Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify desktop app. The equalizer, volume normalization and mono audio don't work with Soloist.")
 }
 
 // soloistBar is the download, by its bytes.
@@ -252,13 +252,13 @@ func (s *Shell) soloistBar(f *soloistForm) {
 func (s *Shell) soloistPairing(f *soloistForm, say func(string)) {
 	k := &s.k
 	say("This signs Soloist in to your account. You only do it once.")
-	s.soloistSay(1, "Open Spotify on this computer, or on a phone on the same Wi-Fi, signed in to the same account.", nil)
+	s.soloistSay(1, "Open the Spotify desktop app on this computer, signed in to the same account.", nil)
 	s.soloistSay(2, "Play any song there.", nil)
 	s.soloistSay(3, "Open its list of devices and choose:", func() {
 		textSM.on(ui.Text(s.text(func() string { return f.st.Device }))).Style(style.AlignSelf(style.Start), style.Padding(6, 10, 6, 10), style.Radius(roundSM),
 			style.FontWeight(500), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground })))
 	})
-	s.soloistNote("Not in the list, or Unavailable? A firewall, a VPN or guest Wi-Fi can keep your phone from reaching this computer. Use the desktop app on this computer instead.")
+	s.soloistNote("Not in the list, Unavailable, or stuck connecting? Try a phone on the same Wi-Fi: what doesn't work in one app can work in the other. A firewall, a VPN or guest Wi-Fi can also get in the way.")
 	textXS.on(ui.Text("Waiting for you to choose it…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }
 
