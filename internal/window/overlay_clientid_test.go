@@ -81,6 +81,7 @@ func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
 		if got := tt.Clipboard(); got != want {
 			t.Errorf("%s copied %q", button, got)
 		}
+		saysCopied(t, tt)
 	}
 	drain(calls)
 	typeClientID(t, tt, testClientID)
@@ -440,4 +441,17 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 		eventually(t, tt, tc.says, func() bool { return f.check == tc.want && tt.HasText(tc.says) })
 	}
 	shot(t, tt, "client-id-check-none")
+}
+
+// saysCopied holds a Copy button to saying it copied, and then not.
+func saysCopied(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	tt.Advance(copiedFor - 200*time.Millisecond)
+	if settle(tt); !tt.HasText("Copied") {
+		t.Errorf("Copied left early: %q", tt.Texts())
+	}
+	tt.Advance(400 * time.Millisecond)
+	if settle(tt); tt.HasText("Copied") {
+		t.Error("the button still says Copied")
+	}
 }

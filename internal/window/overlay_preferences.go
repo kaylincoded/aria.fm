@@ -713,6 +713,13 @@ var installedBy = map[string]string{
 // copiedFor is how long the Copy button reads "Copied".
 const copiedFor = 1500 * time.Millisecond
 
+// copyFor copies text and has its button say so until *until, when c's timer
+// moves the clock the label reads.
+func (s *Shell) copyFor(c *ui.Context, text string, until *time.Time) {
+	s.pendingClipboard, *until = text, s.now.Add(copiedFor)
+	c.After(copiedFor, s.act(func() {}))
+}
+
 const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
 
 // channelSource is what the update channel row is made from: nothing until
@@ -846,9 +853,7 @@ func (s *Shell) managedChannelRow(p *prefs, src updater.InstallSource) {
 			b := ui.ButtonBase().Key("copy-switch-command").Style(style.Padding(4, 12, 4, 12), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Label(label)
 			b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) }, func() style.Color { return k.Foreground }))
 			b.OnClick(s.act(func() {
-				s.pendingClipboard = src.SwitchCommand
-				p.copiedUntil = s.now.Add(copiedFor)
-				c.After(copiedFor, s.act(func() {}))
+				s.copyFor(c, src.SwitchCommand, &p.copiedUntil)
 			}))
 			b.Children(func() {
 				textXS.on(ui.Text(label)).Style(style.NoWrap(true))

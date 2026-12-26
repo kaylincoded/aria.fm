@@ -54,8 +54,9 @@ type clientIDForm struct {
 	wrong     bool
 	// copied is what was last copied from the steps, and picked that id
 	// came from the clipboard by itself.
-	copied string
-	picked bool
+	copied      string
+	copiedUntil time.Time
+	picked      bool
 	// check is what the service says of the id in the field, and checked the
 	// id it was asked about.
 	check   clientIDCheck
@@ -454,7 +455,7 @@ func (s *Shell) clientIDCopy(f *clientIDForm, field, value string) {
 	})
 }
 
-// clientIDCopyButton copies value, and says so until another is copied.
+// clientIDCopyButton copies value, and says so for a moment.
 func (s *Shell) clientIDCopyButton(f *clientIDForm, field, value string) {
 	k := &s.k
 	b := ui.ButtonBase().Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy " + field)
@@ -462,10 +463,14 @@ func (s *Shell) clientIDCopyButton(f *clientIDForm, field, value string) {
 		return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
 			style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
 	}))
-	b.OnClick(s.act(func() { s.pendingClipboard, f.copied = value, field }))
+	c := ui.Current()
+	b.OnClick(s.act(func() {
+		f.copied = field
+		s.copyFor(c, value, &f.copiedUntil)
+	}))
 	b.Children(func() {
 		textXS.on(ui.Text(s.text(func() string {
-			if f.copied == field {
+			if f.copied == field && f.copiedUntil.After(s.now) {
 				return "Copied"
 			}
 			return "Copy"
