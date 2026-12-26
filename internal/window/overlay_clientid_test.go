@@ -2,6 +2,8 @@ package window
 
 import (
 	"errors"
+	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -105,12 +107,28 @@ func TestABrowserThatNeverComesBackCanBeLeft(t *testing.T) {
 	showsAll(t, tt, "Register aria.fm with Spotify")
 }
 
+// portTaken is what listening on a port another program holds says, here.
+func portTaken(t *testing.T) error {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	_, err = net.Listen("tcp", ln.Addr().String())
+	if err == nil {
+		t.Fatal("two listeners on one port")
+	}
+	return err
+}
+
 func TestAWrongClientIDAndAFailedSignInSaySo(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		want string
 	}{
 		{app.ErrClientID, "That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page."},
+		{fmt.Errorf("auth: bind: %w", portTaken(t)), "which signing in needs. Close it and try again."},
 		{errors.New("spotify denied: access_denied"), "Could not sign in"},
 	} {
 		s, tt, _ := signedOut(t, 1280, 800)
@@ -138,14 +156,30 @@ func TestABlockedAccountIsLedToTheSetup(t *testing.T) {
 		}
 		eventually(t, tt, title, func() bool { return tt.HasText(title) })
 		shot(t, tt, name)
+		// They aren't signed in to anything, so nothing says they are.
+		for _, gone := range []string{"Sign out", "sign out", "Library", "Nothing playing"} {
+			if tt.HasText(gone) {
+				t.Errorf("own %v: the page still has %q", own, gone)
+			}
+		}
 		clickOn(t, tt, "Set it up")
 		showsAll(t, tt, "Register aria.fm with Spotify")
 		if got := clientIDSetup(s).id; own != (got == testClientID) {
 			t.Errorf("own %v: the field holds %q", own, got)
 		}
 	}
+	// Another account is a sign-out in fact, with nothing to confirm.
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	s.update(func() { s.acct.session = sessionNotRegistered })
+	settle(tt)
+	drain(calls)
+	clickOn(t, tt, "Use a different account")
+	eventually(t, tt, "the sign-in stage", func() bool { return tt.HasText(signInPrimary) })
+	if got := called(calls); !slices.Contains(got, "sign-out") {
+		t.Errorf("called %q", got)
+	}
 	// Premium is not something a Client ID fixes.
-	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s, tt, _ = newTestShell(t, 1280, 800, false)
 	s.update(func() { s.acct.session = sessionPremiumRequired })
 	settle(tt)
 	if tt.HasText("Set it up") {

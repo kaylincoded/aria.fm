@@ -360,7 +360,6 @@ func TestCreditsEmptyAndError(t *testing.T) {
 func TestAccountBlocked(t *testing.T) {
 	for _, tc := range []struct{ state, want string }{
 		{sessionPremiumRequired, "aria.fm needs Spotify Premium"},
-		{sessionNotRegistered, "One more step before you can sign in"},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			// Below xs the sidebar is gone, so the only "Sign out" on

@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 
@@ -38,9 +39,15 @@ const (
 // whether trying again is the thing to do about it.
 func signInFaultCopy(err error) (line string, again bool) {
 	var sent *url.Error
+	var port *net.OpError
 	switch {
 	case err == nil:
 		return "", false
+	// The browser comes back to a fixed port on this computer, which another
+	// program can be holding (aria.fm-gq6v).
+	case errors.As(err, &port) && port.Op == "listen" && port.Addr != nil:
+		_, n, _ := net.SplitHostPort(port.Addr.String())
+		return "Another program on this computer is using port " + n + ", which signing in needs. Close it and try again.", true
 	case errors.As(err, &sent) && sent.Err != nil && strings.Contains(sent.Err.Error(), proxyRefusal):
 		return signInProxy, false
 	case errors.As(err, &sent):
