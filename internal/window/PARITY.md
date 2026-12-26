@@ -125,7 +125,7 @@ The file list was generated with
 | `reachability.ts` | `reach.go` | ported |
 | `releaseDate.ts` | `releasedate.go` | ported |
 | `rpc.ts` | none | N/A: JSON-over-HTTP transport; the native app calls `app.App` directly |
-| `savedTracksPager.ts` | `component_pager.go` | ported |
+| `savedTracksPager.ts` | `component_pager.go` | ported; the top is fetched after a like too, not only when the page comes back into view (aria.fm-6kl5) |
 | `scroll.ts` | `page_library.go`, `page_album.go` | ported |
 | `searchResults.ts` | `page_search_results.go` | ported |
 | `shellRestart.ts` | `overlay_preferences_tabs.go`, `main.go` | ported |
@@ -140,7 +140,7 @@ The file list was generated with
 | `theme/tokens.ts` | `theme.go`, `themedoc.go` | ported |
 | `theme/validate.ts` | `themevalidate.go` | ported |
 | `useGlobalShortcuts.ts` | `shortcuts.go`, `shell.go` | ported |
-| `userContext.ts` | `libset.go`, `page_library_tabs.go`, `component_menus.go` (`user:id`) | ported; a list that failed is asked for again by the next ensure (aria.fm-i24e.19.1), and the palette reads the same caches as the Library (aria.fm-i24e.19.28) |
+| `userContext.ts` | `libset.go`, `page_library_tabs.go`, `component_menus.go` (`user:id`) | ported; a list that failed is asked for again by the next ensure (aria.fm-i24e.19.1), and the palette reads the same caches as the Library (aria.fm-i24e.19.28). What is saved or taken out in the session is added to them or dropped (`libsync.go`); the 0.8.x app showed it after a restart (aria.fm-6ozv) |
 | `useSavedTracksPager.ts` | `component_pager.go` | ported |
 | `wsEvents.ts` | none | N/A: the WebSocket transport; events arrive through `emitter`. The `unauthorized` link status goes with apiCredential |
 | `zoom.ts` | `zoom.go`, `uiprefs.go` | ported, persisted in ui.json (aria.fm-epux.12) |
