@@ -117,7 +117,9 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 	a.mu.Lock()
 	a.unplayed = &issuedPlay{opts: opts, at: a.now()}
 	a.mu.Unlock()
+	a.dropSoloResume()
 	a.readyStandIn()
+	a.noteSoloSeek(opts)
 	if a.loadListHere(opts) {
 		return nil
 	}

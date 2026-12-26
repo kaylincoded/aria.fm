@@ -235,10 +235,10 @@ func (a *App) runSoloist(ctx context.Context, h soloist.Home) {
 	for failed := 0; ctx.Err() == nil; {
 		began := time.Now()
 		err := a.runSoloistOnce(ctx, h)
-		a.setStandIn(nil)
 		if ctx.Err() != nil {
 			return
 		}
+		a.soloistStopped()
 		if time.Since(began) > soloistSettled {
 			failed = 0
 		}

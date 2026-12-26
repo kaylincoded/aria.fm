@@ -101,7 +101,7 @@ func (a *App) setStandIn(s soloPlayer) {
 	}
 	a.mu.Lock()
 	a.ariaDeviceID = ""
-	a.soloLast = soloist.Status{}
+	a.soloLast, a.soloPlayed, a.soloSeek = soloist.Status{}, false, nil
 	a.mu.Unlock()
 	playbackLog.Info("the player on this computer changed", "soloist", s != nil)
 	work.Go(playbackLog, "resolveAriaDeviceID", a.resolveAriaDeviceID)
@@ -172,7 +172,13 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 		a.soloStateAt = now
 	}
 	fresh := now.Sub(a.soloStateAt) < soloFreshStream
+	if s.State == soloist.Playing || s.State == soloist.Buffering {
+		a.soloPlayed = true
+	}
+	// Its saved position is seconds behind the one it had reached.
+	saved := s.State == soloist.Paused && !a.soloPlayed && a.localPos.valid && a.localPos.uri == s.Track
 	a.mu.Unlock()
+	a.resumeOnSoloist()
 
 	if s.Active && (!was.Active || s.Volume != was.Volume) && s.Volume != a.GetLocalVolume() {
 		stream := !was.Active || fresh && (s.State != soloist.Paused || s.Volume == 100)
@@ -207,8 +213,11 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 	switch s.State {
 	case soloist.Playing:
 		tell(librespot.EventPlayerPlaying, at)
+		a.moveSoloist(p, s)
 	case soloist.Paused:
-		tell(librespot.EventPlayerPaused, at)
+		if !saved {
+			tell(librespot.EventPlayerPaused, at)
+		}
 	case soloist.Buffering:
 		at["kind"] = "loading"
 		tell(librespot.EventPlayerOther, at)

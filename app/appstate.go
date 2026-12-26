@@ -61,6 +61,13 @@ type playbackTrack struct {
 	// from one state to another (soloist.go). Guarded by mu.
 	soloLast    soloist.Status
 	soloStateAt time.Time
+	// soloPlayed is whether this Soloist has played yet: until then what it
+	// says is what an earlier one saved. soloSeek is the play it still has to
+	// be moved to the position of, and soloResume the song an earlier one was
+	// playing when it stopped. Both nil for none (soloist_restart.go).
+	soloPlayed bool
+	soloSeek   *soloSpot
+	soloResume *issuedPlay
 	// soloState is what the window shows of it (soloist_run.go), and refused
 	// that the account gets no audio here. Guarded by mu.
 	soloState SoloistState
