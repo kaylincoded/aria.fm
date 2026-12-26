@@ -153,6 +153,9 @@ type App struct {
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
 	overviewFlight singleflight.Group
+	// artistReadsRefused is set once the Web API has said this Client ID may
+	// not read an artist's songs or releases as we ask (artist_catalog.go).
+	artistReadsRefused atomic.Bool
 
 	// The desktop around the app. mpris is nil while the bridge is off or
 	// could not start; mprisMu guards it, and is held over every call on

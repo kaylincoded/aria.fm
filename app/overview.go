@@ -40,10 +40,16 @@ const npvPlaceholderTrack = "spotify:track:0000000000000000000000"
 // overviewRetryWaits are the pauses before asking pathfinder again.
 var overviewRetryWaits = []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond}
 
-// artistOverview is the slice of the queryArtistOverview response we consume.
+// artistOverview is what we take of an artist query's answer: each of the
+// queries fills its own part.
 type artistOverview struct {
 	MonthlyListeners int64
 	Related          []types.Artist
+	// Top is queryArtistOverview's, and the releases
+	// queryArtistDiscographyAll's (artist_catalog.go).
+	Top           []types.Track
+	Releases      []types.Album
+	ReleasesTotal int
 }
 
 // fetchArtistOverview goes through the librespot session's authed GET
@@ -163,6 +169,7 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 				Stats struct {
 					MonthlyListeners int64 `json:"monthlyListeners"`
 				} `json:"stats"`
+				Discography    pathfinderDiscography `json:"discography"`
 				RelatedContent struct {
 					RelatedArtists struct {
 						Items []struct {
@@ -204,22 +211,28 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 		if it.ID == "" || it.Profile.Name == "" {
 			continue
 		}
-		imgs := append([]types.Image(nil), it.Visuals.AvatarImage.Sources...)
-		// Pathfinder lists avatar sources smallest-first; the Web API (and
-		// therefore the whole UI: images[1] thumb, images[0] hero)
-		// expects largest-first.
-		sort.Slice(imgs, func(i, j int) bool { return imgs[i].Width > imgs[j].Width })
 		related = append(related, types.Artist{
 			ID:     it.ID,
 			Name:   it.Profile.Name,
 			URI:    it.URI,
-			Images: imgs,
+			Images: largestFirst(it.Visuals.AvatarImage.Sources),
 		})
 	}
 	return &artistOverview{
 		MonthlyListeners: resp.Data.ArtistUnion.Stats.MonthlyListeners,
 		Related:          related,
+		Top:              resp.Data.ArtistUnion.Discography.top(),
+		Releases:         resp.Data.ArtistUnion.Discography.releases(),
+		ReleasesTotal:    resp.Data.ArtistUnion.Discography.All.Total,
 	}, nil
+}
+
+// largestFirst is imgs in the order the Web API lists them, which the whole
+// UI expects (images[1] thumb, images[0] hero): pathfinder has its own.
+func largestFirst(imgs []types.Image) []types.Image {
+	out := append([]types.Image(nil), imgs...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Width > out[j].Width })
+	return out
 }
 
 // GetArtistMonthlyListeners returns the artist's monthly-listener count,

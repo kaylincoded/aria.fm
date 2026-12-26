@@ -185,11 +185,13 @@ func (a *App) cacheEntity(kind, id, name string, v any) {
 // GetArtistTopTracks returns the artist's top ~10 tracks in the
 // signed-in user's market. Country is looked up lazily on first call.
 func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
-	market, err := a.getSpotifyUserCountry()
-	if err != nil {
-		return nil, err
-	}
-	return a.api.GetArtistTopTracks(a.ctx, id, market)
+	return artistRead(a, func() ([]types.Track, error) {
+		market, err := a.getSpotifyUserCountry()
+		if err != nil {
+			return nil, err
+		}
+		return a.api.GetArtistTopTracks(a.ctx, id, market)
+	}, func() ([]types.Track, error) { return a.sessionTopTracks(id) })
 }
 
 // GetArtistAlbums returns one page of the artist's releases. includeGroups
@@ -199,11 +201,13 @@ func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
 // window and silently truncate real releases past it. An unresolvable market
 // still returns a valid, noisier page.
 func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
-	market, err := a.getSpotifyUserCountry()
-	if err != nil {
-		market = ""
-	}
-	return a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset, market)
+	return artistRead(a, func() (*types.AlbumsPage, error) {
+		market, err := a.getSpotifyUserCountry()
+		if err != nil {
+			market = ""
+		}
+		return a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset, market)
+	}, func() (*types.AlbumsPage, error) { return a.sessionAlbums(id, includeGroups, offset) })
 }
 
 // Search queries Spotify's catalog. kinds is a subset of
