@@ -286,9 +286,9 @@ func (s *Shell) clientIDSteps(f *clientIDForm) {
 	s.soloistSay(2, "Paste these in:", func() {
 		s.clientIDCopy(f, "App name", clientIDAppName)
 		s.clientIDCopy(f, "App description", clientIDAppAbout)
-		s.clientIDCopy(f, "Redirect URI", clientIDRedirect)
+		s.clientIDCopy(f, "Redirect URIs", clientIDRedirect)
 	})
-	s.soloistSay(3, "Tick Web API, accept the terms and save.", nil)
+	s.soloistSay(3, "Accept the terms and save. The rest can stay empty.", nil)
 	s.soloistSay(4, "Copy the Client ID it gives you, then come back. aria.fm fills it in for you. Leave the client secret where it is.", nil)
 	// Changing it, over a sign-in that works.
 	ui.Show(s.when(func() bool { return s.acct.signedIn && s.blockedState() == "" }), func() {
