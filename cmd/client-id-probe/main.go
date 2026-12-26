@@ -8,6 +8,11 @@
 // exists answers 400 and one that is withheld answers 403, 404 or 410.
 //
 //	go run ./cmd/client-id-probe -client-id <id> [-redirect http://127.0.0.1:8888/callback]
+//
+// With -writes it signs in with the one client id and saves, then removes,
+// one of everything (writes.go). That is for a test account: the consent
+// page is printed, not opened, so it can go to the browser that account is
+// signed in to.
 package main
 
 import (
@@ -22,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"aria.fm/internal/webapi"
 	"aria.fm/provider/spotify/auth"
 )
 
@@ -52,12 +58,28 @@ type answer struct {
 func main() {
 	id := flag.String("client-id", "", "the client id to compare with aria.fm's own")
 	redirect := flag.String("redirect", auth.DefaultRedirectURI, "a redirect URI registered for -client-id")
+	writes := flag.Bool("writes", false, "save and remove one of everything on a test account, with -client-id alone")
 	flag.Parse()
 	if *id == "" {
 		log.Fatal("-client-id is required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 	defer cancel()
+	if *writes {
+		m := newManager(*id, *redirect)
+		page, wait, err := m.StartSignIn()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("open this in the test account's browser:\n%s\n", page)
+		if err := wait(ctx); err != nil {
+			log.Fatal(err)
+		}
+		if err := provesWrites(ctx, webapi.New(m)); err != nil {
+			log.Fatalf("\n%v", err)
+		}
+		return
+	}
 	theirs := signIn(ctx, "the client id given", *id, *redirect)
 	ours := signIn(ctx, "aria.fm's own client id", auth.DefaultClientID, auth.DefaultRedirectURI)
 
@@ -145,11 +167,16 @@ func main() {
 	}
 }
 
-func signIn(ctx context.Context, name, id, redirect string) *auth.Manager {
+func newManager(id, redirect string) *auth.Manager {
 	m, err := auth.New(auth.Config{ClientID: id, RedirectURI: redirect, Scopes: auth.DefaultScopes, Secrets: memory{}})
 	if err != nil {
 		log.Fatal(err)
 	}
+	return m
+}
+
+func signIn(ctx context.Context, name, id, redirect string) *auth.Manager {
+	m := newManager(id, redirect)
 	log.Printf("approve %s in the browser", name)
 	if err := m.SignIn(ctx); err != nil {
 		log.Fatalf("sign in with %s: %v", name, err)
