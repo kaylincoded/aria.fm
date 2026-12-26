@@ -58,18 +58,37 @@ type Status struct {
 	// SignedIn is false until someone picks it once in the service's own
 	// app, on the same network and account.
 	SignedIn bool
-	// Active is whether it is the device that plays.
+	// Active is whether it is the device that plays. It takes a volume only
+	// while it is.
 	Active bool
+	Volume int
+
+	State       State
+	Track, Name string
+	// PositionMs is where Track was when it last said so.
+	PositionMs int
 }
+
+// State is what it is doing with Track, in its own words.
+type State string
+
+const (
+	Playing   State = "playing"
+	Paused    State = "paused"
+	Buffering State = "buffering"
+	// Idle is nothing loaded, as at the end of a list.
+	Idle State = "idle"
+)
 
 // Player is a running Soloist.
 type Player struct {
 	// DeviceID is its id among the account's Connect devices.
 	DeviceID string
 
-	done chan struct{}
-	err  error
-	stop context.CancelFunc
+	exe, data string
+	done      chan struct{}
+	err       error
+	stop      context.CancelFunc
 }
 
 // Start runs b as the Connect device name until ctx ends or Stop. onStatus
@@ -93,7 +112,7 @@ func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Sta
 		return nil, fmt.Errorf("soloist: %w", err)
 	}
 
-	p := &Player{done: make(chan struct{}), stop: stop}
+	p := &Player{exe: h.path(b), data: h.data(), done: make(chan struct{}), stop: stop}
 	go func() {
 		err := cmd.Wait()
 		switch asked := ctx.Err() != nil; {
@@ -181,8 +200,17 @@ func (h Home) watch(ctx context.Context, b Build, onStatus func(Status)) {
 }
 
 // readStatus reads ctl trace's lines, a time and an event each, and hands on
-// what auth_state says.
+// what they add up to. It begins with where things stand.
 func readStatus(r io.Reader, on func(Status)) {
+	type item struct {
+		URI         string `json:"uri"`
+		Decorations struct {
+			Identity struct {
+				Name string `json:"name"`
+			} `json:"identity"`
+		} `json:"decorations"`
+	}
+	var s Status
 	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, 4<<20)
 	for lines.Scan() {
@@ -190,17 +218,72 @@ func readStatus(r io.Reader, on func(Status)) {
 		if !ok || !strings.HasPrefix(event, "{") {
 			continue
 		}
+		// Each event has some of these; what it leaves out has not changed.
 		var e struct {
 			Type     string `json:"type"`
-			LoggedIn bool   `json:"logged_in"`
-			IsActive bool   `json:"is_active"`
+			LoggedIn *bool  `json:"logged_in"`
+			IsActive *bool  `json:"is_active"`
+			Volume   *int   `json:"volume"`
+			Status   *State `json:"status"`
+			Item     *item  `json:"item"`
+			Position *struct {
+				Ms int `json:"position_ms"`
+			} `json:"position"`
 		}
-		if json.Unmarshal([]byte(event), &e) == nil && e.Type == "auth_state" {
-			on(Status{SignedIn: e.LoggedIn, Active: e.IsActive})
+		if json.Unmarshal([]byte(event), &e) != nil {
+			continue
 		}
+		switch e.Type {
+		case "auth_state", "playback_state", "playback_changed", "track_changed", "position_sync", "volume_changed", "device_changed":
+		default:
+			continue
+		}
+		set(&s.SignedIn, e.LoggedIn)
+		set(&s.Active, e.IsActive)
+		set(&s.Volume, e.Volume)
+		set(&s.State, e.Status)
+		if e.Item != nil {
+			if e.Item.URI != s.Track {
+				s.PositionMs = 0
+			}
+			s.Track, s.Name = e.Item.URI, e.Item.Decorations.Identity.Name
+		}
+		if e.Position != nil {
+			s.PositionMs = e.Position.Ms
+		}
+		on(s)
 	}
 	// A line too long ends the scan; the program must not block on it.
 	_, _ = io.Copy(io.Discard, r)
+}
+
+func set[T any](to *T, from *T) {
+	if from != nil {
+		*to = *from
+	}
+}
+
+// The transport. Each returns once the program has taken the command.
+
+func (p *Player) Play() error                 { return p.ctl("play") }
+func (p *Player) Pause() error                { return p.ctl("pause") }
+func (p *Player) Next() error                 { return p.ctl("next") }
+func (p *Player) Prev() error                 { return p.ctl("prev") }
+func (p *Player) Seek(positionMs int) error   { return p.ctl("seek", strconv.Itoa(max(positionMs, 0))) }
+func (p *Player) SetVolume(percent int) error { return p.ctl("volume", strconv.Itoa(percent)) }
+
+// Activate makes it the device that plays, silently.
+func (p *Player) Activate() error { return p.ctl("activate") }
+
+func (p *Player) ctl(args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, p.exe, append(append([]string{"ctl"}, args...), "--data-dir", p.data)...)
+	hideWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("soloist: %s: %w: %.200s", args[0], err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // tail keeps the end of what the program prints, for the reason it stopped.

@@ -79,6 +79,9 @@ type PlaybackSettings struct {
 	Normalisation string `json:"normalisation"`
 	ExplicitOff   bool   `json:"explicit_off,omitempty"`
 	VolumeLevel   string `json:"volume_level,omitempty"`
+	// Soloist plays through the service's own player, for an account that
+	// is refused audio here (aria.fm-hlxw).
+	Soloist bool `json:"soloist,omitempty"`
 }
 
 // UISettings holds interface preferences.

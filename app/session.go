@@ -322,6 +322,7 @@ func (a *App) SignOut() error {
 	// Stop the live session so the next SignIn starts fresh; otherwise its
 	// StartWithToken gets ErrAlreadyRunning and the banner sticks at
 	// "connecting".
+	a.forgetSoloist()
 	if a.librespot != nil {
 		if err := a.librespot.Stop(); err != nil {
 			sessionLog.Warn("SignOut: librespot.Stop", "err", err)

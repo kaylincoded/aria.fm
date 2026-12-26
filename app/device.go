@@ -26,10 +26,10 @@ func (a *App) resolveAriaDeviceID() {
 		delay    = 300 * time.Millisecond
 	)
 	if id := a.pollAriaDevice(a.ctx, a.api, attempts, delay, nil); id != "" {
-		playbackLog.Info("resolveAriaDeviceID: cached", "device", connectDeviceName(), "id", id)
+		playbackLog.Info("resolveAriaDeviceID: cached", "device", a.hereName(), "id", id)
 		return
 	}
-	playbackLog.Warn("resolveAriaDeviceID: device not found", "device", connectDeviceName(), "attempts", attempts)
+	playbackLog.Warn("resolveAriaDeviceID: device not found", "device", a.hereName(), "attempts", attempts)
 }
 
 // awaitAriaDevice is the recovery probe behind ErrDeviceNotFound: poll
@@ -47,7 +47,7 @@ func (a *App) awaitAriaDevice(ctx context.Context) string {
 	)
 	id := a.pollAriaDevice(ctx, a.api, attempts, every, func() bool { return !a.deviceMayReturn() })
 	if id == "" {
-		playbackLog.Warn("awaitAriaDevice: not registered, giving up", "device", connectDeviceName())
+		playbackLog.Warn("awaitAriaDevice: not registered, giving up", "device", a.hereName())
 	}
 	return id
 }
@@ -117,6 +117,7 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 	a.mu.Lock()
 	a.unplayed = &issuedPlay{opts: opts, at: a.now()}
 	a.mu.Unlock()
+	a.readyStandIn()
 	if a.loadListHere(opts) {
 		return nil
 	}

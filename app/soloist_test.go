@@ -1,0 +1,223 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"aria.fm/internal/librespot"
+	"aria.fm/internal/settings"
+	"aria.fm/internal/soloist"
+	"aria.fm/internal/webapi"
+	"aria.fm/pkg/types"
+)
+
+// fakeSolo keeps what it was told.
+type fakeSolo struct {
+	mu   sync.Mutex
+	told []string
+}
+
+func (f *fakeSolo) say(s string, a ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.told = append(f.told, fmt.Sprintf(s, a...))
+	return nil
+}
+func (f *fakeSolo) Play() error           { return f.say("play") }
+func (f *fakeSolo) Pause() error          { return f.say("pause") }
+func (f *fakeSolo) Next() error           { return f.say("next") }
+func (f *fakeSolo) Prev() error           { return f.say("prev") }
+func (f *fakeSolo) Seek(ms int) error     { return f.say("seek %d", ms) }
+func (f *fakeSolo) SetVolume(v int) error { return f.say("volume %d", v) }
+func (f *fakeSolo) Activate() error       { return f.say("activate") }
+
+func (f *fakeSolo) take() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.told
+	f.told = nil
+	return t
+}
+
+type soloRig struct {
+	*explicitRig
+	solo *fakeSolo
+}
+
+func newSoloRig(t *testing.T) *soloRig {
+	r := &soloRig{explicitRig: newExplicitRig(t, true), solo: &fakeSolo{}}
+	r.a.librespot = &engine{player: r.player}
+	r.a.pendingVolume, r.a.volumeSet = 40, true
+	return r
+}
+
+// signedIn is Soloist signed in and playing track, its own device known.
+func (r *soloRig) signedIn(track string) soloist.Status {
+	s := soloist.Status{SignedIn: true, Active: true, Volume: 40, State: soloist.Playing, Track: trackURI(track), Name: track}
+	r.a.onSoloist(r.solo, s)
+	r.a.mu.Lock()
+	r.a.ariaDeviceID = "solo-device"
+	r.a.mu.Unlock()
+	r.solo.take()
+	return s
+}
+
+func (r *soloRig) names(prefix string) []string {
+	r.em.mu.Lock()
+	defer r.em.mu.Unlock()
+	var out []string
+	for _, e := range r.em.events {
+		if len(e.name) >= len(prefix) && e.name[:len(prefix)] == prefix {
+			out = append(out, e.name)
+		}
+	}
+	return out
+}
+
+func soon(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never: %s", what)
+		}
+	}
+}
+
+func TestTheTransportGoesToSoloistWhileItStandsIn(t *testing.T) {
+	r := newSoloRig(t)
+	r.signedIn("a")
+	ps := &types.PlaybackState{IsPlaying: true, Item: historyTrack("a")}
+	ps.Device.ID = "solo-device"
+	r.a.mu.Lock()
+	r.a.lastState = ps
+	r.a.mu.Unlock()
+	for _, do := range []func() error{r.a.Pause, r.a.Next, r.a.Previous, func() error { return r.a.Seek(5000) }} {
+		if err := do(); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := r.solo.take(); !slices.Equal(got, []string{"pause", "next", "prev", "seek 5000"}) {
+		t.Errorf("told Soloist %q", got)
+	}
+	if next, pause := r.player.moves(); next+pause != 0 {
+		t.Errorf("the engine was told too: %d, %d", next, pause)
+	}
+
+	r.a.setStandIn(nil)
+	if err := r.a.librespot.Pause(); err != nil {
+		t.Fatal(err)
+	}
+	if _, pause := r.player.moves(); pause != 1 || len(r.solo.take()) != 0 {
+		t.Error("the transport did not go back to the engine")
+	}
+}
+
+// It begins at full volume unless it is made active and told first.
+func TestAPlayReachesSoloistAtTheListenersVolume(t *testing.T) {
+	r := newSoloRig(t)
+	r.a.onSoloist(r.solo, soloist.Status{SignedIn: true, Volume: 100})
+	r.a.mu.Lock()
+	r.a.ariaDeviceID = "solo-device"
+	r.a.mu.Unlock()
+	if err := r.a.playWithRetry(webapi.PlayOptions{URIs: []string{trackURI("a"), trackURI("b")}, DeviceID: "solo-device"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.solo.take(); !slices.Equal(got, []string{"activate", "volume 40"}) {
+		t.Errorf("before the play, told Soloist %q", got)
+	}
+}
+
+func TestAVolumeSoloistTookFromItsStreamIsPutBackAndAPhonesIsKept(t *testing.T) {
+	r := newSoloRig(t)
+	s := r.signedIn("a")
+	s.Volume = 100 // just after it began to play
+	r.a.onSoloist(r.solo, s)
+	soon(t, "the volume is put back", func() bool { return slices.Contains(r.solo.take(), "volume 40") })
+	if v := r.a.GetLocalVolume(); v != 40 {
+		t.Fatalf("the listener's volume became %d", v)
+	}
+
+	s.Volume = 40
+	r.a.onSoloist(r.solo, s)
+	r.clock.Add((soloFreshStream + time.Second).Milliseconds())
+	s.Volume = 65
+	r.a.onSoloist(r.solo, s)
+	if v := r.a.GetLocalVolume(); v != 65 {
+		t.Errorf("a phone set 65, the slider is at %d", v)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if got := r.solo.take(); len(got) != 0 {
+		t.Errorf("and it was told %q", got)
+	}
+}
+
+func TestWhatSoloistSaysArrivesAsTheEnginesEvents(t *testing.T) {
+	r := newSoloRig(t)
+	say := func(state soloist.State, track string, ms int) {
+		r.a.onSoloist(r.solo, soloist.Status{SignedIn: true, Active: true, Volume: 40, State: state, Track: trackURI(track), Name: track, PositionMs: ms})
+	}
+	say(soloist.Buffering, "a", 0)
+	say(soloist.Playing, "a", 0)
+	say(soloist.Playing, "a", 0) // nothing new
+	say(soloist.Playing, "a", 30000)
+	r.a.mu.RLock()
+	ms, ok := r.a.localPositionForLocked(trackURI("a"), 200000)
+	r.a.mu.RUnlock()
+	if !ok || ms < 30000 || ms > 31000 {
+		t.Errorf("position %d %v, want about 30000", ms, ok)
+	}
+	say(soloist.Paused, "a", 31000)
+	say(soloist.Playing, "b", 0)
+	say(soloist.Idle, "b", 0)
+	want := []string{
+		"player:track-changed", "player:other", "player:playing", "player:playing", "player:paused",
+		"player:end-of-track", "player:track-changed", "player:playing", "player:end-of-track", "player:stopped",
+	}
+	if got := r.names("player:"); !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestARefusedAccountWithSoloistIsNotToldAgain(t *testing.T) {
+	r := newSoloRig(t)
+	if err := r.a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist = true }); err != nil {
+		t.Fatal(err)
+	}
+	r.player.checkRefused = true
+	r.a.checkPlayback()
+	r.a.handleLibrespotEvent(librespot.EventAccountRefused, `{"track":"x"}`)
+	if n := r.refusals(); n != 0 || r.player.checkCalls != 0 {
+		t.Errorf("told %d times, asked %d", n, r.player.checkCalls)
+	}
+}
+
+// The key and sign-in are one account's.
+func TestSigningOutForgetsSoloist(t *testing.T) {
+	r := newSoloRig(t)
+	if err := r.a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist = true }); err != nil {
+		t.Fatal(err)
+	}
+	h, ok := r.a.soloistHome()
+	if !ok {
+		t.Skip("no Soloist for this computer")
+	}
+	key := filepath.Join(h.Root, "data", "credentials", "api_key")
+	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.a.forgetSoloist()
+	if _, err := os.Stat(key); err == nil {
+		t.Error("the key is still there")
+	}
+	if r.a.soloistWanted() {
+		t.Error("Soloist is still on")
+	}
+}

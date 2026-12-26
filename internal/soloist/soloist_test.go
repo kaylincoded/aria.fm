@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,7 @@ setup-api-key*) cat > "$d/key"; echo "$all" > "$d/key-args"; exit 0;;
   echo '3 {"type":"auth_state","logged_in":true,"is_active":true}'
   exec sleep 60;;
 esac
+case "$all" in ctl*) echo "$all" >> "$d/told"; exit 0;; esac
 [ -e "$d/busy" ] && { echo 'Error: another session is running for data directory "x".'; exit 1; }
 echo "$all" > "$d/args"; echo device-1 > "$d/.device_id"; echo 1 > "$d/ws.port"; echo $$ > "$d/soloist.pid"
 trap 'exit 0' INT
@@ -215,6 +217,36 @@ func TestTheKeyIsNeverAnArgument(t *testing.T) {
 	}
 }
 
+func TestStatusAddsUpWhatTheEventsSay(t *testing.T) {
+	// As ctl trace printed them on 2026-12-26 with 2.1.1.16, shortened.
+	const trace = `connected to ws://127.0.0.1:44343
+1 {"type":"auth_state","logged_in":true,"is_active":true,"device_name":"x"}
+2 {"type":"playback_state","status":"paused","item":{"uri":"track:a","decorations":{"identity":{"name":"A"}}},"position":{"position_ms":1936,"speed":0},"volume":25,"is_active":true}
+3 {"type":"volume_changed","volume":12}
+4 {"type":"playback_changed","status":"playing"}
+5 {"type":"position_sync","position":{"position_ms":30000,"speed":1}}
+6 {"type":"queue_changed","previous":[]}
+7 {"type":"track_changed","item":{"uri":"track:b","decorations":{"identity":{"name":"B"}}}}
+8 {"type":"playback_changed","status":"buffering"}
+9 {"type":"device_changed","is_active":false,"device_name":"x"}
+`
+	var got []Status
+	readStatus(strings.NewReader(trace), func(s Status) { got = append(got, s) })
+	want := []Status{
+		{true, true, 0, "", "", "", 0},
+		{true, true, 25, Paused, "track:a", "A", 1936},
+		{true, true, 12, Paused, "track:a", "A", 1936},
+		{true, true, 12, Playing, "track:a", "A", 1936},
+		{true, true, 12, Playing, "track:a", "A", 30000},
+		{true, true, 12, Playing, "track:b", "B", 0},
+		{true, true, 12, Buffering, "track:b", "B", 0},
+		{true, false, 12, Buffering, "track:b", "B", 0},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func next(t *testing.T, c <-chan Status) Status {
 	t.Helper()
 	select {
@@ -242,6 +274,14 @@ func TestAPlayerSaysWhenItIsSignedInAndStops(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(h.data(), "pick"), nil, 0o600)
 	if s := next(t, heard); !s.SignedIn || !s.Active {
 		t.Errorf("after it was picked: %+v", s)
+	}
+	if err := errors.Join(p.Activate(), p.SetVolume(30), p.Seek(-5), p.Pause()); err != nil {
+		t.Error(err)
+	}
+	told, _ := os.ReadFile(filepath.Join(h.data(), "told"))
+	at := " --data-dir " + h.data() + "\n"
+	if want := "ctl activate" + at + "ctl volume 30" + at + "ctl seek 0" + at + "ctl pause" + at; string(told) != want {
+		t.Errorf("told it\n%s\nwant\n%s", told, want)
 	}
 	p.Stop()
 	if err := p.Err(); err != nil {

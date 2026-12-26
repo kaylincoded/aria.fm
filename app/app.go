@@ -223,7 +223,7 @@ func New(
 	// A nil *librespot.Session stored in the interface would be non-nil and
 	// defeat every `a.librespot == nil` guard.
 	if lrs != nil {
-		a.librespot = lrs
+		a.librespot = &engine{player: lrs}
 	}
 	return a
 }
@@ -345,6 +345,7 @@ func (a *App) Shutdown() {
 		_ = a.metaStore.Close()
 	}
 	a.closeHistory()
+	a.stopSoloist()
 	a.cancel()
 }
 
@@ -762,6 +763,9 @@ func (a *App) SetVolume(percent int) error {
 		a.audio.SetVolume(float64(percent) / 100.0)
 	}
 	a.scheduleVolumePersist(percent)
+	if a.standIn() != nil {
+		work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)
+	}
 	// Echo so MPRIS and media-key changes move the slider; the slider
 	// ignores its own echo (takeVolume in cmd/aria.fm/bar.go).
 	a.emitEvent(VolumeChanged{percent})
@@ -1211,6 +1215,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.setSessionState(SessionConnected, 0, 0)
 		work.Go(sessionLog, "resumeAfterReconnect", a.resumeAfterReconnect)
 		work.Go(playbackLog, "checkPlayback", a.checkPlayback)
+		a.startSoloist()
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
 		// Lets the next launch skip the librespot consent (aria.fm-xzbk.3).

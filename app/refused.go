@@ -11,7 +11,7 @@ func (a *App) checkPlayback() {
 	a.mu.RLock()
 	proven := a.playbackProven
 	a.mu.RUnlock()
-	if proven {
+	if proven || a.soloistWanted() {
 		return
 	}
 	refused, err := a.librespot.CheckPlayback()
@@ -30,6 +30,9 @@ func (a *App) checkPlayback() {
 
 // noteRefused tells the window. The player has stopped by itself.
 func (a *App) noteRefused() {
+	if a.soloistWanted() {
+		return // Soloist plays for it.
+	}
 	playbackLog.Warn("this account is refused every audio key; nothing will play on this device")
 	a.emitEvent(AccountRefused{})
 }

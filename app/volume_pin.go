@@ -53,7 +53,8 @@ func shouldPinVolume(device types.Device, ariaDeviceID string, sinceLastPin time
 // snapshot. Called on every playback poll; does nothing on almost all of
 // them.
 func (a *App) maybePinSpotifyVolume(ps *types.PlaybackState) {
-	if ps == nil || a.librespot == nil {
+	// Soloist has no volume of App's after it: its own is the listener's.
+	if ps == nil || a.librespot == nil || a.standIn() != nil {
 		return
 	}
 
