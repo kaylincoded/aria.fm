@@ -134,6 +134,10 @@ type App struct {
 	// don't launch one.
 	signIn  sdk.AuthService
 	openURL func(string) error
+	// signInCancel ends the sign-in in progress and signInOver is closed once
+	// it has, both nil without one and guarded by mu (own_client.go).
+	signInCancel context.CancelFunc
+	signInOver   chan struct{}
 
 	// The player, the Web API and what they keep on disk.
 	api       spotifyAPI

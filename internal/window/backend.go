@@ -128,6 +128,11 @@ type Backend interface {
 	SettingsPath() string
 	ShuffleLibrary() error
 	SignIn() error
+	// The sign-in with the listener's own Client ID, and giving up on one
+	// that is waiting for the browser (aria.fm-gq6v).
+	OwnClientID() string
+	SignInWithClientID(id string) error
+	CancelSignIn()
 	SignOut() error
 	StartRadio(seedURI string) error
 	StatsOverview(q history.OverviewQuery) (*history.Overview, error)

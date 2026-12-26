@@ -198,6 +198,7 @@ func (s *Shell) view() {
 		// works before sign-in, its chords and its readout too: both are
 		// the shell's own layers, over either (layers.go).
 		ui.Show(s.when(func() bool { return !s.acct.signedIn }), s.signInStage, s.signedInView)
+		s.clientIDOverlay()
 		s.shellLayers()
 	})
 }

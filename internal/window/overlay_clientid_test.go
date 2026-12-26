@@ -1,0 +1,178 @@
+package window
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
+	"aria.fm/provider/spotify/auth"
+)
+
+const testClientID = "0123456789abcdef0123456789abcdef"
+
+func showsAll(t *testing.T, tt *ui.Tester, texts ...string) {
+	t.Helper()
+	for _, w := range texts {
+		if !tt.HasText(w) {
+			t.Errorf("no %q: %q", w, tt.Texts())
+		}
+	}
+}
+
+func clickOn(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	settle(tt)
+}
+
+func typeClientID(t *testing.T, tt *ui.Tester, id string) {
+	t.Helper()
+	clickOn(t, tt, "Client ID")
+	tt.Type(id)
+	settle(tt)
+}
+
+// toTheBrowser presses Sign in with the fixture's sign-in held there, which
+// settle would wait out.
+func toTheBrowser(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("Sign in"); err != nil {
+		t.Fatal(err)
+	}
+	alive(tt, 100*time.Millisecond)
+	showsAll(t, tt, "Finish in your browser")
+}
+
+// The address the steps give is the one the provider listens on.
+func TestTheSetupGivesTheProvidersRedirectURI(t *testing.T) {
+	if clientIDRedirect != auth.DefaultRedirectURI {
+		t.Errorf("the steps say %q, the provider listens on %q", clientIDRedirect, auth.DefaultRedirectURI)
+	}
+}
+
+func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
+	s, tt, calls := signedOut(t, 1280, 800)
+	f := s.b.(*fixture)
+	f.conn.clientIDWait = make(chan struct{})
+	shot(t, tt, "client-id-stage")
+	clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+	showsAll(t, tt, "Register aria.fm with Spotify", clientIDRedirect, "developer.spotify.com/dashboard/create")
+	shot(t, tt, "client-id-steps")
+	clickOn(t, tt, "Copy redirect URI")
+	if got := tt.Clipboard(); got != clientIDRedirect {
+		t.Errorf("copied %q", got)
+	}
+	drain(calls)
+	typeClientID(t, tt, testClientID)
+	toTheBrowser(t, tt)
+	shot(t, tt, "client-id-waiting")
+	close(f.conn.clientIDWait)
+	eventually(t, tt, "signed in", func() bool { return s.acct.signedIn && !clientIDSetup(s).open })
+	if got := called(calls); !slices.Contains(got, "sign-in-with "+testClientID) {
+		t.Errorf("called %q", got)
+	}
+}
+
+// A page that shows an error never comes back: the way out is here, with
+// what was typed still in the field.
+func TestABrowserThatNeverComesBackCanBeLeft(t *testing.T) {
+	s, tt, calls := signedOut(t, 1280, 800)
+	f := s.b.(*fixture)
+	f.conn.clientIDWait = make(chan struct{})
+	f.conn.clientIDErr = app.ErrSignInCanceled
+	clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+	typeClientID(t, tt, testClientID)
+	toTheBrowser(t, tt)
+	if err := tt.Click("Go back"); err != nil {
+		t.Fatal(err)
+	}
+	alive(tt, 100*time.Millisecond)
+	if !slices.Contains(called(calls), "cancel-sign-in") {
+		t.Error("the sign-in goes on without anyone waiting for it")
+	}
+	close(f.conn.clientIDWait)
+	settle(tt)
+	if s.conn.busy || s.acct.signedIn || clientIDSetup(s).id != testClientID {
+		t.Errorf("busy %v, signed in %v, field %q", s.conn.busy, s.acct.signedIn, clientIDSetup(s).id)
+	}
+	showsAll(t, tt, "Register aria.fm with Spotify")
+}
+
+func TestAWrongClientIDAndAFailedSignInSaySo(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{app.ErrClientID, "That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page."},
+		{errors.New("spotify denied: access_denied"), "Could not sign in"},
+	} {
+		s, tt, _ := signedOut(t, 1280, 800)
+		s.b.(*fixture).conn.clientIDErr = tc.err
+		clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+		typeClientID(t, tt, "abc")
+		clickOn(t, tt, "Sign in")
+		eventually(t, tt, tc.want, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), tc.want) })
+	}
+}
+
+// The dead end leads somewhere, and says whose registration refused the
+// account.
+func TestABlockedAccountIsLedToTheSetup(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		if own {
+			s.b.(*fixture).conn.clientID = testClientID
+		}
+		s.update(func() { s.acct.session = sessionNotRegistered })
+		settle(tt)
+		title, name := "One more step before you can sign in", "client-id-blocked"
+		if own {
+			title, name = "This account isn't on your Client ID", "client-id-blocked-own"
+		}
+		eventually(t, tt, title, func() bool { return tt.HasText(title) })
+		shot(t, tt, name)
+		clickOn(t, tt, "Set it up")
+		showsAll(t, tt, "Register aria.fm with Spotify")
+		if got := clientIDSetup(s).id; own != (got == testClientID) {
+			t.Errorf("own %v: the field holds %q", own, got)
+		}
+	}
+	// Premium is not something a Client ID fixes.
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.update(func() { s.acct.session = sessionPremiumRequired })
+	settle(tt)
+	if tt.HasText("Set it up") {
+		t.Error("a Free account is sent to register a Client ID")
+	}
+}
+
+func TestPreferencesChangesTheClientID(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	s.b.(*fixture).conn.clientID = testClientID
+	s.update(func() { s.preferencesOpen, s.prefs().tab = true, "account" })
+	settle(tt)
+	eventually(t, tt, "the Client ID", func() bool { return tt.HasText(testClientID) })
+	shot(t, tt, "client-id-prefs")
+	clickOn(t, tt, "Change Client ID")
+	showsAll(t, tt, "Signing in with a different Client ID signs you out first.")
+	drain(calls)
+	clickOn(t, tt, "Stop using mine")
+	eventually(t, tt, "aria.fm's own again", func() bool { return slices.Contains(called(calls), "sign-in-with ") })
+}
+
+func TestTheSetupFitsASmallWindow(t *testing.T) {
+	_, tt, _ := signedOut(t, 420, 560)
+	clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+	shot(t, tt, "client-id-steps-420")
+	b, ok := tt.Find("Sign in")
+	if !ok || b.Y+b.H > 560 || b.X+b.W > 420 {
+		t.Errorf("Sign in is at %+v", b)
+	}
+}

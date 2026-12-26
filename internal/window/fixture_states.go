@@ -24,12 +24,29 @@ type fixtureConn struct {
 	notes *whatsnew.Notes
 	// signInErr is what SignIn fails with, nil for a sign-in that works.
 	signInErr error
+	// clientID is the listener's own, and clientIDErr what signing in with
+	// one fails with; clientIDWait holds it at the browser until closed.
+	clientID     string
+	clientIDErr  error
+	clientIDWait chan struct{}
 }
 
 func (f *fixture) GetSessionState() app.SessionStatePayload { return f.conn.session }
 func (f *fixture) GetReachState() app.ReachStatePayload     { return f.conn.reach }
 
 func (f *fixture) SignIn() error       { f.record("sign-in"); return f.conn.signInErr }
+func (f *fixture) OwnClientID() string { return f.conn.clientID }
+func (f *fixture) CancelSignIn()       { f.record("cancel-sign-in") }
+func (f *fixture) SignInWithClientID(id string) error {
+	f.record("sign-in-with " + id)
+	if f.conn.clientIDWait != nil {
+		<-f.conn.clientIDWait
+	}
+	if !errors.Is(f.conn.clientIDErr, app.ErrClientID) {
+		f.conn.clientID = id
+	}
+	return f.conn.clientIDErr
+}
 func (f *fixture) SignOut() error      { f.record("sign-out"); return nil }
 func (f *fixture) RetryConnect() error { f.record("retry-connect"); return nil }
 

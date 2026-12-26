@@ -16,7 +16,10 @@ type fakeAuth struct {
 	signOutErr  error
 	signInCalls int
 	signOutCall int
+	clientIDs   []string
 }
+
+func (f *fakeAuth) SetClientID(id string) { f.clientIDs = append(f.clientIDs, id) }
 
 func (f *fakeAuth) IsSignedIn() bool { return f.signedIn }
 func (f *fakeAuth) SignIn(context.Context) error {

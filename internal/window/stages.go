@@ -74,6 +74,7 @@ func (s *Shell) signInStage() {
 						})
 					})
 					textXS.on(ui.Text(signInFine)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
+					s.clientIDLink()
 					s.signInFault(bind(s, func() float32 { return min(col, s.winW-2*stageGutter(s.winW)) }))
 				})
 			})
@@ -309,24 +310,41 @@ func (s *Shell) signInMark(p *ui.Painter, r ui.Rect) {
 
 // accountBlocked is App.tsx's AccountBlockedPrompt: the full-pane terminal
 // state from the pre-flight gate, a Free account (librespot needs Premium)
-// or one missing from the Spotify app allowlist. Sign out is the only way
-// forward.
+// or one the Client ID in use doesn't let in, which the setup is for
+// (aria.fm-gq6v). Sign out is the only other way forward.
 func (s *Shell) accountBlocked(state string) {
 	k := &s.k
 	// App.tsx's hint says "so aria can't stream"; the product is aria.fm in
 	// everything a listener reads (aria.fm-i24e.19.50).
 	title, hint := "aria.fm needs Spotify Premium",
 		"This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria.fm can't stream on a Free account. Sign in with a Premium account to continue."
-	if state != string(sessionPremiumRequired) {
-		title, hint = "This account isn't set up for aria.fm yet",
-			"aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again."
+	setUp := state != string(sessionPremiumRequired)
+	own := bind(s, func() bool { return clientIDSetup(s).saved != "" })
+	if setUp {
+		s.loadClientID()
 	}
 	// EmptyState.tsx's geometry, centered in the pane it covers.
 	ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(s.color(func() style.Color { return k.Background })), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Padding(64, 24, 64, 24), style.Gap(12), style.Align(style.Center)).Children(func() {
 			ui.Icon(thinIcon("alert-triangle", 1.25)).Style(style.FontSize(48), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
-			textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.TextAlign(style.Center))
-			textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.MaxWidth(384), style.TextAlign(style.Center))
+			say := func(title, hint string) {
+				textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.TextAlign(style.Center))
+				textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.MaxWidth(384), style.TextAlign(style.Center))
+			}
+			if !setUp {
+				say(title, hint)
+			} else {
+				// Whose registration turned the account away decides what
+				// to do about it (aria.fm-gq6v).
+				ui.DynamicOn(own, func(own bool) {
+					if own {
+						say("This account isn't on your Client ID", "Your Client ID belongs to a different Spotify account. Sign in with the account that made it, or add this one to your app in Spotify's dashboard, under User Management.")
+						return
+					}
+					say("One more step before you can sign in", "Spotify lets only a few accounts use aria.fm's own registration, and this isn't one of them. You can register aria.fm yourself in a few minutes. It's free with Premium.")
+				})
+				s.primaryButton("blocked-client-id", "Set it up", textSM, roundFull, func() bool { return false }).OnClick(s.act(s.openClientID))
+			}
 			b := ui.ButtonBase().Key("blocked-sign-out").Label("Sign out").Disabled(s.when(func() bool { return s.conn.busy })).DimDisabled(false)
 			b.OnClick(s.act(func() {
 				s.confirmSignOut = true

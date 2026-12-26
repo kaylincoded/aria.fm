@@ -1,0 +1,265 @@
+package window
+
+import (
+	"errors"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
+	"aria.fm/internal/theme"
+)
+
+// Signing in with a Client ID the listener registered (aria.fm-gq6v). It has
+// no TSX source: it is a new surface, built from the Soloist setup's parts,
+// and PARITY.md says so. The steps are Spotifast's (src/ui/login.rs, MIT,
+// Copyright (c) 2026 Carmine Paolino).
+//
+// It stands over the sign-in stage as well as the app, so the root makes it,
+// and its state outlives the sign-out it begins with (sessionKeeps).
+
+const (
+	clientIDDashboard = "https://developer.spotify.com/dashboard/create"
+	// clientIDRedirect is where the provider listens for the consent page
+	// (auth.DefaultRedirectURI, which a test holds it to).
+	clientIDRedirect = "http://127.0.0.1:8888/callback"
+)
+
+type clientIDForm struct {
+	open bool
+	// saved is the listener's own Client ID, "" while they use aria.fm's.
+	saved, id     string
+	wrong, copied bool
+	// waiting is a sign-in out in the browser, and try counts them, so one
+	// given up on says nothing to the next.
+	waiting bool
+	try     int
+	fault   error
+}
+
+func clientIDSetup(s *Shell) *clientIDForm {
+	return featureState(s, "client-id", func() *clientIDForm { return &clientIDForm{} })
+}
+
+// loadClientID asks which Client ID is in use, for what is made before it
+// says.
+func (s *Shell) loadClientID() {
+	f := clientIDSetup(s)
+	background(func() {
+		id := s.b.OwnClientID()
+		s.update(func() { f.saved = id })
+	})
+}
+
+// openClientID opens the setup, with the Client ID in use to correct.
+func (s *Shell) openClientID() {
+	f := clientIDSetup(s)
+	s.preferencesOpen = false
+	*f = clientIDForm{open: true, saved: f.saved, id: f.saved, try: f.try}
+	background(func() {
+		id := s.b.OwnClientID()
+		s.update(func() {
+			f.saved = id
+			if f.id == "" {
+				f.id = id
+			}
+		})
+	})
+}
+
+func (s *Shell) closeClientID() {
+	f := clientIDSetup(s)
+	s.cancelClientID()
+	f.open = false
+}
+
+// cancelClientID gives up on the browser and goes back to the steps.
+func (s *Shell) cancelClientID() {
+	f := clientIDSetup(s)
+	if !f.waiting {
+		return
+	}
+	f.waiting, s.conn.busy = false, false
+	f.try++
+	background(s.b.CancelSignIn)
+}
+
+// signInWithClientID signs in with id, or with aria.fm's own for "".
+func (s *Shell) signInWithClientID(id string) {
+	f := clientIDSetup(s)
+	f.try++
+	try := f.try
+	f.waiting, f.wrong, f.fault = true, false, nil
+	s.conn.busy, s.conn.signInFault = true, nil
+	background(func() {
+		err := s.b.SignInWithClientID(id)
+		in, saved := s.b.IsSignedIn(), s.b.OwnClientID()
+		if err != nil {
+			logQuiet("sign-in with a Client ID", err)
+		}
+		s.update(func() {
+			if f.try != try {
+				return
+			}
+			f.waiting, s.conn.busy = false, false
+			f.saved = saved
+			s.acct.signedIn = in
+			switch {
+			case err == nil:
+				f.open, s.acct.signedIn = false, true
+			case errors.Is(err, app.ErrClientID):
+				f.wrong = true
+			case !errors.Is(err, app.ErrSignInCanceled):
+				f.fault = err
+			}
+		})
+	})
+}
+
+func (s *Shell) clientIDOverlay() {
+	c := ui.Current()
+	f := clientIDSetup(s)
+	k := &s.k
+	fill := style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+	ui.Show(s.when(func() bool { return f.open }), func() {
+		ui.Overlay(func() {
+			s.opened(underToasts)
+			modal := ui.Box().Key("client-id-modal").Style(fill).Modal()
+			s.modalKeys(modal)
+			modal.Children(func() {
+				scrim := ui.ButtonBase().Key("client-id-scrim").Style(fill).Label("Close Client ID setup").TabStop(false)
+				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(s.closeClientID))
+				s.body(ui.Row()).Key("client-id-center").Style(fill, style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
+					ui.Column().Key("client-id").Label("Set up a Client ID").Style(
+						style.Width(bind(s, func() float32 { return min(480, s.winW*0.9) })),
+						style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
+						style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),
+						style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+						style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
+						style.Overflow(style.Clip)).Children(func() {
+						ui.DynamicOn(bind(s, func() bool { return f.waiting }), func(waiting bool) { s.clientIDStep(f, waiting) })
+					})
+				})
+			})
+		})
+	})
+}
+
+func (s *Shell) clientIDStep(f *clientIDForm, waiting bool) {
+	k := &s.k
+	title := "Register aria.fm with Spotify"
+	if waiting {
+		title = "Finish in your browser"
+	}
+	ui.Row().Key("client-id-head").Style(style.NoShrink(true), style.Padding(14, 20, 14, 20), style.Gap(12), style.Align(style.Center), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		textSM.on(ui.Text(title)).Style(style.Grow(1), style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+		s.glyphPad("client-id-close", "x", "Close Client ID setup", 16, 4, s.tokenAlpha(&k.MutedForeground, 0.8)).OnClick(s.act(s.closeClientID))
+	})
+	ui.ScrollView().Key("client-id-body").Style(style.MinHeight(0), style.Padding(16, 20, 16, 20)).Children(func() {
+		ui.Column().Style(style.Gap(16)).Children(func() {
+			if waiting {
+				s.clientIDWaiting(f)
+			} else {
+				s.clientIDSteps(f)
+			}
+		})
+	})
+	ui.Row().Key("client-id-foot").Style(style.NoShrink(true), style.Padding(12, 20, 12, 20), style.Gap(8), style.Justify(style.End), style.Align(style.Center), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		plain := func(key, label string, fn func()) {
+			b := ui.ButtonBase().Key(key).Style(style.Padding(6, 12, 6, 12)).Label(label)
+			b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
+			b.OnClick(s.act(fn)).Children(func() { textXS.on(ui.Text(label)) })
+		}
+		if waiting {
+			plain("client-id-cancel", "Go back", s.cancelClientID)
+			return
+		}
+		ui.Show(s.when(func() bool { return f.saved != "" }), func() {
+			plain("client-id-default", "Stop using mine", func() { f.id = ""; s.signInWithClientID("") })
+		})
+		plain("client-id-later", "Not now", s.closeClientID)
+		s.primaryButton("client-id-go", "Sign in", textXS, roundFull, func() bool { return f.id == "" }).OnClick(s.act(func() { s.signInWithClientID(f.id) }))
+	})
+}
+
+func (s *Shell) clientIDSteps(f *clientIDForm) {
+	k := &s.k
+	textSM.on(ui.Text("Spotify lets only a few accounts share one app's registration, so you make your own. It's free with Premium, takes a few minutes, and you do it once.")).
+		Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+	s.soloistSay(1, "Open Spotify's developer dashboard, with the account you listen on.", func() {
+		textSM.on(ui.Link("developer.spotify.com/dashboard/create", clientIDDashboard)).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+	})
+	s.soloistSay(2, "Create an app. Any name and description will do.", nil)
+	s.soloistSay(3, "Under Redirect URIs, add exactly this:", func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			textXS.on(ui.Text(clientIDRedirect)).Style(style.Font(fontMono)).Style(style.Padding(6, 10, 6, 10), style.Radius(roundSM), style.MinWidth(0),
+				style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground }))).Selectable()
+			b := ui.ButtonBase().Key("client-id-copy").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(roundFull), style.BorderWidth(1)).Label("Copy redirect URI")
+			b.Style(s.themed(func() style.Attr {
+				return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.BorderColor(k.Border),
+					style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
+			}))
+			b.OnClick(s.act(func() { s.pendingClipboard, f.copied = clientIDRedirect, true }))
+			b.Children(func() {
+				textXS.on(ui.Text(s.text(func() string {
+					if f.copied {
+						return "Copied"
+					}
+					return "Copy"
+				})))
+			})
+		})
+	})
+	s.soloistSay(4, "Tick Web API, accept the terms and save.", nil)
+	s.soloistSay(5, "Copy the app's Client ID and paste it here. You don't need the secret.", func() {
+		in := ui.TextInputBase(fieldSignal(s, &f.id)).Placeholder("Client ID").OnSubmit(s.act(func() {
+			if f.id != "" {
+				s.signInWithClientID(f.id)
+			}
+		}))
+		s.dialogInput(textSM.on(in.Key("client-id-in").Label("Client ID")))
+		ui.Show(s.when(func() bool { return f.wrong }), func() {
+			textXS.on(ui.Text("That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
+		})
+		ui.Show(s.when(func() bool { return f.fault != nil }), func() {
+			textXS.on(ui.Text(s.text(func() string { line, _ := signInFaultCopy(f.fault); return line }))).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
+		})
+	})
+	// Changing it, over a sign-in that works.
+	ui.Show(s.when(func() bool { return s.acct.signedIn && s.blockedState() == "" }), func() {
+		s.soloistNote("Signing in with a different Client ID signs you out first.")
+	})
+	s.soloistNote("If Spotify says your account is not ready, wait a few minutes and try again. You can close aria.fm and come back.")
+	// Seen on a real Premium account: everything worked but the sound.
+	s.soloistNote("This opens your library in aria.fm. Whether your account can play music here is up to Spotify. If it can't, aria.fm tells you what else you can do.")
+}
+
+func (s *Shell) clientIDWaiting(f *clientIDForm) {
+	k := &s.k
+	say := func(words string) {
+		textSM.on(ui.Text(words)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+	}
+	say("Spotify asks you to agree twice: once for your library and once for playback.")
+	say("Check that the page names the account you registered with. If it doesn't, choose “Not you?” there.")
+	s.soloistNote("Does the page show an error instead? “Invalid client” means the Client ID is wrong. “Invalid redirect URI” means the address in your app isn't exactly the one in step 3. Go back, fix it and try again.")
+	textXS.on(ui.Text("Waiting for you to agree…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
+}
+
+// clientIDLink is the sign-in stage's way into the setup.
+func (s *Shell) clientIDLink() {
+	f := clientIDSetup(s)
+	k := &s.k
+	s.loadClientID()
+	label := s.text(func() string {
+		if f.saved != "" {
+			return "Using your own Client ID. Change it"
+		}
+		return "First time here? Register aria.fm with Spotify"
+	})
+	b := ui.ButtonBase().Key("client-id-open").Label(label).Style(style.AlignSelf(style.Start), style.Margin(8, 0, 0, 0))
+	b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }, func() style.Color { return k.Foreground }))
+	b.OnClick(s.act(s.openClientID)).Children(func() {
+		textXS.on(ui.Text(label)).Style(style.LineHeight(1.5), style.Underline(true))
+	})
+}

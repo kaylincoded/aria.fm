@@ -371,7 +371,18 @@ func (s *Shell) accountProfile(p *prefs, profile *webapi.CurrentUser) {
 			s.definitionRow("plan", "Plan", planLabel(profile.Product), "")
 			s.definitionRow("country", "Country", theme.OrDefault(profile.Country, "—"), "tnum")
 			s.definitionRow("user-id", "User ID", profile.ID, "mono")
+			own := clientIDSetup(s)
+			s.loadClientID()
+			ui.DynamicOn(bind(s, func() string { return own.saved }), func(id string) {
+				if id == "" {
+					s.definitionRow("client-id", "Client ID", "aria.fm's", "")
+					return
+				}
+				s.definitionRow("client-id", "Client ID", id, "mono")
+			})
 		})
+
+		s.prefsButton("client-id-change", "log-in", "Change Client ID", func() bool { return p.signingOut }).Style(mygostyle.AlignSelf(mygostyle.Start)).OnClick(s.act(s.openClientID))
 
 		signingOut := s.when(func() bool { return p.signingOut })
 		label := s.text(func() string {

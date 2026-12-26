@@ -1,0 +1,105 @@
+package app
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"aria.fm/internal/settings"
+	sdk "aria.fm/sdk/schema/v1alpha1"
+)
+
+const ownClientID = "0123456789abcdef0123456789abcdef"
+
+func ownClientApp(t *testing.T, replies ...*sdk.CompleteSignInResponse) (*App, *fakeSignIn, *fakeAuth) {
+	t.Helper()
+	role := &fakeSignIn{first: "https://consent/1", replies: replies}
+	a, _ := signInApp(t, role)
+	a.settings = settings.Open(t.TempDir())
+	return a, role, a.auth.(*fakeAuth)
+}
+
+func TestSigningInWithAClientIDUsesAndKeepsIt(t *testing.T) {
+	a, role, auth := ownClientApp(t, &sdk.CompleteSignInResponse{Account: &sdk.Account{}})
+	auth.signedIn = true // the account aria.fm's own registration refused
+	// As pasted from a page: spaces around it, and any case.
+	if err := a.SignInWithClientID("  0123456789ABCDEF0123456789abcdef\n"); err != nil {
+		t.Fatal(err)
+	}
+	if role.signOuts != 1 {
+		t.Errorf("signed the last account out %d times", role.signOuts)
+	}
+	if a.OwnClientID() != ownClientID {
+		t.Errorf("kept %q", a.OwnClientID())
+	}
+	// The plain button then signs in with it too, and after a sign-out.
+	if err := a.SignOut(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SignIn(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SignInWithClientID(""); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{ownClientID, ownClientID, ""}; !slices.Equal(auth.clientIDs, want) {
+		t.Errorf("signed in with %q, want %q", auth.clientIDs, want)
+	}
+}
+
+func TestWhatIsNoClientIDIsTurnedAway(t *testing.T) {
+	a, role, _ := ownClientApp(t, &sdk.CompleteSignInResponse{Account: &sdk.Account{}})
+	// A secret is as long, so only a wrong length or letter can be told.
+	for _, id := range []string{"abc", ownClientID + "0", "https://developer.spotify.com/dashboard", "0123456789abcdef0123456789abcdeg"} {
+		if err := a.SignInWithClientID(id); !errors.Is(err, ErrClientID) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+	if a.OwnClientID() != "" || role.polls != 0 {
+		t.Errorf("kept %q, polled %d times", a.OwnClientID(), role.polls)
+	}
+}
+
+// A consent page that shows an error never comes back. Giving up ends the
+// wait, with the Client ID still there to correct.
+func TestASignInThatNeverComesBackCanBeCanceled(t *testing.T) {
+	a, role, _ := ownClientApp(t, &sdk.CompleteSignInResponse{Pending: true})
+	a.CancelSignIn() // none in progress: nothing to do
+	wait := func(what string, end func()) {
+		t.Helper()
+		over := make(chan error, 1)
+		go func() { over <- a.SignInWithClientID(ownClientID) }()
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+			a.mu.Lock()
+			going := a.signInCancel != nil
+			a.mu.Unlock()
+			if going {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the sign-in never began")
+			}
+		}
+		end()
+		select {
+		case err := <-over:
+			if !errors.Is(err, ErrSignInCanceled) {
+				t.Errorf("%s: %v", what, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: still waiting", what)
+		}
+	}
+	wait("canceled", a.CancelSignIn)
+	if role.signOuts != 1 {
+		t.Errorf("the provider's half was ended %d times", role.signOuts)
+	}
+	if a.OwnClientID() != ownClientID {
+		t.Errorf("the Client ID was lost: %q", a.OwnClientID())
+	}
+	wait("replaced", func() {
+		go func() { _ = a.SignIn() }()
+	})
+	a.CancelSignIn()
+}

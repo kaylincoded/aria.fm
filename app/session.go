@@ -33,6 +33,11 @@ func (a *App) SignIn() error {
 	if a.signIn == nil {
 		return errors.New("no sign-in provider")
 	}
+	ctx, done := a.beginSignIn()
+	defer done()
+	if own, ok := a.auth.(clientIDSetter); ok {
+		own.SetClientID(a.OwnClientID())
+	}
 	begin, err := a.signIn.BeginSignIn(a.ctx, &sdk.BeginSignInRequest{Method: sdk.AuthMethod_AUTH_METHOD_OAUTH_BROWSER})
 	if err != nil {
 		sessionLog.Warn("SignIn failed", "err", err)
@@ -44,8 +49,8 @@ func (a *App) SignIn() error {
 poll:
 	for {
 		select {
-		case <-a.ctx.Done():
-			return a.ctx.Err()
+		case <-ctx.Done():
+			return a.signInStopped()
 		case <-time.After(signInPoll):
 		}
 		resp, err := a.signIn.CompleteSignIn(a.ctx, &sdk.CompleteSignInRequest{
