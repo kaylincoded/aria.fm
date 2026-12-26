@@ -427,3 +427,31 @@ func TestLibraryOutlivesASessionReset(t *testing.T) {
 		t.Error("after the reset the Songs list scrolls a ScrollState it doesn't keep")
 	}
 }
+
+// A listener's first visit goes from the skeleton to what the tab has to
+// say, in the one list, and it has to be somewhere to read: with nothing
+// saved it was laid out 0 wide, a letter to a line (aria.fm-gq6v).
+func TestSongsTabSaysWhyItIsEmptyAfterLoading(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		end        func(p *likedSongs)
+	}{
+		{"empty", "No saved tracks yet", func(p *likedSongs) { p.loaded = true }},
+		{"failed", "Couldn't load your library.", func(p *likedSongs) { p.failed = true }},
+	} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		p := &s.songs
+		p.tracks, p.total, p.loaded, p.loading = nil, 0, false, true
+		retouch(s)
+		settle(tt)
+		p.loading = false
+		c.end(p)
+		retouch(s)
+		settle(tt)
+		shot(t, tt, "library-loading-to-"+c.name)
+		r, ok := tt.Find(c.text)
+		if !ok || r.W < 100 || r.H > 40 {
+			t.Errorf("%s: %q is at %+v, %v", c.name, c.text, r, ok)
+		}
+	}
+}

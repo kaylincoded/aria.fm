@@ -457,14 +457,15 @@ func (s *Shell) textEntryOpen() bool {
 	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen()
 }
 
-// songsView is what the Songs tab's empty state is made for: failed, not
-// loaded yet, or empty.
+// songsView is what the Songs tab shows: its rows, or without any, that the
+// load failed, isn't done yet, or found nothing.
 type songsView int
 
 const (
 	songsEmpty songsView = iota
 	songsFailed
 	songsLoading
+	songsRows
 )
 
 // songsTab is the Songs tab: a TrackRow for each liked track, windowed, so
@@ -487,17 +488,22 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 		}
 		return out
 	}
-	st := s.songsScroll()
-	list := s.trackList(st, rows, func() string { return "" }, func() bool { return p.loading }, func() {
-		ui.DynamicOn(bind(s, func() songsView {
-			switch {
-			case p.failed:
-				return songsFailed
-			case !p.loaded:
-				return songsLoading
-			}
-			return songsEmpty
-		}), func(v songsView) {
+	// Made anew for each thing it has to say without rows: a list doesn't
+	// lay out again what is in it besides them, and what took the skeleton's
+	// place was 0 wide (aria.fm-gq6v).
+	ui.DynamicOn(bind(s, func() songsView {
+		switch {
+		case len(p.tracks) > 0:
+			return songsRows
+		case p.failed:
+			return songsFailed
+		case !p.loaded:
+			return songsLoading
+		}
+		return songsEmpty
+	}), func(v songsView) {
+		st := s.songsScroll()
+		list := s.trackList(st, rows, func() string { return "" }, func() bool { return p.loading }, func() {
 			switch v {
 			case songsFailed:
 				ui.Column().Style(style.Padding(64, 0, 64, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
@@ -526,42 +532,47 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 					"Tap the heart on any track and it'll show up here.", nil)
 			}
 		})
+		lists.songs, lists.songsList = list.Element, list
+		ui.OnCleanup(func() {
+			// The list that takes this one's place is made first.
+			if lists.songsList == list {
+				lists.songs, lists.songsList = ui.Element{}, nil
+			}
+		})
+		// The list is asked for more when its end comes into view, as
+		// Virtuoso's endReached is: on the edge, once, and again only when the
+		// list or the cursor has moved under an end still in view (the next
+		// page landed). Asked on every frame the end showed, a page that failed
+		// was fetched again by the frame its own failure drew, without end, and
+		// so was an empty page under a total the server never fills
+		// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
+		// What is in view is read after each frame is laid out: a page that
+		// lands with the end still in view moves no scroll, and the rows it
+		// added are in view only once the frame after it has laid them out
+		// (aria.fm-gt8g). Setting the value it has asks for no frame.
+		shownTo := ui.NewSignal(0)
+		ui.AfterFrame(func() {
+			_, last := list.Visible()
+			shownTo.Set(last)
+		})
+		ui.Watch(bind(s, func() endMark {
+			n := len(p.tracks)
+			if last := shownTo.Get(); n == 0 || last < n {
+				return endMark{}
+			}
+			return endMark{rows: n, offset: p.offset, at: true}
+		}), func(m, _ endMark) {
+			if m == p.end {
+				return
+			}
+			p.end = m
+			if m.at {
+				s.loadMoreSavedTracks()
+				s.touch()
+			}
+		})
+		s.takeListFocus()
 	})
-	lists.songs, lists.songsList = list.Element, list
-	ui.OnCleanup(func() { lists.songs, lists.songsList = ui.Element{}, nil })
-	// The list is asked for more when its end comes into view, as
-	// Virtuoso's endReached is: on the edge, once, and again only when the
-	// list or the cursor has moved under an end still in view (the next
-	// page landed). Asked on every frame the end showed, a page that failed
-	// was fetched again by the frame its own failure drew, without end, and
-	// so was an empty page under a total the server never fills
-	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
-	// What is in view is read after each frame is laid out: a page that
-	// lands with the end still in view moves no scroll, and the rows it
-	// added are in view only once the frame after it has laid them out
-	// (aria.fm-gt8g). Setting the value it has asks for no frame.
-	shownTo := ui.NewSignal(0)
-	ui.AfterFrame(func() {
-		_, last := list.Visible()
-		shownTo.Set(last)
-	})
-	ui.Watch(bind(s, func() endMark {
-		n := len(p.tracks)
-		if last := shownTo.Get(); n == 0 || last < n {
-			return endMark{}
-		}
-		return endMark{rows: n, offset: p.offset, at: true}
-	}), func(m, _ endMark) {
-		if m == p.end {
-			return
-		}
-		p.end = m
-		if m.at {
-			s.loadMoreSavedTracks()
-			s.touch()
-		}
-	})
-	s.takeListFocus()
 }
 
 // songsScroll and filteredScroll are the ScrollStates the Songs list and
