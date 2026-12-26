@@ -61,7 +61,25 @@ func (s *Shell) loadMoreSavedTracks() {
 // refreshSavedTracksTop merges tracks saved since the last fetch in at the
 // top, as the page becoming visible does. Background work: a failure is
 // logged and leaves the list as it was.
-func (s *Shell) refreshSavedTracksTop() {
+func (s *Shell) refreshSavedTracksTop() { s.refreshTopUnless(func() bool { return false }) }
+
+// refreshAfterLike does the same for a song just liked, which the list
+// would otherwise not have until the page was left and came back
+// (aria.fm-6kl5). A page that lands after the like was taken back still
+// has the song, and is dropped.
+func (s *Shell) refreshAfterLike(id string) {
+	if !s.songs.loaded {
+		return // its first page is still to come
+	}
+	s.refreshTopUnless(func() bool {
+		saved, known := s.isSaved(libTrack, id)
+		return known && !saved
+	})
+}
+
+// refreshTopUnless fetches the top page and merges it in, unless stale says
+// at its landing that it is out of date.
+func (s *Shell) refreshTopUnless(stale func() bool) {
 	b, epoch := s.b, s.epoch
 	s.run("saved tracks refreshTop", func() error {
 		page, err := b.GetSavedTracks(savedTracksPageSize, 0)
@@ -69,13 +87,18 @@ func (s *Shell) refreshSavedTracksTop() {
 			return err
 		}
 		s.update(func() {
-			if s.epoch != epoch {
-				return // another session's list by now
+			if s.epoch != epoch || stale() {
+				return // another session's list by now, or an old page
 			}
 			p := &s.songs
 			s.takeSavedPage(page.Items)
 			if fresh := p.notHeld(page.Items); len(fresh) > 0 {
 				p.tracks = append(fresh, p.tracks...)
+				// The list keeps the rows in view where they are. At the
+				// very top that would leave the new ones above it, unseen.
+				if l := s.songsScroll(); l.Y() < 1 {
+					l.ScrollTo(0, 0)
+				}
 			}
 			p.total = page.Total
 			p.rev++

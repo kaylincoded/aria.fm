@@ -50,6 +50,9 @@ type fixture struct {
 	transportErr  error
 	// failSave fails SaveTracks and RemoveSavedTracks.
 	failSave error
+	// likable is a song that is not in Liked Songs until it is saved, and
+	// then is first there.
+	likable *types.Track
 	// savedFetches counts GetSavedTracks pages asked for, which a library
 	// that remounts asks for again (e2e/degraded.spec.ts).
 	savedFetches atomic.Int32
@@ -163,7 +166,14 @@ func (f *fixture) CheckFollowingArtists(ids []string) ([]bool, error) {
 func (f *fixture) CheckSavedPlaylist(string) (bool, error) { return false, nil }
 func (f *fixture) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
 	f.savedFetches.Add(1)
-	return fixtureSavedTracks(limit, offset), nil
+	page := fixtureSavedTracks(limit, offset)
+	if t := f.likable; t != nil && f.saved[t.ID] {
+		page.Total++
+		if offset == 0 {
+			page.Items = append([]types.SavedTrack{{Track: *t}}, page.Items...)
+		}
+	}
+	return page, nil
 }
 
 // fixtureSongs are the named tracks the fixture's Liked Songs opens with;

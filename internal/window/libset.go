@@ -296,8 +296,15 @@ func (s *Shell) toggleSavedThen(k libKind, id, failMsg string, then func()) {
 				}
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
-		} else if then != nil {
-			s.update(then)
+		} else if liked := k == libTrack && !cur; liked || then != nil {
+			s.update(func() {
+				if liked {
+					s.refreshAfterLike(id)
+				}
+				if then != nil {
+					then()
+				}
+			})
 		}
 		return err
 	})
