@@ -859,6 +859,9 @@ func (c *Client) Search(ctx context.Context, query string, kinds []string, limit
 	}
 
 	limit, offset = clampLimit(limit), clampOffset(offset)
+	if offset < searchDepth {
+		limit = min(limit, searchDepth-offset)
+	}
 	page := func(ctx context.Context, at, n int) (*types.SearchResults, error) {
 		qs := url.Values{}
 		qs.Set("q", q)
@@ -876,8 +879,14 @@ func (c *Client) Search(ctx context.Context, query string, kinds []string, limit
 	if err != nil {
 		return nil, err
 	}
-	// The rest of what was asked for, as far as the longest kind goes.
-	end := min(offset+limit, searchTotal(first))
+	// The rest of what was asked for, unless every kind has already run out.
+	// Neither total nor next is asked: for a client id on the Personal tier
+	// both said a search was over with full pages still to come
+	// (aria.fm-gq6v).
+	end := offset + limit
+	if !searchFilled(first, searchPageMax) {
+		end = offset
+	}
 	rest, err := collectPaged(ctx, offset+searchPageMax, end, searchPageMax, func(ctx context.Context, at int) ([]*types.SearchResults, error) {
 		sr, err := page(ctx, at, min(searchPageMax, offset+limit-at))
 		if err != nil {
@@ -891,46 +900,55 @@ func (c *Client) Search(ctx context.Context, query string, kinds []string, limit
 	for _, sr := range rest {
 		joinSearchResults(first, sr)
 	}
+	// A full page has more after it, whatever its next says.
+	if at := offset + limit; at < searchDepth {
+		more := "/v1/search?offset=" + strconv.Itoa(at)
+		if p := first.Tracks; p != nil && p.Next == "" && len(p.Items) >= limit {
+			p.Next = more
+		}
+		if p := first.Albums; p != nil && p.Next == "" && len(p.Items) >= limit {
+			p.Next = more
+		}
+		if p := first.Artists; p != nil && p.Next == "" && len(p.Items) >= limit {
+			p.Next = more
+		}
+		if p := first.Playlists; p != nil && p.Next == "" && len(p.Items) >= limit {
+			p.Next = more
+		}
+	}
 	compactSearchResults(first)
 	return first, nil
 }
+
+// searchDepth is as far into a search as /v1/search goes.
+const searchDepth = 1000
 
 // searchPageMax is the most results of a kind /v1/search returns at once to
 // a client id on the Personal tier (aria.fm-gq6v).
 const searchPageMax = 10
 
-// searchTotal is how many results the kind with the most has.
-func searchTotal(sr *types.SearchResults) int {
-	n := 0
-	if sr.Tracks != nil {
-		n = max(n, sr.Tracks.Total)
-	}
-	if sr.Albums != nil {
-		n = max(n, sr.Albums.Total)
-	}
-	if sr.Artists != nil {
-		n = max(n, sr.Artists.Total)
-	}
-	if sr.Playlists != nil {
-		n = max(n, sr.Playlists.Total)
-	}
-	return n
+// searchFilled is whether any kind has n results, so may have more.
+func searchFilled(sr *types.SearchResults, n int) bool {
+	return sr.Tracks != nil && len(sr.Tracks.Items) >= n ||
+		sr.Albums != nil && len(sr.Albums.Items) >= n ||
+		sr.Artists != nil && len(sr.Artists.Items) >= n ||
+		sr.Playlists != nil && len(sr.Playlists.Items) >= n
 }
 
 // joinSearchResults adds the page that follows into's, so into reads as the
-// one longer page: its next is the later page's.
+// one longer page: its next is the later page's, and its total the larger.
 func joinSearchResults(into, page *types.SearchResults) {
 	if a, b := into.Tracks, page.Tracks; a != nil && b != nil {
-		a.Items, a.Limit, a.Next = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next
+		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
 	}
 	if a, b := into.Albums, page.Albums; a != nil && b != nil {
-		a.Items, a.Limit, a.Next = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next
+		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
 	}
 	if a, b := into.Artists, page.Artists; a != nil && b != nil {
-		a.Items, a.Limit, a.Next = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next
+		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
 	}
 	if a, b := into.Playlists, page.Playlists; a != nil && b != nil {
-		a.Items, a.Limit, a.Next = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next
+		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
 	}
 }
 

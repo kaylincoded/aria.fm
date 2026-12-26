@@ -69,12 +69,33 @@ func provesWrites(ctx context.Context, c *webapi.Client) error {
 		return true
 	}
 
+	for _, at := range []int{0, 10, 20, 40} {
+		sr, err := c.Search(ctx, "iris", []string{"track", "album"}, 10, at)
+		if err != nil {
+			fmt.Printf("      search from %d: %v\n", at, err)
+			continue
+		}
+		fmt.Printf("      search from %d: %d songs of %d (next %t), %d albums of %d (next %t)\n", at,
+			len(sr.Tracks.Items), sr.Tracks.Total, sr.Tracks.Next != "", len(sr.Albums.Items), sr.Albums.Total, sr.Albums.Next != "")
+	}
+
 	found, err := c.Search(ctx, "iris", []string{"track", "album", "artist", "playlist"}, 25, 0)
-	if err == nil && (len(found.Tracks.Items) != 25 || len(found.Albums.Items) < 3 || len(found.Artists.Items) < 3) {
+	if err == nil && len(found.Tracks.Items) != 25 {
 		err = fmt.Errorf("%d songs, %d albums, %d artists", len(found.Tracks.Items), len(found.Albums.Items), len(found.Artists.Items))
 	}
-	if !step("search for 25 of each", err) {
-		return errors.Join(failed...)
+	if !step("search for 25 of each", err) && (found == nil || len(found.Tracks.Items) < 3 || len(found.Albums.Items) < 3 || len(found.Artists.Items) < 3) {
+		for at := 0; at <= 40; at += 10 {
+			p, err := c.Search(ctx, "iris", []string{"track", "album"}, 10, at)
+			if err != nil {
+				fmt.Printf("      from %d: %v\n", at, err)
+				continue
+			}
+			fmt.Printf("      from %d: songs %d of %d, more %t; albums %d of %d, more %t\n", at,
+				len(p.Tracks.Items), p.Tracks.Total, p.Tracks.Next != "", len(p.Albums.Items), p.Albums.Total, p.Albums.Next != "")
+		}
+	}
+	if found == nil || len(found.Tracks.Items) < 3 || len(found.Albums.Items) < 3 || len(found.Artists.Items) < 3 {
+		return errors.Join(append(failed, errors.New("too little found to go on with"))...)
 	}
 
 	for _, k := range []struct {

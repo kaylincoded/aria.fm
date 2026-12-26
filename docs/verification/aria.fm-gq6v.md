@@ -109,3 +109,48 @@ ours  given  call
               fields only ours gets: items.item.popularity, items.item.preview_url, items.track
               fields only the given id gets: items.item.album.is_playable, items.item.is_playable
 ```
+
+## Real saves on a test account (2026-12-26)
+
+`client-id-probe -writes`, through `internal/webapi`, on a new Premium
+account with a Client ID registered by that account. The library was empty
+before and after. Search failed at 7b985a18: Spotify's `total` and `next`
+said a search was over while full pages were still to come, so the read
+stopped early. The fix reads neither to decide whether there is more; its
+stub test fails on the old code (20 tracks, want 25). The fix has not been
+run against Spotify yet.
+
+```
+FAIL  search for 25 of each: 20 songs, 20 albums, 20 artists
+      from 0: songs 10 of 11, more true; albums 10 of 15, more true
+      from 10: songs 10 of 16, more false; albums 10 of 21, more true
+      from 20: songs 10 of 22, more false; albums 10 of 27, more false
+      from 30: songs 10 of 26, more false; albums 10 of 33, more false
+      from 40: songs 10 of 31, more false; albums 10 of 39, more false
+ok    none of these songs saved yet
+ok    save one of the songs
+ok    only that one of the songs reads as saved
+ok    remove it from the songs
+ok    no songs read as saved
+ok    none of these albums saved yet
+ok    save one of the albums
+ok    only that one of the albums reads as saved
+ok    remove it from the albums
+ok    no albums read as saved
+ok    none of these artists saved yet
+ok    save one of the artists
+ok    only that one of the artists reads as saved
+ok    remove it from the artists
+ok    no artists read as saved
+ok    somebody's playlist is not saved yet
+ok    save it
+ok    it reads as saved
+ok    remove it
+ok    it no longer reads as saved
+ok    create a playlist
+ok    add a song to it
+ok    read the song back
+ok    rename it
+ok    delete it
+ok    the library is as it was
+```

@@ -22,7 +22,7 @@ type personalTier struct {
 	mu    sync.Mutex
 	saved map[string]bool
 	calls []string
-	total map[string]int // search results by kind
+	total map[string]int // search results by kind; a page past the first denies there are more
 }
 
 func (p *personalTier) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -69,8 +69,8 @@ func (p *personalTier) RoundTrip(r *http.Request) (*http.Response, error) {
 			for i := offset; i < min(offset+limit, p.total[kind]); i++ {
 				items = append(items, map[string]any{"id": fmt.Sprintf("%s%d", kind, i)})
 			}
-			page := map[string]any{"items": items, "limit": limit, "offset": offset, "total": p.total[kind]}
-			if offset+limit < p.total[kind] {
+			page := map[string]any{"items": items, "limit": limit, "offset": offset, "total": min(p.total[kind], offset+limit+1)}
+			if offset == 0 && limit < p.total[kind] {
 				page["next"] = fmt.Sprintf("https://example.test/v1/search?offset=%d&limit=%d", offset+limit, limit)
 			}
 			out[kind+"s"] = page
@@ -182,14 +182,27 @@ func TestSearchReadsPastTheTenAPageLimit(t *testing.T) {
 		t.Errorf("25 results took %d calls", len(rt.calls))
 	}
 
-	// Nothing is asked for past the last result.
+	// Running out partway ends the page there.
 	rt.calls = nil
 	sr, err = c.Search(context.Background(), "iris", []string{"album"}, 50, 0)
 	if err != nil || len(sr.Albums.Items) != 13 || sr.Albums.Next != "" {
 		t.Errorf("13 albums read as %d, next %q, %v", len(sr.Albums.Items), sr.Albums.Next, err)
 	}
-	if len(rt.calls) != 2 {
-		t.Errorf("13 albums took %d calls", len(rt.calls))
+
+	// A first page that isn't full is the only one.
+	rt.calls = nil
+	if _, err = c.Search(context.Background(), "iris", []string{"artist"}, 50, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.calls) != 1 {
+		t.Errorf("no artists took %d calls", len(rt.calls))
+	}
+
+	// A search goes no further than 1000 in.
+	rt.total["track"], rt.calls = 5000, nil
+	sr, err = c.Search(context.Background(), "iris", []string{"track"}, 25, 990)
+	if err != nil || len(sr.Tracks.Items) != 10 || sr.Tracks.Next != "" || len(rt.calls) != 1 {
+		t.Errorf("the last page has %d tracks, next %q, in %d calls, %v", len(sr.Tracks.Items), sr.Tracks.Next, len(rt.calls), err)
 	}
 }
 
