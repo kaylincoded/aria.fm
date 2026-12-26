@@ -181,6 +181,9 @@ func (s *Shell) checkClientID() {
 		return
 	}
 	f.checked, f.check = id, clientIDUnasked
+	if id != f.seen {
+		f.picked = false // changed since, so typed from here on
+	}
 	// What was said was said of another one.
 	f.wrong, f.fault = false, nil
 	switch {

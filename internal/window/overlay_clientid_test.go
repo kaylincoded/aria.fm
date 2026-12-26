@@ -418,6 +418,12 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 	if mark := place(t, tt, "Client ID found"); mark.Y < field.Y || mark.Y+mark.H > field.Y+field.H || mark.X+mark.W > field.X+field.W {
 		t.Errorf("the mark at %+v is not in the field at %+v", mark, field)
 	}
+	// Changed and typed back, it is the listener's own doing.
+	for _, id := range []string{testClientID[:31], testClientID} {
+		s.update(func() { f.id = id })
+		settle(tt)
+	}
+	eventually(t, tt, "typed back", func() bool { return tt.HasText("Looks good. You're ready to sign in.") })
 	// Whatever is typed or pasted is the service's to judge, the usual
 	// length or not, and no answer is no verdict.
 	for _, tc := range []struct {
