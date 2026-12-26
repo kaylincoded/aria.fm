@@ -27,7 +27,7 @@ func TestReadmeCallsPreferencesWhatTheAppDoes(t *testing.T) {
 var settingsWord = regexp.MustCompile(`\bSettings\b`)
 
 // preferencesDocs are the files held to the app's word for its window.
-var preferencesDocs = []string{"README.md"}
+var preferencesDocs = []string{"README.md", "docs/features.md", "docs/install.md"}
 
 // asPublished are the notes of releases that shipped saying "Settings", and
 // the history that summarizes them. They are records of what was published

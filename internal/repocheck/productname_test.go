@@ -97,7 +97,7 @@ var nameAsValue = map[string][]string{
 
 // productNameProse are the files a user reads as text: the README, the
 // packaging recipes and their notes, and the release notes What's New shows.
-var productNameProse = []string{"README.md", "packaging/", "docs/releases/"}
+var productNameProse = []string{"README.md", "docs/features.md", "docs/install.md", "packaging/", "docs/releases/"}
 
 var (
 	codeSpan  = regexp.MustCompile("`[^`\n]*`")

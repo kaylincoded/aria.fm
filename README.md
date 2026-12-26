@@ -34,7 +34,7 @@
 
 ## Install
 
-You need **Spotify Premium**.
+**v0.10.0 is the current release.** You need **Spotify Premium**.
 
 | | |
 |---|---|
@@ -63,4 +63,5 @@ Start with the [architecture](docs/architecture.md) or the
 aria.fm is developed on [GitLab](https://gitlab.com/cmdly/aria.fm). The GitHub copy is a
 mirror, so please open issues and merge requests on GitLab.
 
-[MIT licensed](LICENSE). Not affiliated with Spotify.
+[MIT licensed](LICENSE), with third-party licenses in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Not affiliated with Spotify.
