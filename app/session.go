@@ -137,6 +137,9 @@ func (a *App) startSessionAsync() {
 	// Before connecting: librespot reads autoplay only when it builds the
 	// Session (aria.fm-bq4w). A nil settings store is supported (aria.fm-ymmw).
 	a.applyAutoplay(a.autoplayPreference())
+	if a.soloistWanted() && a.Soloist().Stage != SoloistFailed {
+		a.hideEngine(true) // or it is listed until Soloist starts
+	}
 
 	if credentials != "" {
 		switch a.startFromCredentials(credentials) {

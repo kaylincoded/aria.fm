@@ -33,7 +33,7 @@ func (a *App) Devices() (*Devices, error) {
 	}
 	if a.standIn() != nil {
 		// The engine's own device plays nothing now.
-		list = slices.DeleteFunc(list, func(d types.Device) bool { return d.Name == connectDeviceName() })
+		list = slices.DeleteFunc(list, func(d types.Device) bool { return d.Name == connectDeviceName() && !a.isHere(d) })
 	}
 	return &Devices{Here: a.deviceID(), List: list}, nil
 }

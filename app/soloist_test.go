@@ -36,6 +36,8 @@ func (f *fakeSolo) Seek(ms int) error     { return f.say("seek %d", ms) }
 func (f *fakeSolo) SetVolume(v int) error { return f.say("volume %d", v) }
 func (f *fakeSolo) Activate() error       { return f.say("activate") }
 
+func (f *fakeSolo) Device() string { return "solo-device" }
+
 func (f *fakeSolo) take() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -262,7 +264,7 @@ func TestSoloistsStagesReachTheWindow(t *testing.T) {
 	if got := r.names("soloist:"); len(got) != 2 {
 		t.Errorf("told %d times, want 2", len(got))
 	}
-	if st := r.a.Soloist(); st.Stage != SoloistReady || st.Device != soloistDeviceName() {
+	if st := r.a.Soloist(); st.Stage != SoloistReady || st.Device != connectDeviceName() {
 		t.Errorf("state %+v", st)
 	}
 	if err := r.a.SetUpSoloist(" two words "); err != soloist.ErrKey {
@@ -297,5 +299,47 @@ func TestSoloistIsOfferedOncePerAccount(t *testing.T) {
 	r.a.forgetSoloist() // as signing out does
 	if r.a.Soloist().Refused || asked() {
 		t.Error("the next account is not offered it")
+	}
+}
+
+// One name in the service's lists, whichever player is behind it.
+func TestSoloistAndTheEngineShareOneName(t *testing.T) {
+	r := newSoloRig(t)
+	list := []types.Device{
+		{ID: "engine", Name: connectDeviceName()}, {ID: "solo-device", Name: connectDeviceName()}, {ID: "phone", Name: "Phone"},
+	}
+	r.a.api = newFakeAPI().returns("GetDevices", list)
+	find := func() string {
+		return r.a.pollAriaDevice(t.Context(), r.a.api, 1, time.Millisecond, nil)
+	}
+	if id := find(); id != "engine" {
+		t.Errorf("without Soloist this computer is %q", id)
+	}
+	r.signedIn("a")
+	if id := find(); id != "solo-device" {
+		t.Errorf("with Soloist this computer is %q", id)
+	}
+	d, err := r.a.Devices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.List) != 2 || d.List[0].ID != "solo-device" || d.List[1].ID != "phone" {
+		t.Errorf("the list to choose from is %+v, want Soloist's and the phone's", d.List)
+	}
+}
+
+func TestTheEngineIsHiddenWhileSoloistIsToPlay(t *testing.T) {
+	r := newSoloRig(t)
+	for _, tc := range []struct {
+		stage  SoloistStage
+		hidden bool
+	}{
+		{SoloistGetting, true}, {SoloistPairing, true}, {SoloistReady, true},
+		{SoloistFailed, false}, {SoloistStarting, true}, {SoloistOff, false},
+	} {
+		r.a.setSoloist(tc.stage, nil)
+		if got := r.player.hidden.Load(); got != tc.hidden {
+			t.Errorf("%v: hidden %v", tc.stage, got)
+		}
 	}
 }

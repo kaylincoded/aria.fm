@@ -24,6 +24,8 @@ type player interface {
 	LoadTracks(uris []string, start, positionMs int) error
 	SetVolume(percent int) error
 	SetAutoplay(mode librespot.AutoplayMode) error
+	// SetHidden keeps the engine's device out of other apps' device lists.
+	SetHidden(hidden bool)
 	// SetNormalisation applies a loudness change to the running player
 	// (aria.fm-oy56). Returns librespot.ErrSetNormalisationUnsupported
 	// against a cdylib older than 0.1.8, where the caller restarts instead.

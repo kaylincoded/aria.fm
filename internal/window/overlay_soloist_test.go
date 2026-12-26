@@ -32,7 +32,7 @@ func newSoloistRig(t *testing.T, ev app.AccountRefused) *soloistRig {
 
 // at moves Soloist to stage.
 func (r *soloistRig) at(stage app.SoloistStage, more func(*app.SoloistState)) {
-	st := app.SoloistState{Stage: stage, Supported: true, Refused: true, Device: "aria.fm (nova) Soloist"}
+	st := app.SoloistState{Stage: stage, Supported: true, Refused: true, Device: "aria.fm (nova)"}
 	if more != nil {
 		more(&st)
 	}
@@ -94,7 +94,7 @@ func TestARefusedAccountIsTakenThroughSettingUpSoloist(t *testing.T) {
 	r.at(app.SoloistStarting, nil)
 	r.wants(t, "Starting Soloist")
 	r.at(app.SoloistPairing, nil)
-	r.wants(t, "Choose Soloist in Spotify, once", "aria.fm (nova) Soloist")
+	r.wants(t, "Choose Soloist in Spotify, once", "aria.fm (nova)")
 	shot(t, r.tt, "soloist-3-pair")
 	r.at(app.SoloistReady, nil)
 	r.wants(t, "Soloist is ready")

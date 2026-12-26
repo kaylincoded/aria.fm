@@ -79,6 +79,7 @@ type raw struct {
 	stop             func() int32
 	setVolume        func(volume uint16) int32
 	setAutoplay      func(mode int32) int32
+	setHidden        func(hidden int32) int32
 	pause            func() int32
 	play             func() int32
 	next             func() int32
@@ -118,6 +119,8 @@ func bind(handle uintptr) *raw {
 	// pinned cdylib, where SetAutoplay reports it unsupported and the
 	// account's own autoplay setting stands.
 	optionalBind(&r.setAutoplay, handle, "lrs_set_autoplay")
+	// Optional: 0.1.17 (aria.fm-hlxw.5). Without it the device stays listed.
+	optionalBind(&r.setHidden, handle, "lrs_set_hidden")
 	// Optional: present only in librespot-ffi >= 0.1.8 (aria.fm-oy56). Absent
 	// on an older pinned cdylib, where SetNormalisation reports it unsupported
 	// and the caller restarts the session to apply the change instead.

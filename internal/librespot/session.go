@@ -464,6 +464,20 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 	}
 }
 
+// SetHidden keeps this device out of the lists the service's apps show, or
+// puts it back, now and in later sessions (aria.fm-hlxw.5). Does nothing
+// against a cdylib older than 0.1.17.
+func (s *Session) SetHidden(hidden bool) {
+	if s.r.setHidden == nil {
+		return
+	}
+	var h int32
+	if hidden {
+		h = 1
+	}
+	s.r.setHidden(h)
+}
+
 // SetAutoplay decides whether Spotify keeps playing similar tracks once a
 // context runs out (aria.fm-bq4w). Applies to the running session from
 // librespot-ffi 0.1.8 (aria.fm-oy56), only from the next session before that.

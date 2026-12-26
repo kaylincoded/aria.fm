@@ -2,6 +2,7 @@ package app
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"aria.fm/internal/librespot"
@@ -37,6 +38,7 @@ func TestNewKeepsANonNilSession(t *testing.T) {
 // the starts are recorded under mu, and a test that waits for one reads
 // started, or the fields with mu held (aria.fm-i24e.26).
 type fakePlayer struct {
+	hidden       atomic.Bool
 	checkRefused bool
 	checkErr     error
 	checkCalls   int
@@ -143,6 +145,7 @@ func (f *fakePlayer) Prev() error                              { return nil }
 func (f *fakePlayer) Seek(int) error                           { return nil }
 func (f *fakePlayer) SetVolume(int) error                      { return nil }
 func (f *fakePlayer) SetAutoplay(librespot.AutoplayMode) error { return nil }
+func (f *fakePlayer) SetHidden(hidden bool)                    { f.hidden.Store(hidden) }
 
 // lastNormSet records what a live normalisation change was handed, and
 // normSetErr drives the unsupported-cdylib path (aria.fm-oy56).

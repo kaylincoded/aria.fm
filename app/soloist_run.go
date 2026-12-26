@@ -57,7 +57,7 @@ func (a *App) Soloist() SoloistState {
 	if st.Stage == "" {
 		st.Stage = SoloistOff
 	}
-	st.Supported, st.Refused, st.Device = supported, a.refused, soloistDeviceName()
+	st.Supported, st.Refused, st.Device = supported, a.refused, connectDeviceName()
 	return st
 }
 
@@ -68,6 +68,7 @@ func (a *App) setSoloist(stage SoloistStage, err error) {
 	a.soloState = SoloistState{Stage: stage, Err: err}
 	a.mu.Unlock()
 	if !same {
+		a.hideEngine(stage != SoloistOff && stage != SoloistFailed)
 		a.emitEvent(SoloistChanged{a.Soloist()})
 	}
 }
@@ -270,7 +271,7 @@ func (a *App) runSoloistOnce(ctx context.Context, h soloist.Home) error {
 	var mu sync.Mutex
 	var p *soloist.Player
 	mu.Lock()
-	got, err := h.Start(ctx, b, soloistDeviceName(), func(s soloist.Status) {
+	got, err := h.Start(ctx, b, connectDeviceName(), func(s soloist.Status) {
 		mu.Lock()
 		defer mu.Unlock()
 		if p != nil {

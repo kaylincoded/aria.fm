@@ -28,6 +28,8 @@ type soloPlayer interface {
 	Seek(positionMs int) error
 	SetVolume(percent int) error
 	Activate() error
+	// Device is its id among the account's devices.
+	Device() string
 }
 
 // engine is App's player: the engine, with Soloist's transport in place of
@@ -74,16 +76,23 @@ func (a *App) standIn() soloPlayer {
 	return nil
 }
 
-// hereName is the name of this computer's Connect device, by which its id is
-// found.
-func (a *App) hereName() string {
-	if a.standIn() != nil {
-		return soloistDeviceName()
+// isHere reports whether d is this computer's device. Soloist and the engine
+// go by one name, so Soloist is told by its id (aria.fm-hlxw.5).
+func (a *App) isHere(d types.Device) bool {
+	if s := a.standIn(); s != nil {
+		return d.ID == s.Device()
 	}
-	return connectDeviceName()
+	return d.Name == connectDeviceName()
 }
 
-func soloistDeviceName() string { return connectDeviceName() + " Soloist" }
+// hideEngine keeps the engine's device out of the lists other apps show from
+// the moment Soloist is to play instead: they would have one name, and the
+// engine's plays nothing.
+func (a *App) hideEngine(hidden bool) {
+	if e := a.librespot; e != nil {
+		e.SetHidden(hidden)
+	}
+}
 
 // setStandIn puts s in the engine's place, or the engine back with nil. The
 // device id App knows is the other one's, so it is found again.

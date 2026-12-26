@@ -111,6 +111,9 @@ type Player struct {
 	stop      context.CancelFunc
 }
 
+// Device is p.DeviceID.
+func (p *Player) Device() string { return p.DeviceID }
+
 // Start runs b as the Connect device name until ctx ends or Stop. onStatus
 // hears each change, from a goroutine of its own.
 func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Status)) (*Player, error) {

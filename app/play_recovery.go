@@ -212,7 +212,7 @@ func (a *App) pollAriaDevice(ctx context.Context, api devicesLister, attempts in
 			continue
 		}
 		for _, d := range devices {
-			if d.Name == a.hereName() {
+			if a.isHere(d) {
 				a.mu.Lock()
 				a.ariaDeviceID = d.ID
 				a.mu.Unlock()
