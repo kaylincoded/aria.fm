@@ -14,7 +14,7 @@
   <a href="https://aria.fm">Website</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/features.md">Features</a> ·
-  <a href="https://gitlab.com/cmdly/aria.fm/-/work_items">Report a bug</a>
+  <a href="https://report.aria.fm/">Report a bug</a>
 </p>
 
 <p align="center">
@@ -68,7 +68,7 @@ Start with the [architecture](docs/architecture.md) or the
 [development guide](docs/development-guide.md).
 
 aria.fm is developed on [GitLab](https://gitlab.com/cmdly/aria.fm). The GitHub copy is a
-mirror, so please open issues and merge requests on GitLab. No GitLab account? Report a
+mirror, so please open [issues](https://gitlab.com/cmdly/aria.fm/-/work_items) and merge requests on GitLab. No GitLab account? Report a
 problem at [report.aria.fm](https://report.aria.fm/) instead.
 
 [MIT licensed](LICENSE), with third-party licenses in
