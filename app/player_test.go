@@ -37,10 +37,13 @@ func TestNewKeepsANonNilSession(t *testing.T) {
 // the starts are recorded under mu, and a test that waits for one reads
 // started, or the fields with mu held (aria.fm-i24e.26).
 type fakePlayer struct {
-	mu         sync.Mutex
-	startErr   error
-	startCalls int
-	stopCalls  int
+	checkRefused bool
+	checkErr     error
+	checkCalls   int
+	mu           sync.Mutex
+	startErr     error
+	startCalls   int
+	stopCalls    int
 	// stopErr makes the teardown fail, which is the path where a restart is
 	// requested and never happens (aria.fm-hk2b).
 	stopErr error
@@ -147,6 +150,14 @@ func (f *fakePlayer) SetNormalisation(norm librespot.Normalisation) error {
 	f.normSetCalls++
 	f.lastNormSet = norm
 	return f.normSetErr
+}
+
+// CheckPlayback answers checkRefused and checkErr, and counts the asking.
+func (f *fakePlayer) CheckPlayback() (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checkCalls++
+	return f.checkRefused, f.checkErr
 }
 
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}

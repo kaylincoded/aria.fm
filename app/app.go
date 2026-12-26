@@ -1210,6 +1210,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
 		work.Go(sessionLog, "resumeAfterReconnect", a.resumeAfterReconnect)
+		work.Go(playbackLog, "checkPlayback", a.checkPlayback)
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
 		// Lets the next launch skip the librespot consent (aria.fm-xzbk.3).
@@ -1283,6 +1284,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	case librespot.EventPlayerUnavailable:
 		a.noteUnsounded(payload, false)
 		a.noteUnplayable()
+	case librespot.EventAccountRefused:
+		a.noteRefused()
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.

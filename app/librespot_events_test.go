@@ -50,7 +50,7 @@ func TestLibrespotEventNames(t *testing.T) {
 func TestLibrespotEventUnknownHasNoName(t *testing.T) {
 	// Every tag the pinned FFI defines is bound (2 and 4 are discovery,
 	// aria.fm-d15g), so these are tags no version emits.
-	for _, e := range []int{0, 17, 42, -1, 1000} {
+	for _, e := range []int{0, 18, 42, -1, 1000} {
 		if got := librespotEventName(e); got != "" {
 			t.Errorf("librespotEventName(%d) = %q, want \"\"", e, got)
 		}

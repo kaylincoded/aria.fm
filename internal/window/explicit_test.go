@@ -312,6 +312,24 @@ func TestARefusedPlayFromAListNamesTheSongAskedFor(t *testing.T) {
 	shot(t, tt, "unavailable-asked-for")
 }
 
+// An account that gets no sound here is told so once, whose doing it is and
+// what still works, with the way to another device (aria.fm-c7r6).
+func TestARefusedAccountIsToldOnceAndOfferedDevices(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := &emitter{update: s.update, s: s}
+	e.Emit(app.AccountRefused{})
+	e.Emit(app.AccountRefused{})
+	settle(tt)
+	if !tt.HasText(refusedMessage) || len(s.toasts.items) != 1 {
+		t.Fatalf("want one %q, toasts %+v", refusedMessage, s.toasts.items)
+	}
+	shot(t, tt, "refused-account")
+	tap(t, tt, "Choose a device")
+	if !s.devicesOpen {
+		t.Error("the devices panel did not open")
+	}
+}
+
 // App paused because song after song would not load (aria.fm-onez): the
 // toast says so, and why it is not the listener's doing, with a way to see
 // whether the service is down for everyone.

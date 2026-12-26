@@ -39,5 +39,6 @@ func (a *App) noteUnplayable() {
 func (a *App) noteLoaded() {
 	a.mu.Lock()
 	a.unplayableRun = 0
+	a.playbackProven = true
 	a.mu.Unlock()
 }

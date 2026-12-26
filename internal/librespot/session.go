@@ -404,6 +404,29 @@ func (s *Session) AuthedGet(url string) ([]byte, error) {
 	}
 }
 
+// checkTracks are the songs CheckPlayback asks for the keys of. One refusal
+// says nothing about an account, so there are two.
+const checkTracks = "spotify:track:56Tl3UgyZTqfZtvFNS31wm,spotify:track:1IQA1li1Io3D5WY6RNekD6"
+
+// CheckPlayback asks, without a sound, whether the signed-in account is
+// refused every audio key, so that nothing will play here whatever the song
+// (aria.fm-c7r6). An error is no answer. It takes a few round trips.
+func (s *Session) CheckPlayback() (refused bool, err error) {
+	if s.r.checkPlayback == nil {
+		return false, errors.New("CheckPlayback: not in this engine build")
+	}
+	switch code := s.r.checkPlayback(checkTracks); code {
+	case ffiOK:
+		return false, nil
+	case ffiErrAccountRefused:
+		return true, nil
+	case ffiErrNotInitialized:
+		return false, ErrSessionNotReady
+	default:
+		return false, fmt.Errorf("CheckPlayback: %s", ffiErrorString(code))
+	}
+}
+
 // GetAutoplayContext resolves Spotify's autoplay/radio station for a seed
 // context and returns the raw Context JSON. seedURI is a full context URI
 // (spotify:track|artist|album|playlist:ID). This is the same engine the

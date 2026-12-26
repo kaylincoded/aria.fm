@@ -39,7 +39,10 @@ const (
 	// credentialBearing in app/librespot_events.go, which keeps it out of
 	// the log and out of the event the UI receives.
 	EventCredentialsStored = 16
-	EventError             = 99
+	// EventAccountRefused: this account is given no audio keys, so the
+	// player stopped (ffi >= 0.1.16, aria.fm-c7r6).
+	EventAccountRefused = 17
+	EventError          = 99
 )
 
 // FFI return codes. Match LRS_OK + LRS_ERR_* on the Rust side.
@@ -50,6 +53,7 @@ const (
 	ffiErrInternal       = 3
 	ffiErrAlreadyRunning = 4
 	ffiErrNotFound       = 5
+	ffiErrAccountRefused = 6
 )
 
 // raw holds the resolved fn pointers from the cdylib. Populated once at
@@ -82,9 +86,11 @@ type raw struct {
 	seekMs           func(positionMs uint32) int32
 	// Optional (the FFI library >= 0.1.12, aria.fm-4n0l.2): newline-separated
 	// URIs, start index or -1, position in the start track.
-	loadTracks         func(uris string, startIndex int32, positionMs uint32) int32
-	getLyrics          func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
-	authedGet          func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	loadTracks func(uris string, startIndex int32, positionMs uint32) int32
+	getLyrics  func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	authedGet  func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (ffi >= 0.1.16, aria.fm-c7r6): comma-separated track URIs.
+	checkPlayback      func(uris string) int32
 	getAutoplayContext func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
@@ -126,6 +132,9 @@ func bind(handle uintptr) *raw {
 	// Absent, LoadTracks reports it unsupported and lists play through the
 	// Web API, with its album replay on a refusal.
 	optionalBind(&r.loadTracks, handle, "lrs_load_tracks")
+	// Optional: ffi >= 0.1.16 (aria.fm-c7r6). Absent, CheckPlayback says it
+	// can't tell, and the first song played finds out.
+	optionalBind(&r.checkPlayback, handle, "lrs_check_playback")
 	return r
 }
 

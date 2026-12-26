@@ -76,6 +76,11 @@ type ExplicitSkipped struct{ Track types.Track }
 // playback:held (aria.fm-onez).
 type PlaybackHeld struct{}
 
+// AccountRefused is an account that is given no audio here: nothing will play
+// on this device, though the library and other devices work
+// (playback:refused, aria.fm-c7r6).
+type AccountRefused struct{}
+
 // PlayRecorded is a play written to the listening history:
 // history:recorded. The Stats page reads the history again on it
 // (aria.fm-wl67.26).
@@ -100,6 +105,7 @@ func (SessionRevoked) EventName() string  { return "connect:revoked" }
 func (ExplicitSkipped) EventName() string { return "playback:explicit-skipped" }
 func (PlayRecorded) EventName() string    { return "history:recorded" }
 func (PlaybackHeld) EventName() string    { return "playback:held" }
+func (AccountRefused) EventName() string  { return "playback:refused" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
@@ -118,6 +124,7 @@ func (e SessionRevoked) Payload() any  { return e.Message }
 func (e ExplicitSkipped) Payload() any { return e.Track }
 func (PlayRecorded) Payload() any      { return nil }
 func (PlaybackHeld) Payload() any      { return nil }
+func (AccountRefused) Payload() any    { return nil }
 func (e PlayerReported) Payload() any  { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
@@ -164,6 +171,8 @@ func WireEvent(name string, data any) Event {
 		return PlayRecorded{}
 	case "playback:held":
 		return PlaybackHeld{}
+	case "playback:refused":
+		return AccountRefused{}
 	case "playback:elsewhere":
 		d, _ := data.(*types.Device)
 		return PlayingElsewhere{d}

@@ -130,6 +130,12 @@ func listenAll() listenerTable {
 					"Report a problem", func() { s.openReport("playback") })
 			})
 	})
+	// This account gets no sound here. Its other devices still do, and
+	// aria.fm still controls them (aria.fm-c7r6).
+	on(t, func(e *emitter, _ app.AccountRefused, _ time.Time) {
+		s := e.s
+		s.toastAction(refusedMessage, toastInfo, "warn", "Choose a device", func() { s.devicesOpen = true })
+	})
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).
 	on(t, func(e *emitter, _ app.PlayRecorded, _ time.Time) {
@@ -217,3 +223,7 @@ var openLink = func(u string) {
 		}
 	})
 }
+
+// refusedMessage is for an account that gets no sound here: whose doing it
+// is, and what still works.
+const refusedMessage = "Spotify doesn't let this account play music in aria.fm. You can still use aria.fm to control Spotify on another device."

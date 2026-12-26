@@ -51,8 +51,11 @@ type playbackTrack struct {
 	// unplayableRun is how many songs in a row the player library could
 	// not load (unplayable.go, aria.fm-onez).
 	unplayableRun int
-	lastTrackURI  string
-	ariaDeviceID  string
+	// playbackProven is that the account can play here: a song has, or the
+	// check said so (refused.go).
+	playbackProven bool
+	lastTrackURI   string
+	ariaDeviceID   string
 	// cloudActive is whether Spotify reports a live playback session on THIS
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.

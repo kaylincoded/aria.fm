@@ -29,6 +29,10 @@ type player interface {
 	// against a cdylib older than 0.1.8, where the caller restarts instead.
 	SetNormalisation(norm librespot.Normalisation) error
 
+	// CheckPlayback says whether the account is refused all playback here
+	// (refused.go). An error is no answer.
+	CheckPlayback() (refused bool, err error)
+
 	RegisterEventHandler(fn librespot.EventHandler)
 	RegisterPCMCallback(fn librespot.PCMHandler)
 
