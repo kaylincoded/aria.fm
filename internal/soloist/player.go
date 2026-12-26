@@ -31,6 +31,24 @@ var ErrInUse = errors.New("soloist: another one is running here")
 // ErrKey is text that cannot be a key.
 var ErrKey = errors.New("soloist: that is not a key")
 
+// ErrKeyRefused is a first sign-in that failed, most likely for the key. The
+// program saves any text and starts with it: a wrong one shows only once
+// someone picks it.
+var ErrKeyRefused = errors.New("soloist: it could not sign in with this key")
+
+// ErrSignIn is a sign-in that failed with a key that has worked. A lost
+// connection does it too, and starting again cures that
+// (issue 51 in its repository); the program itself never tries again.
+var ErrSignIn = errors.New("soloist: it could not sign in again")
+
+// What the program prints of its sign-in. Its events don't say that one
+// failed. Older ones end signInFailed's line in other words.
+const (
+	signInFailed = "login failed: make sure"
+	neverPaired  = "waiting for login"
+	hasSignedIn  = "logged in as"
+)
+
 // ValidKey is whether key could be one: the service does not say what they
 // look like, so only what cannot be is refused.
 func ValidKey(key string) bool {
@@ -128,7 +146,7 @@ func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Sta
 	hideWindow(cmd)
 	cmd.Cancel = func() error { return interrupt(cmd.Process) }
 	cmd.WaitDelay = 3 * time.Second
-	out := &tail{}
+	out := &tail{onFail: stop}
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := startOwned(cmd); err != nil {
 		stop()
@@ -139,6 +157,8 @@ func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Sta
 	go func() {
 		err := cmd.Wait()
 		switch asked := ctx.Err() != nil; {
+		case out.failed() != nil:
+			p.err = out.failed()
 		case asked:
 			p.err = nil
 		case cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == exitExpired:
@@ -178,7 +198,7 @@ func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Sta
 func (p *Player) Stop() { p.stop(); <-p.done }
 
 // Done closes when it has gone, and Err then says why: nil when it was
-// stopped, ErrExpired, or how it failed.
+// stopped, ErrExpired, ErrKeyRefused, ErrSignIn, or how it failed.
 func (p *Player) Done() <-chan struct{} { return p.done }
 
 func (p *Player) Err() error { <-p.done; return p.err }
@@ -315,6 +335,12 @@ func (p *Player) ctl(args ...string) error {
 type tail struct {
 	mu sync.Mutex
 	b  []byte
+	// unpaired is that it began with no sign-in to go on with, signedIn that
+	// it has had one since, fail how one went wrong, and onFail is called
+	// then.
+	unpaired, signedIn bool
+	fail               error
+	onFail             func()
 }
 
 func (t *tail) Write(p []byte) (int, error) {
@@ -324,7 +350,23 @@ func (t *tail) Write(p []byte) (int, error) {
 	if n := len(t.b) - 2048; n > 0 {
 		t.b = append(t.b[:0], t.b[n:]...)
 	}
+	said := string(t.b)
+	t.unpaired = t.unpaired || strings.Contains(said, neverPaired)
+	t.signedIn = t.signedIn || strings.Contains(said, hasSignedIn)
+	if t.fail == nil && strings.Contains(said, signInFailed) {
+		t.fail = ErrSignIn
+		if t.unpaired && !t.signedIn {
+			t.fail = ErrKeyRefused
+		}
+		t.onFail()
+	}
 	return len(p), nil
+}
+
+func (t *tail) failed() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.fail
 }
 
 func (t *tail) String() string {

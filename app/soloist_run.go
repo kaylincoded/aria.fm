@@ -243,7 +243,7 @@ func (a *App) runSoloist(ctx context.Context, h soloist.Home) {
 		if time.Since(began) > soloistSettled {
 			failed = 0
 		}
-		if failed == len(soloistRestarts) || errors.Is(err, soloist.ErrUnsupported) {
+		if failed == len(soloistRestarts) || errors.Is(err, soloist.ErrUnsupported) || errors.Is(err, soloist.ErrKeyRefused) {
 			playbackLog.Error("soloist: giving up", "err", err)
 			a.setSoloist(SoloistFailed, err)
 			return

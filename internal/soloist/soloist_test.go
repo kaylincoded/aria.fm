@@ -68,7 +68,7 @@ case "$all" in ctl*) echo "$all" >> "$d/told"; exit 0;; esac
 [ -e "$d/busy" ] && { echo 'Error: another session is running for data directory "x".'; exit 1; }
 echo "$all" > "$d/args"; echo device-1 > "$d/.device_id"; echo 1 > "$d/ws.port"; echo $$ > "$d/soloist.pid"
 trap 'exit 0' INT
-while :; do [ -e "$d/exit" ] && exit $(cat "$d/exit"); sleep 0.02; done
+while :; do [ -e "$d/say" ] && { mv "$d/say" "$d/said"; cat "$d/said"; }; [ -e "$d/exit" ] && exit $(cat "$d/exit"); sleep 0.02; done
 `, built.Unix())
 }
 
@@ -306,6 +306,31 @@ func TestWhyAPlayerEnded(t *testing.T) {
 		t.Errorf("exit 10: %v", err)
 	}
 	_ = os.Remove(filepath.Join(h.data(), "exit"))
+	// The program goes on after a sign-in failed, so it is stopped. The key
+	// is doubted only if it never worked.
+	for said, want := range map[string]error{
+		"waiting for login — connect to \"x\"\nlogin failed: make sure the API key is valid\n":                                                         ErrKeyRefused,
+		"waiting for login — connect to \"x\"\nlogin failed: make sure --api-key is valid\n":                                                           ErrKeyRefused,
+		"waiting for login — connect to \"x\"\nlogged in as x\n" + strings.Repeat("playing\n", 400) + "login failed: make sure the API key is valid\n": ErrSignIn,
+		"restoring session\nlogin failed: make sure the API key is valid\n":                                                                            ErrSignIn,
+	} {
+		p, err := h.Start(t.Context(), b, "aria.fm", func(Status) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Whole at once: the program looks for it as it is written.
+		part := filepath.Join(h.data(), "part")
+		_ = os.WriteFile(part, []byte(said), 0o600)
+		_ = os.Rename(part, filepath.Join(h.data(), "say"))
+		select {
+		case <-p.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("it runs on after %q", said)
+		}
+		if err := p.Err(); !errors.Is(err, want) {
+			t.Errorf("%.80q: %v, want %v", said, err, want)
+		}
+	}
 	// The first one's files are still there, as while it runs.
 	_ = os.WriteFile(filepath.Join(h.data(), "busy"), nil, 0o600)
 	if _, err := h.Start(t.Context(), b, "aria.fm", func(Status) {}); !errors.Is(err, ErrInUse) {

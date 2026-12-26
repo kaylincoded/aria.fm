@@ -171,3 +171,31 @@ func TestSoloistsSetupIsTheAccounts(t *testing.T) {
 	settle(r.tt)
 	r.wants(t, "Play music with Soloist")
 }
+
+// A bad key is found out when Soloist is picked in the service's app. The
+// setup asks for another there and then, closed or not.
+func TestARefusedSoloistKeyIsAskedForAgain(t *testing.T) {
+	const says = "Soloist couldn't sign in with that key. Make sure you copied all of it, then try again."
+	refused := func(st *app.SoloistState) { st.Err = soloist.ErrKeyRefused }
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true})
+	if r.tt.HasText(says) {
+		t.Error("refused before one was given")
+	}
+	r.at(app.SoloistPairing, nil)
+	r.at(app.SoloistFailed, refused)
+	r.wants(t, "Paste it here.", says)
+	shot(t, r.tt, "soloist-key-refused")
+
+	r.at(app.SoloistPairing, nil)
+	tap(t, r.tt, "Continue in the background")
+	if r.tt.HasText("Waiting for you to choose it…") {
+		t.Fatal("the setup is still open")
+	}
+	r.at(app.SoloistFailed, refused)
+	r.wants(t, says)
+	tap(t, r.tt, "Not now")
+	r.at(app.SoloistFailed, refused)
+	if r.tt.HasText(says) {
+		t.Error("asked again after Not now")
+	}
+}

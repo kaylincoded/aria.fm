@@ -84,10 +84,27 @@ func (s *Shell) submitSoloistKey() {
 
 // step is what the dialog shows: App's stage, or the key over a failure.
 func (f *soloistForm) step() app.SoloistStage {
-	if f.st.Stage == "" || f.again && f.st.Stage == app.SoloistFailed {
+	if f.st.Stage == "" || f.st.Stage == app.SoloistFailed && (f.again || f.refused()) {
 		return app.SoloistOff
 	}
 	return f.st.Stage
+}
+
+// refused is whether it failed for its key, which the key's step says.
+func (f *soloistForm) refused() bool {
+	return f.st.Stage == app.SoloistFailed && errors.Is(f.st.Err, soloist.ErrKeyRefused)
+}
+
+// soloistMoved takes in how far along it is. A key turns out to be refused
+// when the listener picks Soloist in the service's app, so the setup comes
+// back for another if it was closed.
+func (s *Shell) soloistMoved(st app.SoloistState) {
+	f := soloistSetup(s)
+	was := f.refused()
+	f.st = st
+	if f.refused() && !was && !f.open {
+		s.openSoloist()
+	}
 }
 
 // soloistProblem is why it failed, for the listener.
@@ -222,6 +239,9 @@ func (s *Shell) soloistKey(f *soloistForm, say func(string)) {
 	s.soloistSay(2, "Paste it here.", func() {
 		in := ui.TextInputBase(fieldSignal(s, &f.key)).Placeholder("Soloist key").Password(true).OnSubmit(s.act(s.submitSoloistKey))
 		s.dialogInput(textSM.on(in.Key("soloist-key-in").Label("Soloist key"))).AutoFocus()
+		ui.Show(s.when(func() bool { return f.refused() && !f.wrong }), func() {
+			textXS.on(ui.Text("Soloist couldn't sign in with that key. Make sure you copied all of it, then try again.")).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
+		})
 		ui.Show(s.when(func() bool { return f.wrong }), func() {
 			textXS.on(ui.Text("That doesn't look like a Soloist key. Copy it again from Spotify's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
@@ -275,8 +295,9 @@ func (s *Shell) soloistRow() {
 		type row struct {
 			stage     app.SoloistStage
 			supported bool
+			refused   bool
 		}
-		ui.DynamicOn(bind(s, func() row { return row{f.st.Stage, f.st.Supported} }), func(r row) {
+		ui.DynamicOn(bind(s, func() row { return row{f.st.Stage, f.st.Supported, f.refused()} }), func(r row) {
 			desc := map[app.SoloistStage]string{
 				app.SoloistReady:    "Plays your music on this computer, as Spotify doesn't let this account play in aria.fm itself.",
 				app.SoloistFailed:   "It didn't start.",
@@ -286,6 +307,9 @@ func (s *Shell) soloistRow() {
 			}[r.stage]
 			if desc == "" {
 				desc = "Spotify doesn't let this account play music in aria.fm. Its own player, Soloist, can."
+			}
+			if r.refused {
+				desc = "It couldn't sign in with your key."
 			}
 			if !r.supported {
 				desc = "Spotify doesn't let this account play music in aria.fm, and has no Soloist for this kind of computer."
