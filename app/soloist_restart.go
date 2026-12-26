@@ -18,8 +18,9 @@ type soloSpot struct {
 // by itself. Later than that it would start out of nowhere.
 const soloResumeWindow = time.Minute
 
-// noteSoloSeek keeps the position opts asks for. Soloist takes a play's song
-// and starts it at the beginning (aria.fm-hlxw.7).
+// noteSoloSeek keeps the position opts asks for. Soloist started a song sent
+// by itself at the beginning instead, and one in a playlist where it was
+// asked to (aria.fm-hlxw.7).
 func (a *App) noteSoloSeek(opts webapi.PlayOptions) {
 	var spot *soloSpot
 	if opts.PositionMs > 0 && a.standIn() != nil {

@@ -10,7 +10,7 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// Soloist starts a play at the song's beginning whatever position the play
+// Soloist can start a play at the song's beginning whatever position the play
 // names, so it is moved there once it plays.
 func TestAPlayFromAPositionIsMovedThereOnSoloist(t *testing.T) {
 	r := newSoloRig(t)
