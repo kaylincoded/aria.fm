@@ -1,25 +1,26 @@
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg" />
-    <img alt="aria.fm" src="docs/brand/wordmark-light.svg" width="260" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/wordmark-light.svg" />
+    <img alt="aria.fm" src="docs/brand/wordmark.svg" width="260" />
   </picture>
-</p>
+</div>
 
-<p align="center">
+<div align="center">
   <b>A fast, native Spotify client for Linux, macOS and Windows.</b><br />
   No Electron, no browser underneath. Just your music.
-</p>
+</div>
 
-<p align="center">
+<div align="center">
   <a href="https://aria.fm">Website</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/features.md">Features</a> ·
   <a href="https://report.aria.fm/">Report a bug</a>
-</p>
+</div>
 
-<p align="center">
+<div align="center">
   <img src="docs/demo-artist.webp" alt="Scrolling an artist's page in aria.fm, opening an album and playing a song from it" width="900" />
-</p>
+</div>
 
 - **Instant controls.** Play, pause and seek respond in tens of milliseconds.
 - **Your listening stats.** Top artists, tracks, albums and genres for any period, kept on your computer.
@@ -28,14 +29,14 @@
 - **Sounds how you like it.** 10-band equalizer, volume normalization and mono.
 - **The rest of it.** Synced lyrics, song credits, radio from any track, and media keys.
 
-<p align="center">
+<div align="center">
   <img src="docs/demo-search.webp" alt="Opening search and typing bohemian, which finds Bohemian Rhapsody by Queen" width="49%" />
   <img src="docs/demo-devices.webp" alt="Opening the devices list and moving the song to the kitchen speaker" width="49%" />
-</p>
+</div>
 
-<p align="center">
+<div align="center">
   <img src="docs/stats.webp" alt="The Stats page at All time: 159,571 minutes and 52,727 plays, with the top artists, tracks and albums" width="900" />
-</p>
+</div>
 
 ## Install
 
