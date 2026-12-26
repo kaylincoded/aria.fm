@@ -472,7 +472,7 @@ func (a *App) captureResumeLocked() bool {
 		trackURI:   a.lastState.Item.URI,
 		positionMs: a.lastState.ProgressMs,
 		wasPlaying: a.lastState.IsPlaying,
-		context:    a.lastState.Context,
+		context:    resumeContext(a.lastState),
 	}
 	return true
 }
@@ -522,6 +522,22 @@ func (a *App) notePlaybackStarted() {
 // is still the one the listener is waiting for. The Mac case: clicked
 // 17:42:09, session gone 17:42:10.
 const lostPlayWindow = 20 * time.Second
+
+// resumeContext is the list to resume what plays in. The service goes on
+// naming an album as the context of the similar songs it adds after it, and
+// a play that asks the album for one of those starts the album over, so such
+// a song is resumed in its own album (aria.fm-hlxw.6). Playlists have the
+// same trouble, but the state does not say what is on one.
+func resumeContext(st *types.PlaybackState) *types.PlaybackContext {
+	pc := st.Context
+	if pc == nil || pc.Type != "album" || st.Item == nil {
+		return pc
+	}
+	if own := st.Item.Album.URI; own != "" && own != pc.URI {
+		return &types.PlaybackContext{Type: "album", URI: own}
+	}
+	return pc
+}
 
 // resumeOptions builds the Play body that restarts a track after an
 // interruption (session reconnect, frozen stop). With an offsettable

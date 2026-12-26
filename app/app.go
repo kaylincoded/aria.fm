@@ -590,7 +590,7 @@ func (a *App) frozenResumeOptions() *webapi.PlayOptions {
 	if ms, ok := a.localPositionForLocked(a.lastState.Item.URI, a.lastState.Item.DurationMs); ok {
 		pos = ms
 	}
-	opts := resumeOptions(a.lastState.Item.URI, pos, a.lastState.Context)
+	opts := resumeOptions(a.lastState.Item.URI, pos, resumeContext(a.lastState))
 	return &opts
 }
 

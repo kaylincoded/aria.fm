@@ -175,3 +175,37 @@ func TestNoteLocalPositionIgnoresAPayloadItCannotRead(t *testing.T) {
 		t.Errorf("a payload with no position overwrote a good reading: %d", got)
 	}
 }
+
+// A similar song the service added after an album still names that album as
+// its context, which does not hold it: asked for there, the album starts
+// over from its first song.
+func TestAResumedSongIsAskedForInAnAlbumThatHoldsIt(t *testing.T) {
+	const own, ranOut = "x:album:own", "x:album:ranout"
+	for _, tc := range []struct{ name, songs, context, want string }{
+		{"added after the album", own, ranOut, own},
+		{"on the album", ranOut, ranOut, ranOut},
+		{"album not known", "", ranOut, ranOut},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := &types.Track{URI: "x:track:x", DurationMs: 195_173}
+			item.Album.URI = tc.songs
+			state := &types.PlaybackState{
+				IsPlaying: true, ProgressMs: 75_198, Item: item,
+				Context: &types.PlaybackContext{Type: "album", URI: tc.context},
+			}
+			a := &App{playbackFrozen: true, playerStopped: true, stoppedURI: item.URI, lastState: state}
+			opts := a.frozenResumeOptions()
+			if opts == nil || opts.Offset == nil {
+				t.Fatalf("no resume in a context: %+v", opts)
+			}
+			if opts.ContextURI != tc.want || opts.Offset.URI != item.URI || opts.PositionMs != 75_198 {
+				t.Errorf("asked for %s in %s at %d, want it in %s at 75198", opts.Offset.URI, opts.ContextURI, opts.PositionMs, tc.want)
+			}
+
+			b := &App{lastState: state}
+			if !b.captureResumeLocked() || b.resumeOnReconnect.context.URI != tc.want {
+				t.Errorf("a reconnect would ask in %+v, want %s", b.resumeOnReconnect.context, tc.want)
+			}
+		})
+	}
+}
