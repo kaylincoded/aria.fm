@@ -129,11 +129,7 @@ func (a *App) AddTracksToPlaylist(playlistID string, uris []string) error {
 // and returns it. Used by the "+ New playlist" action in the add-to-
 // playlist submenu.
 func (a *App) CreatePlaylist(name, description string) (*types.Playlist, error) {
-	uid, err := a.getSpotifyUserID()
-	if err != nil {
-		return nil, err
-	}
-	return a.api.CreatePlaylist(a.ctx, uid, name, description, false)
+	return a.api.CreatePlaylist(a.ctx, name, description, false)
 }
 
 // ChangePlaylistDetails updates name/description/public on a playlist
@@ -209,27 +205,14 @@ func (a *App) UnfollowArtists(ids []string) error {
 }
 
 // CheckSavedPlaylist reports whether the signed-in user follows (i.e.
-// has saved) the given playlist. Resolves the current user id locally
-// so the UI doesn't have to thread it through.
+// has saved) the given playlist.
 func (a *App) CheckSavedPlaylist(playlistID string) (bool, error) {
-	uid, err := a.getSpotifyUserID()
-	if err != nil {
-		return false, err
-	}
-	out, err := a.api.CheckUsersFollowPlaylist(a.ctx, playlistID, []string{uid})
-	if err != nil {
-		return false, err
-	}
-	if len(out) == 0 {
-		return false, nil
-	}
-	return out[0], nil
+	return a.api.CheckSavedPlaylist(a.ctx, playlistID)
 }
 
-// FollowPlaylist saves a playlist to the user's library. The follow is
-// private (matches the desktop client's default "Add to library").
+// FollowPlaylist saves a playlist to the user's library.
 func (a *App) FollowPlaylist(playlistID string) error {
-	return a.api.FollowPlaylist(a.ctx, playlistID, false)
+	return a.api.FollowPlaylist(a.ctx, playlistID)
 }
 
 // UnfollowPlaylist removes a playlist from the user's library. For

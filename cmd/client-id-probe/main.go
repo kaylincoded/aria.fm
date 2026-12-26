@@ -1,11 +1,11 @@
-// Command client-id-probe compares what Spotify's Web API gives two
+// Command client-id-probe compares what the Web API gives two
 // registered client ids for the calls internal/webapi makes: aria.fm's own,
 // and one a listener registered themselves (aria.fm-gq6v).
 //
 // It asks for consent once per client id, keeps both grants in memory (the
 // keyring is never touched), and changes nothing on the account: reads are
 // reads, and each write is sent without the ids it needs, so a call that
-// exists answers 400 and one Spotify withholds answers 403, 404 or 410.
+// exists answers 400 and one that is withheld answers 403, 404 or 410.
 //
 //	go run ./cmd/client-id-probe -client-id <id> [-redirect http://127.0.0.1:8888/callback]
 package main

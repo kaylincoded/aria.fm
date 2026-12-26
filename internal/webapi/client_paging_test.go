@@ -23,14 +23,14 @@ func (stubTokens) GetAccessToken(context.Context) (string, error) { return "tok"
 type pagingRT struct {
 	total     int
 	albumHits int32 // GET /v1/albums/{id}
-	pageHits  int32 // GET /v1/albums/{id}/tracks and /v1/playlists/{id}/tracks
+	pageHits  int32 // GET /v1/albums/{id}/tracks and /v1/playlists/{id}/items
 }
 
 func (rt *pagingRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	path := r.URL.Path
 	q := r.URL.Query()
 	switch {
-	case strings.HasSuffix(path, "/tracks") && strings.Contains(path, "/playlists/"):
+	case strings.HasSuffix(path, "/items") && strings.Contains(path, "/playlists/"):
 		atomic.AddInt32(&rt.pageHits, 1)
 		off, _ := strconv.Atoi(q.Get("offset"))
 		lim, _ := strconv.Atoi(q.Get("limit"))
@@ -81,8 +81,8 @@ func trackPageJSON(off, lim, total int) string {
 	return fmt.Sprintf(`{"total":%d,"items":%s}`, total, trackItemsJSON(off, lim, total))
 }
 
-// playlistItemsJSON wraps each track in the PlaylistTrack shape ({"track":…})
-// that /v1/playlists/{id}/tracks returns.
+// playlistItemsJSON wraps each track in the PlaylistTrack shape ({"item":…})
+// that /v1/playlists/{id}/items returns.
 func playlistItemsJSON(off, lim, total int) string {
 	end := min(off+lim, total)
 	var b strings.Builder
@@ -91,7 +91,7 @@ func playlistItemsJSON(off, lim, total int) string {
 		if i > off {
 			b.WriteByte(',')
 		}
-		fmt.Fprintf(&b, `{"added_at":"","is_local":false,"track":{"id":"t%d","uri":"spotify:track:t%d","name":"n%d","duration_ms":1000}}`, i, i, i)
+		fmt.Fprintf(&b, `{"added_at":"","is_local":false,"item":{"id":"t%d","uri":"spotify:track:t%d","name":"n%d","duration_ms":1000}}`, i, i, i)
 	}
 	b.WriteByte(']')
 	return b.String()
