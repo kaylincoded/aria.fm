@@ -341,7 +341,7 @@ func (s *Shell) albumData(r route, st *albumState) *albumData {
 		case !moreDone:
 			st.moreWaited = true
 		case st.moreWaited && st.moreAt.IsZero():
-			st.moreAt = s.now
+			st.moreAt = ui.Current().Now()
 		}
 		d.shown, d.more = moreBy(all, a, s.pageColumns())
 	}
@@ -350,7 +350,9 @@ func (s *Shell) albumData(r route, st *albumState) *albumData {
 	if d.waiting {
 		st.sawSkeleton = true
 	} else if st.sawSkeleton && st.rowsAt.IsZero() {
-		st.rowsAt = s.now
+		// Not s.now, which stands still between the listener's actions: a
+		// slow album's rows were taken for ones long in (aria.fm-2g5d).
+		st.rowsAt = ui.Current().Now()
 	}
 	// The row to center once a visit: the focus hint's, or the one playing.
 	d.focusTarget = st.focusURI

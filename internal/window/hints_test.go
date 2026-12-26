@@ -442,7 +442,7 @@ func TestAlbumPageMenuGoToArtistPaintsTheHeader(t *testing.T) {
 // lands. The rows then enter on the sections' beat, rising out of nothing,
 // where they replaced the skeletons in one frame (aria.fm-z7px).
 func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
-	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s, tt, _ := newTestShell(t, 1280, 900, true) // nothing playing, so nothing moves s.now
 	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
 	s.update(func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	restPage(tt)
@@ -478,6 +478,7 @@ func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
+	tt.Advance(time.Second) // a slow album, and nobody touching anything
 	release()
 	pump()
 	// The brightest of a row's title, which the rows' fade carries.
@@ -497,6 +498,11 @@ func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 		}
 		return best
 	}
+	// The skeleton is on its way out over the first few. Seven frames on,
+	// rows that fade in are not half there and ones that don't nearly are.
+	for range 7 {
+		tt.Frame()
+	}
 	first := title()
 	if first < 0 {
 		t.Fatalf("no rows once the album landed: %q", tt.Texts())
@@ -506,6 +512,6 @@ func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
 	tt.Frame()
 	rest := title()
 	if first > rest*0.6 {
-		t.Errorf("the rows came in at %.0f of their %.0f in the frame the album landed: they replaced the skeleton at once", first, rest)
+		t.Errorf("the rows came in at %.0f of their %.0f 112 ms after the album landed: they replaced the skeleton at once", first, rest)
 	}
 }
