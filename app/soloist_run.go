@@ -127,6 +127,7 @@ func (a *App) RemoveSoloist() {
 		playbackLog.Warn("soloist: remove", "err", err)
 	}
 	a.emitEvent(SoloistChanged{a.Soloist()})
+	work.Go(playbackLog, "recheckPlayback", a.recheckPlayback)
 }
 
 // soloistRestarts is how long to wait before each start in a row that did
@@ -193,11 +194,17 @@ func (a *App) stopSoloist() {
 	a.mu.Lock()
 	stop := a.soloStop
 	a.soloStop = nil
+	sounding := a.soloSoundingLocked()
 	a.mu.Unlock()
 	if stop != nil {
 		stop()
 	}
 	a.setStandIn(nil)
+	if sounding {
+		a.pinLocalPosition()
+		a.freezePlayback()
+		a.sayStopped()
+	}
 	a.setSoloist(SoloistOff, nil)
 }
 

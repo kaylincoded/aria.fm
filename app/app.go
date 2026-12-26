@@ -1308,6 +1308,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
 		a.noteUnsounded(payload, false)
+		if a.knownRefused() {
+			// Not passed on: the window would call the song skipped.
+			a.noteRefused(true)
+			return
+		}
 		a.noteUnplayable()
 	case librespot.EventAccountRefused:
 		a.noteRefused(true)

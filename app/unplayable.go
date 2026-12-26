@@ -40,6 +40,8 @@ func (a *App) noteLoaded() {
 	solo := a.standIn() != nil
 	a.mu.Lock()
 	a.unplayableRun = 0
-	a.playbackProven = a.playbackProven || !solo
+	if !solo {
+		a.playbackProven, a.refused = true, false
+	}
 	a.mu.Unlock()
 }

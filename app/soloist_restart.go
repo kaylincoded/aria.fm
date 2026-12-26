@@ -63,7 +63,8 @@ func (a *App) soloistStopped() {
 	a.pinLocalPosition()
 	a.mu.Lock()
 	s, st := a.soloLast, a.lastState
-	if s.Active && (s.State == soloist.Playing || s.State == soloist.Buffering) &&
+	sounding := a.soloSoundingLocked()
+	if sounding &&
 		st != nil && st.Item != nil && st.Item.URI == s.Track {
 		ms, ok := a.localPositionForLocked(s.Track, st.Item.DurationMs)
 		if !ok {
@@ -73,6 +74,23 @@ func (a *App) soloistStopped() {
 	}
 	a.mu.Unlock()
 	a.setStandIn(nil)
+	if sounding {
+		a.sayStopped()
+	}
+}
+
+// soloSoundingLocked is whether Soloist has a song going here. Caller holds
+// mu.
+func (a *App) soloSoundingLocked() bool {
+	s := a.soloLast
+	return s.Active && (s.State == soloist.Playing || s.State == soloist.Buffering)
+}
+
+// sayStopped tells the window the music stopped, in the player's own voice:
+// for some seconds after the player said it plays, the window takes nobody
+// else's word (aria.fm-hlxw.13).
+func (a *App) sayStopped() {
+	a.emitEvent(PlayerReported{Name: "player:stopped", Data: "{}"})
 }
 
 // dropSoloResume forgets that song: the listener chose something since.

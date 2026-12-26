@@ -279,6 +279,7 @@ func TestSoloistIsOfferedOncePerAccount(t *testing.T) {
 	if _, ok := r.a.soloistHome(); !ok {
 		t.Skip("no Soloist for this computer")
 	}
+	r.player.checkRefused = true // Remove asks again (aria.fm-hlxw.13)
 	asked := func() bool {
 		r.a.noteRefused(false)
 		r.em.mu.Lock()
@@ -293,6 +294,8 @@ func TestSoloistIsOfferedOncePerAccount(t *testing.T) {
 		t.Error("asked before it was")
 	}
 	r.a.RemoveSoloist()
+	// Its own word, and then the answer's.
+	soon(t, "the account was asked about again", func() bool { return len(r.names("soloist:changed")) == 2 })
 	if !asked() || !r.a.Soloist().Refused {
 		t.Error("offered again to who removed it")
 	}
@@ -341,5 +344,49 @@ func TestTheEngineIsHiddenWhileSoloistIsToPlay(t *testing.T) {
 		if got := r.player.hidden.Load(); got != tc.hidden {
 			t.Errorf("%v: hidden %v", tc.stage, got)
 		}
+	}
+}
+
+// Removed while a song plays: the bar stops with the sound, and the next play
+// is told as the account's, though this run began with Soloist and had never
+// asked (aria.fm-hlxw.13).
+func TestRemovingSoloistStopsTheBarAndTheNextPlaySaysWhy(t *testing.T) {
+	r := newSoloRig(t)
+	if _, ok := r.a.soloistHome(); !ok {
+		t.Skip("no Soloist for this computer")
+	}
+	if err := r.a.settings.Update(func(s *settings.Settings) { s.Playback.Soloist = true }); err != nil {
+		t.Fatal(err)
+	}
+	r.player.checkRefused = true
+	r.signedIn("a")
+	r.poll(0, soloTrack("a"), 30_000)
+	r.a.RemoveSoloist()
+	if n := len(r.names("player:stopped")); n != 1 {
+		t.Errorf("the window heard it stop %d times, want 1", n)
+	}
+	r.a.mu.RLock()
+	frozen := r.a.playbackFrozen && !r.a.lastState.IsPlaying
+	r.a.mu.RUnlock()
+	if !frozen {
+		t.Error("the song still counts as playing")
+	}
+	soon(t, "the account is known to be refused", r.a.knownRefused)
+	if n := r.refusals(); n != 0 {
+		t.Errorf("told %d times with nothing played", n)
+	}
+	r.unavailable("a")
+	if r.byPlay() != 1 || len(r.names("player:unavailable")) != 0 {
+		t.Errorf("refusals by a play %d, songs called unavailable %d, want 1 and 0", r.byPlay(), len(r.names("player:unavailable")))
+	}
+}
+
+// An account that plays: removing leaves its songs' own failures theirs.
+func TestAnAccountThatPlaysKeepsItsUnavailableSongs(t *testing.T) {
+	r := newSoloRig(t)
+	r.a.recheckPlayback()
+	r.unavailable("a")
+	if r.refusals() != 0 || len(r.names("player:unavailable")) != 1 {
+		t.Errorf("refusals %d, unavailable %d, want 0 and 1", r.refusals(), len(r.names("player:unavailable")))
 	}
 }

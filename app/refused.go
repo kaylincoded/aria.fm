@@ -14,18 +14,40 @@ func (a *App) checkPlayback() {
 	if proven || a.soloistWanted() {
 		return
 	}
+	if a.askPlayback() {
+		a.noteRefused(false)
+	}
+}
+
+// askPlayback asks whether the account is refused, and keeps the answer. No
+// answer keeps what was known, and counts as not refused.
+func (a *App) askPlayback() bool {
 	refused, err := a.librespot.CheckPlayback()
 	if err != nil {
 		playbackLog.Warn("could not tell whether this account can play", "err", err)
-		return
-	}
-	if refused {
-		a.noteRefused(false)
-		return
+		return false
 	}
 	a.mu.Lock()
-	a.playbackProven = true
+	a.refused, a.playbackProven = refused, !refused
 	a.mu.Unlock()
+	return refused
+}
+
+// recheckPlayback learns, after Soloist was removed, whether the account
+// plays without it: a run that began with Soloist never asked. Nothing is
+// said, since who removed it was told; the next play says it.
+func (a *App) recheckPlayback() {
+	a.askPlayback()
+	a.emitEvent(SoloistChanged{a.Soloist()})
+}
+
+// knownRefused is an account already found to be refused, with nothing
+// playing for it. A song that will not load is then no song's fault
+// (aria.fm-hlxw.13).
+func (a *App) knownRefused() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.refused && !a.soloistWanted()
 }
 
 // noteRefused tells the window, and whether it was a play that found out. The
