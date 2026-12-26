@@ -258,7 +258,7 @@ func (s *Shell) soloistPairing(f *soloistForm, say func(string)) {
 		textSM.on(ui.Text(s.text(func() string { return f.st.Device }))).Style(style.AlignSelf(style.Start), style.Padding(6, 10, 6, 10), style.Radius(roundSM),
 			style.FontWeight(500), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground })))
 	})
-	s.soloistNote("Not in the list, or it won't connect? A firewall, a VPN or guest Wi-Fi can keep a phone from reaching it. The desktop app on this computer usually still can.")
+	s.soloistNote("Not in the list, or Unavailable? A firewall, a VPN or guest Wi-Fi can keep your phone from reaching this computer. Use the desktop app on this computer instead.")
 	textXS.on(ui.Text("Waiting for you to choose it…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }
 
