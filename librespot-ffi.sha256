@@ -2,10 +2,10 @@
 # script refuses any download that doesn't match (aria.fm-kpfi). Bumping
 # librespot-ffi.version means regenerating this file with
 # scripts/pin-librespot-ffi.sh in the same commit.
-# version: v0.1.16
-a31f5f023b78cada3ff7e6f2c91718583bd693130488f928c0bd988b16a62aab  liblibrespot_ffi-darwin-arm64.dylib
-554baef6b1f3521e91fee4b0d36b83502e21316eb325c09ad103667c41fa33ba  liblibrespot_ffi-darwin-x86_64.dylib
-e5f951ad120c7c915acef6cd47db5f953ab896093af03275c73c55711b20c4e2  liblibrespot_ffi-linux-aarch64.so
-dd290dd16de38eed1b1715eb1c512bf2fc3aebe78617181a170e1d850c0b8a3c  liblibrespot_ffi-linux-x86_64.so
-df2527dddc28309014d0eb0f5354040e2c3f22070c57582b0c57e4907e3b591b  librespot_ffi.dll
-40b25bfff08e2573011b2c333ccdc0e3ab00ff1191a8f5c1343f8dc216c2404e  librespot-ffi-THIRD-PARTY-NOTICES.txt
+# version: v0.1.17
+7b6d690acb14ec7d6144fcea4fda7c198e8420ac2ac9f8f284ea928698024428  liblibrespot_ffi-darwin-arm64.dylib
+4bb79658512f4ab5e1b172e799bdf3b98ed1af486c697060b2c9612436a8f333  liblibrespot_ffi-darwin-x86_64.dylib
+6f4d9918daeda104b146bc6dadd64757d9054bd021341e40a8ad6ca6fadd2d72  liblibrespot_ffi-linux-aarch64.so
+3fe2dda6c9825cf0b75403d9e3200d710ca1467ad05b0dff0629759e9134ee65  liblibrespot_ffi-linux-x86_64.so
+b6831b30719557e695c977ca058cad8cc19c66049e96cd47183496023880c86f  librespot_ffi.dll
+9b04cefc1a9a6cc99e9ab51de3e453d524a0958428e128571048e63b40527712  librespot-ffi-THIRD-PARTY-NOTICES.txt
