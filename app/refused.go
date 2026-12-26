@@ -20,7 +20,7 @@ func (a *App) checkPlayback() {
 		return
 	}
 	if refused {
-		a.noteRefused()
+		a.noteRefused(false)
 		return
 	}
 	a.mu.Lock()
@@ -28,8 +28,9 @@ func (a *App) checkPlayback() {
 	a.mu.Unlock()
 }
 
-// noteRefused tells the window. The player has stopped by itself.
-func (a *App) noteRefused() {
+// noteRefused tells the window, and whether it was a play that found out. The
+// player has stopped by itself.
+func (a *App) noteRefused(played bool) {
 	if a.soloistWanted() {
 		return // Soloist plays for it.
 	}
@@ -38,5 +39,5 @@ func (a *App) noteRefused() {
 	a.refused = true
 	a.mu.Unlock()
 	_, supported := a.soloistHome()
-	a.emitEvent(AccountRefused{Soloist: supported, Asked: supported && a.settings.Get().Playback.SoloistAsked})
+	a.emitEvent(AccountRefused{Soloist: supported, Asked: supported && a.settings.Get().Playback.SoloistAsked, Played: played})
 }

@@ -280,7 +280,7 @@ func TestSoloistIsOfferedOncePerAccount(t *testing.T) {
 		t.Skip("no Soloist for this computer")
 	}
 	asked := func() bool {
-		r.a.noteRefused()
+		r.a.noteRefused(false)
 		r.em.mu.Lock()
 		defer r.em.mu.Unlock()
 		ev, ok := r.em.events[len(r.em.events)-1].data.(AccountRefused)

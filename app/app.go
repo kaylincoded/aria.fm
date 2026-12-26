@@ -1310,7 +1310,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.noteUnsounded(payload, false)
 		a.noteUnplayable()
 	case librespot.EventAccountRefused:
-		a.noteRefused()
+		a.noteRefused(true)
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.

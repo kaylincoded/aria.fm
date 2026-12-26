@@ -81,8 +81,9 @@ type PlaybackHeld struct{}
 // (playback:refused, aria.fm-c7r6).
 //
 // Soloist is that Soloist can play for it on this computer, and Asked that
-// the listener was offered that before (aria.fm-hlxw.1).
-type AccountRefused struct{ Soloist, Asked bool }
+// the listener was offered that before (aria.fm-hlxw.1). Played is that they
+// asked for a song, and not that aria.fm looked by itself.
+type AccountRefused struct{ Soloist, Asked, Played bool }
 
 // SoloistChanged is Soloist further along, or stopped (soloist:changed).
 type SoloistChanged struct{ SoloistState }

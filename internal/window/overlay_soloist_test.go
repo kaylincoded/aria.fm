@@ -320,3 +320,42 @@ func TestRemovingSoloistAsksFirst(t *testing.T) {
 		t.Errorf("removed without a yes: %q", got)
 	}
 }
+
+// Not now was said to an offer as aria.fm started. A song that can't play
+// without it brings the setup, and not over one that is open already.
+func TestAPlayOnARefusedAccountOpensTheSetup(t *testing.T) {
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true, Asked: true})
+	if soloistSetup(r.s).open {
+		t.Fatal("opened though it was answered before, with nothing played")
+	}
+	r.e.Emit(app.AccountRefused{Soloist: true, Asked: true, Played: true})
+	settle(r.tt)
+	r.wants(t, "Play music with Soloist")
+	typeInto(t, r.tt, "Soloist key", "half")
+	r.e.Emit(app.AccountRefused{Soloist: true, Asked: true, Played: true})
+	settle(r.tt)
+	if got := soloistSetup(r.s).key; got != "half" {
+		t.Errorf("another play left %q of the key being typed", got)
+	}
+}
+
+func TestSigningOutSaysTheSoloistKeyGoesOnlyWhereThereIsOne(t *testing.T) {
+	const says = "Your Soloist key is removed too, so you'd have to set Soloist up again."
+	r := newSoloistRig(t, app.AccountRefused{Soloist: true, Asked: true})
+	for stage, want := range map[app.SoloistStage]bool{
+		"": false, app.SoloistOff: false, app.SoloistPairing: true, app.SoloistReady: true, app.SoloistFailed: true,
+	} {
+		r.at(stage, nil)
+		handled(r.s, r.tt, func() { soloistSetup(r.s).open = false; r.s.confirmSignOut = true })
+		settle(r.tt)
+		r.wants(t, "Sign out of aria.fm?")
+		if got := r.tt.HasText(says); got != want {
+			t.Errorf("%q: says the key goes %v, want %v", stage, got, want)
+		}
+		if want {
+			shot(t, r.tt, "sign-out-soloist")
+		}
+		handled(r.s, r.tt, func() { r.s.confirmSignOut = false })
+		settle(r.tt)
+	}
+}

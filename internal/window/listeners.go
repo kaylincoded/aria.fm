@@ -135,8 +135,12 @@ func listenAll() listenerTable {
 	on(t, func(e *emitter, ev app.AccountRefused, _ time.Time) {
 		s := e.s
 		switch {
-		case ev.Soloist && !ev.Asked:
-			s.openSoloist()
+		case ev.Soloist && (!ev.Asked || ev.Played):
+			// A press on play wants music, whatever was said to it before
+			// (aria.fm-hlxw.11).
+			if !soloistSetup(s).open {
+				s.openSoloist()
+			}
 			return
 		case ev.Soloist:
 			s.toastAction(refusedMessage, toastInfo, "warn", "Set up Soloist", s.openSoloist)

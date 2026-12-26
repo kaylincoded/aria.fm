@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/theme"
 )
 
@@ -33,6 +34,13 @@ func (s *Shell) signOutConfirm() {
 			textSM.on(ui.Text("Sign out of aria.fm?")).Style(style.FontWeight(500))
 		})
 		textSM.on(ui.Text("This disconnects aria.fm from Spotify and stops playback. You'll need to sign in again to play anything.")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+		// Signing out forgets the key, which is that account's. Not a word of
+		// it to who has none (aria.fm-hlxw.12).
+		f := soloistSetup(s)
+		s.loadSoloist()
+		ui.Show(s.when(func() bool { return f.st.Stage != "" && f.st.Stage != app.SoloistOff }), func() {
+			textSM.on(ui.Text("Your Soloist key is removed too, so you'd have to set Soloist up again.")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+		})
 		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 			cancel := ui.ButtonBase().Key("cancel").Style(style.Padding(6, 12, 6, 12), style.Radius(rounded)).
 				Label("Cancel").AutoFocus()

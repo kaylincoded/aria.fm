@@ -20,6 +20,19 @@ func (r *explicitRig) refusals() int {
 	return n
 }
 
+// byPlay is how many of the refusals a play found out.
+func (r *explicitRig) byPlay() int {
+	r.em.mu.Lock()
+	defer r.em.mu.Unlock()
+	n := 0
+	for _, e := range r.em.events {
+		if ev, ok := e.data.(AccountRefused); ok && ev.Played {
+			n++
+		}
+	}
+	return n
+}
+
 func TestTheAccountIsCheckedOnceItHasASession(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -38,6 +51,9 @@ func TestTheAccountIsCheckedOnceItHasASession(t *testing.T) {
 			r.a.checkPlayback()
 			if n := r.refusals(); n != c.refusals {
 				t.Errorf("the window was told %d times, want %d", n, c.refusals)
+			}
+			if n := r.byPlay(); n != 0 {
+				t.Errorf("%d of them as a play's, with nothing played", n)
 			}
 			r.a.checkPlayback()
 			if r.player.checkCalls != c.again {
@@ -68,6 +84,9 @@ func TestARefusedPlayIsSaidOnceAndHoldsNothing(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if r.refusals() != 1 || r.held() != 0 {
 		t.Errorf("told refused %d times and held %d, want 1 and 0", r.refusals(), r.held())
+	}
+	if r.byPlay() != 1 {
+		t.Error("the window was not told that a play found out")
 	}
 	if _, pause := r.player.moves(); pause != 0 {
 		t.Errorf("paused %d times", pause)
