@@ -174,7 +174,7 @@ func (s *Shell) soloistOverlay() {
 				scrim.OnClick(s.act(s.closeSoloist))
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(s.closeSoloist))
 				s.body(ui.Row()).Key("soloist-center").Style(fill, style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-					ui.Column().Key("soloist").Label("Set up Soloist").Style(
+					keepsPresses(ui.Column().Key("soloist")).Label("Set up Soloist").Style(
 						style.Width(bind(s, func() float32 { return min(480, s.winW*0.9) })),
 						style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
 						style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),

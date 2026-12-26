@@ -211,7 +211,7 @@ func (s *Shell) preferences() {
 						if sm {
 							stack = ui.Row
 						}
-						stack().Key("prefs").Label("Preferences").Style(
+						keepsPresses(stack().Key("prefs")).Label("Preferences").Style(
 							style.Width(bind(s, func() float32 { return min(720, s.winW*0.9) })),
 							style.Height(func() float32 { return min(520, c.Size().Get().Height*0.9) }),
 							style.Align(style.Stretch), style.Radius(rounded),

@@ -309,7 +309,7 @@ func (s *Shell) reportOverlay() {
 					}
 				}))
 				s.body(ui.Row()).Key("report-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-					ui.Column().Key("report").Label("Report a problem").Style(
+					keepsPresses(ui.Column().Key("report")).Label("Report a problem").Style(
 						style.Width(bind(s, func() float32 { return min(560, s.winW*0.9) })),
 						style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
 						style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),

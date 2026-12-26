@@ -339,7 +339,7 @@ func (s *Shell) clientIDOverlay() {
 				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(s.closeClientID))
 				s.body(ui.Row()).Key("client-id-center").Style(fill, style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-					ui.Column().Key("client-id").Label("Set up a Client ID").Style(
+					keepsPresses(ui.Column().Key("client-id")).Label("Set up a Client ID").Style(
 						style.Width(bind(s, func() float32 { return min(480, s.winW*0.9) })),
 						style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
 						style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),
