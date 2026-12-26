@@ -284,7 +284,11 @@ func (s *Shell) soloistKey(f *soloistForm, say func(string)) {
 			textXS.on(ui.Text("That doesn't look like a Soloist key. Copy it again from Spotify's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
 	})
-	s.soloistNote("Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify desktop app. The equalizer, volume normalization and mono audio don't work with Soloist.")
+	next := "Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify desktop app."
+	if !soloistSetup(s).st.Shaped {
+		next += " The equalizer and mono audio don't work with Soloist on this computer."
+	}
+	s.soloistNote(next)
 }
 
 // soloistBar is the download, by its bytes.

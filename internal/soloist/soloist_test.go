@@ -267,7 +267,7 @@ func next(t *testing.T, c <-chan Status) Status {
 func TestAPlayerSaysWhenItIsSignedInAndStops(t *testing.T) {
 	h, b := installed(t)
 	heard := make(chan Status, 9)
-	p, err := h.Start(t.Context(), b, "aria.fm", func(s Status) { heard <- s })
+	p, err := h.Start(t.Context(), b, "aria.fm", Options{}, func(s Status) { heard <- s })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestAPlayerSaysWhenItIsSignedInAndStops(t *testing.T) {
 
 func TestWhyAPlayerEnded(t *testing.T) {
 	h, b := installed(t)
-	p, err := h.Start(t.Context(), b, "aria.fm", func(Status) {})
+	p, err := h.Start(t.Context(), b, "aria.fm", Options{}, func(Status) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestWhyAPlayerEnded(t *testing.T) {
 		"waiting for login — connect to \"x\"\nlogged in as x\n" + strings.Repeat("playing\n", 400) + "login failed: make sure the API key is valid\n": ErrSignIn,
 		"restoring session\nlogin failed: make sure the API key is valid\n":                                                                            ErrSignIn,
 	} {
-		p, err := h.Start(t.Context(), b, "aria.fm", func(Status) {})
+		p, err := h.Start(t.Context(), b, "aria.fm", Options{}, func(Status) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -333,7 +333,7 @@ func TestWhyAPlayerEnded(t *testing.T) {
 	}
 	// The first one's files are still there, as while it runs.
 	_ = os.WriteFile(filepath.Join(h.data(), "busy"), nil, 0o600)
-	if _, err := h.Start(t.Context(), b, "aria.fm", func(Status) {}); !errors.Is(err, ErrInUse) {
+	if _, err := h.Start(t.Context(), b, "aria.fm", Options{}, func(Status) {}); !errors.Is(err, ErrInUse) {
 		t.Errorf("a second one: %v", err)
 	}
 }
@@ -356,13 +356,13 @@ func TestLive(t *testing.T) {
 	}
 	heard := make(chan Status, 9)
 	start := time.Now()
-	p, err := h.Start(t.Context(), b, "aria.fm check", func(s Status) { heard <- s })
+	p, err := h.Start(t.Context(), b, "aria.fm check", Options{}, func(s Status) { heard <- s })
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("ready in %v as %s", time.Since(start).Round(time.Millisecond), p.DeviceID)
 	t.Logf("status %+v", next(t, heard))
-	if _, err := h.Start(t.Context(), b, "aria.fm check 2", func(Status) {}); !errors.Is(err, ErrInUse) {
+	if _, err := h.Start(t.Context(), b, "aria.fm check 2", Options{}, func(Status) {}); !errors.Is(err, ErrInUse) {
 		t.Errorf("a second one: %v", err)
 	}
 	p.Stop()

@@ -57,6 +57,7 @@ func (a *App) SetEQ(enabled bool, preset string, gains []float64) error {
 // applyEQ pushes a settings EQ config into the live audio path. Disabled
 // pushes flat gains (full bypass) so stale curves never linger.
 func (a *App) applyEQ(cfg settings.EQSettings) {
+	a.shapeSoloist()
 	set := a.liveEQ
 	if set == nil {
 		if a.audio == nil {

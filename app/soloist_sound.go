@@ -1,0 +1,81 @@
+package app
+
+import (
+	"context"
+
+	"aria.fm/internal/soloist"
+	"aria.fm/internal/work"
+)
+
+// The equalizer, mono audio and normalization with Soloist (aria.fm-hlxw.4).
+// Its audio never comes through App, so the first two are done to it on its
+// way to the speakers, where the system can; the last it does itself.
+
+// soloSound is what the settings ask to be done to Soloist's audio.
+func (a *App) soloSound() soloist.Sound {
+	if a.settings == nil {
+		return soloist.Sound{}
+	}
+	s := soloist.Sound{Mono: a.settings.Get().Audio.Mono}
+	if eq := a.settings.Get().Audio.EQ; eq.Enabled {
+		s.Gains = eq.Gains
+	}
+	return s
+}
+
+// openSoloRoute makes the way Soloist's audio takes, and returns what
+// closes it. Without one Soloist plays as it is.
+func (a *App) openSoloRoute(ctx context.Context, h soloist.Home) func() {
+	r, err := h.OpenRoute(ctx, a.soloSound())
+	if err != nil {
+		playbackLog.Warn("soloist: plays without the equalizer and mono audio", "err", err)
+	}
+	a.mu.Lock()
+	a.soloRoute, a.soloRouteFailed = r, r == nil
+	a.mu.Unlock()
+	a.shapeSoloist() // the settings may have changed meanwhile
+	return func() {
+		a.mu.Lock()
+		a.soloRoute, a.soloRouteFailed = nil, false
+		a.mu.Unlock()
+		r.Close()
+	}
+}
+
+// shapeSoloist hands the settings to the route there is.
+func (a *App) shapeSoloist() {
+	a.mu.RLock()
+	r := a.soloRoute
+	a.mu.RUnlock()
+	r.Set(a.soloSound())
+}
+
+// soloLoudness is the normalization settings in Soloist's words.
+func (a *App) soloLoudness() string {
+	if a.settings == nil {
+		return "off"
+	}
+	switch p := a.settings.Get().Playback; {
+	case p.Normalisation == "" || p.Normalisation == "off":
+		return "off"
+	case p.VolumeLevel == "loud" || p.VolumeLevel == "quiet":
+		return p.VolumeLevel
+	}
+	return "normal"
+}
+
+// applySoloLoudness starts Soloist again when it runs with another
+// loudness: it takes one only as it starts. The song goes on from where it
+// was, as after any stop (soloistStopped).
+func (a *App) applySoloLoudness() {
+	want := a.soloLoudness()
+	a.mu.Lock()
+	again := a.soloAgain
+	if again == nil || a.soloLoud == want {
+		a.mu.Unlock()
+		return
+	}
+	a.soloAgain = nil
+	a.mu.Unlock()
+	work.Go(playbackLog, "applySoloLoudness", again)
+}

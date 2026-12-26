@@ -262,3 +262,21 @@ func TestAPlayWithSoloistNotFinishedShowsWhatIsLeft(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferencesSaysWhereSoloistsAudioCannotBeShaped(t *testing.T) {
+	const note = "Mono audio and the equalizer don't work with Soloist on this computer."
+	s, tt, calls := openPrefs(t, 1280, 800)
+	r := &soloistRig{s: s, tt: tt, e: &emitter{update: s.update, s: s}, calls: calls}
+	handled(s, tt, func() { s.prefs().tab = "playback" })
+	for _, c := range []struct {
+		stage  app.SoloistStage
+		shaped bool
+		want   bool
+	}{{app.SoloistOff, false, false}, {app.SoloistReady, true, false}, {app.SoloistReady, false, true}} {
+		r.at(c.stage, func(st *app.SoloistState) { st.Shaped = c.shaped })
+		if got := tt.HasText(note); got != c.want {
+			t.Errorf("%s, shaped %v: says so %v, want %v", c.stage, c.shaped, got, c.want)
+		}
+	}
+	shot(t, tt, "soloist-unshaped")
+}

@@ -130,6 +130,22 @@ func (e *Equalizer) SetGains(gains [BandCount]float64) {
 	e.cfg.Store(c)
 }
 
+// Curve is gains as SetGains takes them, one for each band and none past
+// ±MaxGainDB, with the scale that keeps what they boost from clipping. It is
+// for a filter other than this one.
+func Curve(gains []float64, sampleRate int) (bands [BandCount]float64, makeup float64) {
+	copy(bands[:], gains)
+	e := New(sampleRate)
+	e.SetGains(bands)
+	for i := range bands {
+		bands[i] = math.Max(-MaxGainDB, math.Min(MaxGainDB, bands[i]))
+	}
+	return bands, e.cfg.Load().makeup
+}
+
+// Q is every band's quality factor.
+const Q = bandQ
+
 // Active reports whether any band has non-zero gain (false = bypass).
 func (e *Equalizer) Active() bool {
 	return e.cfg.Load().active

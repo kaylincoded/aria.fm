@@ -132,9 +132,18 @@ type Player struct {
 // Device is p.DeviceID.
 func (p *Player) Device() string { return p.DeviceID }
 
+// Options is how Start has it play.
+type Options struct {
+	// Route is where its audio goes, nil for straight to the speakers.
+	Route *Route
+	// Loudness is what it evens songs out to: "off", "quiet", "normal" or
+	// "loud". It keeps the last one it was given, which "" leaves.
+	Loudness string
+}
+
 // Start runs b as the Connect device name until ctx ends or Stop. onStatus
 // hears each change, from a goroutine of its own.
-func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Status)) (*Player, error) {
+func (h Home) Start(ctx context.Context, b Build, name string, o Options, onStatus func(Status)) (*Player, error) {
 	if err := os.MkdirAll(h.data(), 0o700); err != nil {
 		return nil, fmt.Errorf("soloist: %w", err)
 	}
@@ -143,6 +152,10 @@ func (h Home) Start(ctx context.Context, b Build, name string, onStatus func(Sta
 		"--device-name", name, "--integrator-name", "aria.fm",
 		"--data-dir", h.data(), "--cache-dir", filepath.Join(h.Root, "cache"), "--cache-size", "512",
 		"--ws", "127.0.0.1:0")
+	if o.Loudness != "" {
+		cmd.Args = append(cmd.Args, "--volume-normalization", o.Loudness)
+	}
+	o.Route.take(cmd)
 	hideWindow(cmd)
 	cmd.Cancel = func() error { return interrupt(cmd.Process) }
 	cmd.WaitDelay = 3 * time.Second

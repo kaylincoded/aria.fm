@@ -21,6 +21,7 @@ import (
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/soloist"
 	"aria.fm/internal/store"
 	"aria.fm/internal/tick"
 	"aria.fm/internal/webapi"
@@ -147,7 +148,15 @@ type App struct {
 	// what the player is handed without an audio device.
 	liveEQ func(gains []float64)
 	// liveMono takes mono audio in place of audio's, as liveEQ does.
-	liveMono  func(on bool)
+	liveMono func(on bool)
+	// soloRoute is where Soloist's audio is shaped (soloist_sound.go), nil
+	// when it is not; soloRouteFailed is that it could not be made.
+	soloRoute       *soloist.Route
+	soloRouteFailed bool
+	// soloAgain stops the running Soloist for another to start at once, and
+	// soloLoud is the loudness this one was started with.
+	soloAgain func()
+	soloLoud  string
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store

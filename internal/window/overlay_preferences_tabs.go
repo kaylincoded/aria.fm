@@ -8,6 +8,7 @@ import (
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/theme"
 	"aria.fm/internal/updater"
@@ -754,6 +755,15 @@ func (s *Shell) playbackTab(p *prefs) {
 			s.prefsRow("volume-level", "Volume level",
 				"Loud for a noisy room, Quiet for a still one. Normal is what most music is mastered for.",
 				func() { s.volumeLevels(p, normalization) })
+		})
+
+		unshaped := s.when(func() bool {
+			st := soloistSetup(s).st
+			return st.Stage == app.SoloistReady && !st.Shaped
+		})
+		ui.Show(unshaped, func() {
+			textXS.on(ui.Text("Mono audio and the equalizer don't work with Soloist on this computer.")).Key("soloist-unshaped").
+				Style(mygostyle.TextColor(s.tokenAlpha(&s.k.MutedForeground, 0.9)))
 		})
 
 		s.prefsRow("mono", "Mono audio", "Plays the same sound in both ears.", func() {

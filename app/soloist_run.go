@@ -37,6 +37,8 @@ type SoloistState struct {
 	Supported bool
 	// Refused is that the account was found to be given no audio here.
 	Refused bool
+	// Shaped is whether the equalizer and mono audio work with it here.
+	Shaped bool
 	// Device is the name to look for in the service's app.
 	Device string
 	// Done and Total are the download's bytes, Total 0 while unknown.
@@ -51,6 +53,7 @@ var ErrSoloistDownload = errors.New("app: could not download Soloist")
 // Soloist is how far along it is.
 func (a *App) Soloist() SoloistState {
 	_, supported := a.soloistHome()
+	shaped := supported && soloist.CanRoute()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	st := a.soloState
@@ -58,6 +61,7 @@ func (a *App) Soloist() SoloistState {
 		st.Stage = SoloistOff
 	}
 	st.Supported, st.Refused, st.Device = supported, a.refused, connectDeviceName()
+	st.Shaped = shaped && (a.soloRoute != nil || !a.soloRouteFailed)
 	return st
 }
 
@@ -233,6 +237,7 @@ func (a *App) soloistBuild(ctx context.Context, h soloist.Home) (soloist.Build, 
 
 func (a *App) runSoloist(ctx context.Context, h soloist.Home) {
 	defer a.setStandIn(nil)
+	defer a.openSoloRoute(ctx, h)()
 	for failed := 0; ctx.Err() == nil; {
 		began := time.Now()
 		err := a.runSoloistOnce(ctx, h)
@@ -240,6 +245,9 @@ func (a *App) runSoloist(ctx context.Context, h soloist.Home) {
 			return
 		}
 		a.soloistStopped()
+		if err == nil {
+			continue // stopped to start with other settings
+		}
 		if time.Since(began) > soloistSettled {
 			failed = 0
 		}
@@ -271,7 +279,11 @@ func (a *App) runSoloistOnce(ctx context.Context, h soloist.Home) error {
 	var mu sync.Mutex
 	var p *soloist.Player
 	mu.Lock()
-	got, err := h.Start(ctx, b, connectDeviceName(), func(s soloist.Status) {
+	loudness := a.soloLoudness()
+	a.mu.RLock()
+	route := a.soloRoute
+	a.mu.RUnlock()
+	got, err := h.Start(ctx, b, connectDeviceName(), soloist.Options{Route: route, Loudness: loudness}, func(s soloist.Status) {
 		mu.Lock()
 		defer mu.Unlock()
 		if p != nil {
@@ -284,7 +296,14 @@ func (a *App) runSoloistOnce(ctx context.Context, h soloist.Home) error {
 		return err
 	}
 	playbackLog.Info("soloist: running", "version", b.Version)
+	a.mu.Lock()
+	a.soloAgain, a.soloLoud = got.Stop, loudness
+	a.mu.Unlock()
+	a.applySoloLoudness() // it may have changed meanwhile
 	err = got.Err()
+	a.mu.Lock()
+	a.soloAgain = nil
+	a.mu.Unlock()
 	mu.Lock()
 	p = nil
 	mu.Unlock()

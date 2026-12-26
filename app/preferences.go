@@ -55,6 +55,7 @@ func (a *App) SetNormalisation(mode string) error {
 	}); err != nil {
 		return err
 	}
+	a.applySoloLoudness()
 	if a.applyNormalisation() {
 		return nil
 	}
@@ -104,6 +105,7 @@ func (a *App) SetVolumeLevel(level string) error {
 	}); err != nil {
 		return err
 	}
+	a.applySoloLoudness()
 	// The zero mode is off: there is nothing to apply the level to.
 	if a.normalisationPreference().Mode == 0 || a.applyNormalisation() {
 		return nil
@@ -125,6 +127,7 @@ func (a *App) SetMonoAudio(on bool) error {
 
 // applyMono hands the choice to the audio output.
 func (a *App) applyMono(on bool) {
+	a.shapeSoloist()
 	switch {
 	case a.liveMono != nil:
 		a.liveMono(on)
