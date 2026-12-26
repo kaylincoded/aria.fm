@@ -145,7 +145,7 @@ func TestAWrongClientIDAndAFailedSignInSaySo(t *testing.T) {
 		err  error
 		want string
 	}{
-		{app.ErrClientID, "That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page."},
+		{app.ErrClientID, "That isn't a Client ID. They usually have 32 characters, and this has 3."},
 		{fmt.Errorf("auth: bind: %w", portTaken(t)), "which signing in needs. Close it and try again."},
 		{errors.New("spotify denied: access_denied"), "Could not sign in"},
 	} {
@@ -332,7 +332,7 @@ func TestACopiedClientIDFillsItselfIn(t *testing.T) {
 	if f.id != testClientID {
 		t.Errorf("the field holds %q", f.id)
 	}
-	showsAll(t, tt, "Got it from your clipboard. Now sign in.")
+	showsAll(t, tt, "Got it from your clipboard, and it's a real one. Now sign in.")
 	shot(t, tt, "client-id-picked")
 	if clip.copy(tt, secret); f.id != testClientID {
 		t.Error("the secret took the Client ID's place")
@@ -383,9 +383,9 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 	s.b.(*fixture).conn.clientIDCheck = func(id string) (bool, error) {
 		<-hold
 		switch id {
-		case testClientID:
+		case testClientID, "NewShape-01":
 			return true, nil
-		case secret:
+		case secret, testClientID[:31]:
 			return false, nil
 		}
 		return false, errors.New("no answer")
@@ -403,7 +403,7 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 	shot(t, tt, "client-id-check-asking")
 	close(hold)
 	settle(tt)
-	if f.check != clientIDMissing || tt.HasText("Got it from your clipboard. Now sign in.") {
+	if f.check != clientIDMissing || tt.HasText("Got it from your clipboard, and it's a real one. Now sign in.") {
 		t.Errorf("a secret: %v, %q", f.check, tt.Texts())
 	}
 	showsAll(t, tt, "No app has that Client ID. If you copied the client secret, copy the Client ID instead.")
@@ -416,11 +416,20 @@ func TestTheFieldSaysWhetherTheClientIDExists(t *testing.T) {
 	if mark := place(t, tt, "Client ID found"); mark.Y < field.Y || mark.Y+mark.H > field.Y+field.H || mark.X+mark.W > field.X+field.W {
 		t.Errorf("the mark at %+v is not in the field at %+v", mark, field)
 	}
-	// No answer is no verdict, and too little to ask about isn't one either.
-	for _, id := range []string{"0000000000000000000000000000000a", "0123"} {
-		s.update(func() { f.id = id })
-		if settle(tt); f.check != clientIDUnknown {
-			t.Errorf("%q: %v", id, f.check)
-		}
+	// Whatever is typed or pasted is the service's to judge, the usual
+	// length or not, and no answer is no verdict.
+	for _, tc := range []struct {
+		id   string
+		want clientIDCheck
+		says string
+	}{
+		{"0000000000000000000000000000000a", clientIDNoAnswer, "aria.fm couldn't check this one. You can still try signing in."},
+		{"NewShape-01", clientIDExists, "That's a real Client ID. Now sign in."},
+		{testClientID[:31], clientIDMissing, "That isn't a Client ID. They usually have 32 characters, and this has 31."},
+		{"", clientIDUnasked, "Already have a Client ID? Paste it here."},
+	} {
+		s.update(func() { f.id = tc.id })
+		eventually(t, tt, tc.says, func() bool { return f.check == tc.want && tt.HasText(tc.says) })
 	}
+	shot(t, tt, "client-id-check-none")
 }

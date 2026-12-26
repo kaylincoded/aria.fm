@@ -166,6 +166,9 @@ func TestATurnedAwaySignInIsClearedAndNamed(t *testing.T) {
 	}
 }
 
+// oddClientID is a Client ID of a shape none has had yet.
+const oddClientID = "NewShape-01"
+
 type checkingAuth struct {
 	fakeAuth
 	asked []string
@@ -173,7 +176,7 @@ type checkingAuth struct {
 
 func (c *checkingAuth) CheckClientID(_ context.Context, id string) (bool, error) {
 	c.asked = append(c.asked, id)
-	return id == ownClientID, nil
+	return id == ownClientID || id == oddClientID, nil
 }
 
 // What can't be a Client ID isn't sent anywhere, and the rest is asked about
@@ -189,5 +192,20 @@ func TestCheckClientIDAsksOnlyAboutWhatCouldBeOne(t *testing.T) {
 	}
 	if !slices.Equal(auth.asked, []string{ownClientID}) {
 		t.Errorf("asked about %q", auth.asked)
+	}
+}
+
+// The shape is what they have all had, not what the service promises: one of
+// another shape signs in if the service knows it, and not if it doesn't.
+func TestAClientIDOfAnotherShapeIsTheServicesToJudge(t *testing.T) {
+	for id, want := range map[string]error{oddClientID: nil, "Unheard-of": ErrClientID} {
+		a, _, _ := ownClientApp(t, &sdk.CompleteSignInResponse{Account: &sdk.Account{}})
+		a.auth = &checkingAuth{}
+		if err := a.SignInWithClientID(id); !errors.Is(err, want) {
+			t.Errorf("%q: %v, want %v", id, err, want)
+		}
+		if want == nil && a.OwnClientID() != id {
+			t.Errorf("kept %q", a.OwnClientID())
+		}
 	}
 }

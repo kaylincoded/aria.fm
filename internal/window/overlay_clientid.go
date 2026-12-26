@@ -2,9 +2,12 @@ package window
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -37,7 +40,8 @@ const (
 type clientIDCheck int
 
 const (
-	clientIDUnknown clientIDCheck = iota // too short to ask, or no answer
+	clientIDUnasked clientIDCheck = iota
+	clientIDNoAnswer
 	clientIDAsking
 	clientIDExists
 	clientIDMissing
@@ -163,21 +167,40 @@ func (s *Shell) pickClientID() {
 	s.checkClientID()
 }
 
+// clientIDPause is how long a field that doesn't hold the usual 32 characters
+// is left before it is asked about: it may still be being typed.
+const clientIDPause = 700 * time.Millisecond
+
 // checkClientID asks the service about the id in the field, once for each.
+// It asks about any shape: the usual one isn't promised, so only the
+// clipboard is held to it, where a miss costs a paste.
 func (s *Shell) checkClientID() {
 	f := clientIDSetup(s)
-	id := strings.ToLower(strings.TrimSpace(f.id))
+	id := strings.TrimSpace(f.id)
 	if id == f.checked {
 		return
 	}
-	f.checked, f.check = id, clientIDUnknown
+	f.checked, f.check = id, clientIDUnasked
+	// What was said was said of another one.
+	f.wrong, f.fault = false, nil
 	switch {
-	case len(id) < 32:
-		return
-	case !clientIDShape.MatchString(id):
-		f.check = clientIDMissing
-		return
+	case id == "":
+	case clientIDShape.MatchString(strings.ToLower(id)):
+		s.askClientID(id)
+	default:
+		background(func() {
+			time.Sleep(clientIDPause)
+			s.update(func() {
+				if f.open && f.checked == id {
+					s.askClientID(id)
+				}
+			})
+		})
 	}
+}
+
+func (s *Shell) askClientID(id string) {
+	f := clientIDSetup(s)
 	f.check = clientIDAsking
 	background(func() {
 		known, err := s.b.CheckClientID(id)
@@ -188,7 +211,7 @@ func (s *Shell) checkClientID() {
 			switch {
 			case f.checked != id:
 			case err != nil:
-				f.check = clientIDUnknown
+				f.check = clientIDNoAnswer
 			case known:
 				f.check = clientIDExists
 			default:
@@ -196,6 +219,38 @@ func (s *Shell) checkClientID() {
 			}
 		})
 	})
+}
+
+// clientIDSays is the line under the field: what stopped the last sign-in
+// with the id in it, or else what the service says of it.
+func (s *Shell) clientIDSays(f *clientIDForm) (line string, ink *style.Color) {
+	k := &s.k
+	id := strings.TrimSpace(f.id)
+	missing := "No app has that Client ID. If you copied the client secret, copy the Client ID instead."
+	if n := utf8.RuneCountInString(id); n != 32 {
+		missing = fmt.Sprintf("That isn't a Client ID. They usually have 32 characters, and this has %d.", n)
+	}
+	switch {
+	case f.wrong:
+		return missing, &k.Destructive
+	case f.fault != nil:
+		line, _ = signInFaultCopy(f.fault)
+		return line, &k.Destructive
+	}
+	switch f.check {
+	case clientIDAsking:
+		return "Checking…", &k.MutedForeground
+	case clientIDExists:
+		if f.picked && id == f.seen {
+			return "Got it from your clipboard, and it's a real one. Now sign in.", &k.Success
+		}
+		return "That's a real Client ID. Now sign in.", &k.Success
+	case clientIDMissing:
+		return missing, &k.Destructive
+	case clientIDNoAnswer:
+		return "aria.fm couldn't check this one. You can still try signing in.", &k.MutedForeground
+	}
+	return "", nil
 }
 
 // clientIDMark is the check's mark, at the end of the field.
@@ -347,17 +402,15 @@ func (s *Shell) clientIDSteps(f *clientIDForm) {
 			s.dialogInput(textSM.on(in.Key("client-id-in").Label("Client ID"))).Style(style.Padding(8, 38, 8, 12))
 			s.clientIDMark(f)
 		})
-		ui.Show(s.when(func() bool { return f.picked && f.id == f.seen && f.check != clientIDMissing }), func() {
-			textXS.on(ui.Text("Got it from your clipboard. Now sign in.")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
-		})
-		ui.Show(s.when(func() bool { return f.check == clientIDMissing && !f.wrong && f.fault == nil }), func() {
-			textXS.on(ui.Text("No app has that Client ID. If you copied the client secret, copy the Client ID instead.")).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
-		})
-		ui.Show(s.when(func() bool { return f.wrong }), func() {
-			textXS.on(ui.Text("That doesn't look like a Client ID. It's 32 letters and numbers, on your app's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
-		})
-		ui.Show(s.when(func() bool { return f.fault != nil }), func() {
-			textXS.on(ui.Text(s.text(func() string { line, _ := signInFaultCopy(f.fault); return line }))).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
+		type said struct {
+			line string
+			ink  *style.Color
+		}
+		ui.DynamicOn(bind(s, func() said { line, ink := s.clientIDSays(f); return said{line, ink} }), func(is said) {
+			if is.line == "" {
+				return
+			}
+			textXS.on(ui.Text(is.line)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return *is.ink })))
 		})
 	})
 	textSM.on(ui.Text("Don't have one? Make it here:")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))

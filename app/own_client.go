@@ -25,7 +25,21 @@ var ErrSignInCanceled = errors.New("sign-in canceled")
 // sign-in stopped at the first consent and left nothing behind.
 var ErrNotRegistered = errors.New("this account can't use the Client ID it signed in with")
 
-var clientIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
+// clientIDShape is every Client ID seen so far. The service doesn't promise
+// it, so nothing is turned down for being another shape without asking.
+var (
+	clientIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	clientIDChars = regexp.MustCompile(`^[0-9A-Za-z_-]{1,128}$`)
+)
+
+// tidyClientID is id as it is used: the usual ones are written in lowercase.
+func tidyClientID(id string) string {
+	id = strings.TrimSpace(id)
+	if low := strings.ToLower(id); clientIDShape.MatchString(low) {
+		return low
+	}
+	return id
+}
 
 // clientIDSetter is an authenticator that can ask with a listener's own id.
 type clientIDSetter interface{ SetClientID(id string) }
@@ -38,8 +52,8 @@ type clientIDChecker interface {
 // CheckClientID is whether the service knows id as some app's Client ID. It
 // says nothing of whose, and an error is no answer either way.
 func (a *App) CheckClientID(id string) (bool, error) {
-	id = strings.ToLower(strings.TrimSpace(id))
-	if !clientIDShape.MatchString(id) {
+	id = tidyClientID(id)
+	if !clientIDChars.MatchString(id) {
 		return false, nil
 	}
 	c, ok := a.auth.(clientIDChecker)
@@ -65,9 +79,11 @@ func (a *App) OwnClientID() string {
 // browser opens, so a sign-in the service stops leaves nothing to type again.
 // "" goes back to aria.fm's own.
 func (a *App) SignInWithClientID(id string) error {
-	id = strings.ToLower(strings.TrimSpace(id))
+	id = tidyClientID(id)
 	if id != "" && !clientIDShape.MatchString(id) {
-		return ErrClientID
+		if known, err := a.CheckClientID(id); err != nil || !known {
+			return ErrClientID
+		}
 	}
 	a.CancelSignIn()
 	if a.settings != nil {
