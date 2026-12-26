@@ -119,7 +119,8 @@ func (s *Shell) run(name string, fn func() error) {
 	})
 }
 
-// do is run with a toast for the failure, prefixed as formatError does.
+// do is run with a toast for the failure, prefixed as formatError does, or
+// what playFailed shows in its place.
 func (s *Shell) do(name, failMsg string, fn func() error) {
 	epoch := s.epoch
 	background(func() {
@@ -129,7 +130,7 @@ func (s *Shell) do(name, failMsg string, fn func() error) {
 				// The session that made the call: one that has ended
 				// toasts over nobody (aria.fm-i24e.33).
 				if s.epoch == epoch {
-					s.toast(formatError(err, failMsg), toastError, "")
+					s.playFailed(err, failMsg)
 				}
 			})
 		}

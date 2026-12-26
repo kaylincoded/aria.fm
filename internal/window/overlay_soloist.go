@@ -3,6 +3,7 @@ package window
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -10,6 +11,7 @@ import (
 	"aria.fm/app"
 	"aria.fm/internal/soloist"
 	"aria.fm/internal/theme"
+	"aria.fm/internal/webapi"
 )
 
 func init() { registerOverlay("soloist", (*Shell).soloistOverlay) }
@@ -32,6 +34,8 @@ type soloistForm struct {
 	// a failed setup going back to it, and wrong that it cannot be a key.
 	key          string
 	again, wrong bool
+	// hid is that it was closed while it waited to be picked.
+	hid bool
 }
 
 func soloistSetup(s *Shell) *soloistForm {
@@ -61,6 +65,7 @@ func (s *Shell) closeSoloist() {
 		return
 	}
 	skipped := f.step() == app.SoloistOff
+	f.hid = f.step() == app.SoloistPairing
 	f.open, f.key, f.again, f.wrong = false, "", false, false
 	if skipped {
 		background(func() { logQuiet("SkipSoloist", s.b.SkipSoloist()) })
@@ -100,11 +105,44 @@ func (f *soloistForm) refused() bool {
 // back for another if it was closed.
 func (s *Shell) soloistMoved(st app.SoloistState) {
 	f := soloistSetup(s)
-	was := f.refused()
+	was, wasRefused := f.st.Stage, f.refused()
 	f.st = st
-	if f.refused() && !was && !f.open {
+	switch {
+	case f.open:
+	case f.refused() && !wasRefused:
 		s.openSoloist()
+	case st.Stage == app.SoloistOff:
+		f.hid = false
+	case st.Stage == app.SoloistPairing && was != st.Stage && !f.hid && !s.preferencesOpen:
+		// Left at this step when aria.fm was last closed, or on the way to
+		// it; Preferences has a row for it. One that was picked before is here
+		// too, until it has signed in.
+		background(func() {
+			time.Sleep(soloistSignsIn)
+			s.update(func() {
+				if f.st.Stage == app.SoloistPairing && !f.open && !f.hid && !s.preferencesOpen {
+					s.openSoloist()
+				}
+			})
+		})
 	}
+}
+
+// soloistSignsIn is how long one that was picked before has to sign in.
+var soloistSignsIn = 5 * time.Second
+
+// playFailed says why something didn't play. With no device to play on and
+// Soloist not set up to the end, that is why, and waiting doesn't help.
+func (s *Shell) playFailed(err error, prefix string) {
+	f := soloistSetup(s)
+	if errors.Is(err, webapi.ErrNoActiveDevice) {
+		switch f.st.Stage {
+		case app.SoloistGetting, app.SoloistStarting, app.SoloistPairing, app.SoloistFailed:
+			s.openSoloist()
+			return
+		}
+	}
+	s.toast(formatError(err, prefix), toastError, "")
 }
 
 // soloistProblem is why it failed, for the listener.

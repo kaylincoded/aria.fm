@@ -9,6 +9,7 @@ import (
 
 	"aria.fm/app"
 	"aria.fm/internal/soloist"
+	"aria.fm/internal/webapi"
 )
 
 // soloistRig is the window of an account given no audio, with Soloist to
@@ -197,5 +198,67 @@ func TestARefusedSoloistKeyIsAskedForAgain(t *testing.T) {
 	r.at(app.SoloistFailed, refused)
 	if r.tt.HasText(says) {
 		t.Error("asked again after Not now")
+	}
+}
+
+// soloistInUse is an account that set Soloist up before aria.fm was opened.
+func soloistInUse(t *testing.T) *soloistRig {
+	t.Helper()
+	was := soloistSignsIn
+	soloistSignsIn = 30 * time.Millisecond
+	t.Cleanup(func() { soloistSignsIn = was })
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	return &soloistRig{s: s, tt: tt, e: &emitter{update: s.update, s: s}, calls: calls}
+}
+
+// Left waiting to be picked, the setup comes back when aria.fm is opened
+// again. One that signs in by itself shows nothing.
+func TestAnUnfinishedSoloistSetupComesBack(t *testing.T) {
+	r := soloistInUse(t)
+	r.at(app.SoloistStarting, nil)
+	r.at(app.SoloistPairing, nil)
+	eventually(t, r.tt, "the setup is open", func() bool { return r.tt.HasText("Waiting for you to choose it…") })
+	tap(t, r.tt, "Continue in the background")
+	r.at(app.SoloistStarting, nil)
+	r.at(app.SoloistPairing, nil)
+	alive(r.tt, 100*time.Millisecond)
+	if soloistSetup(r.s).open {
+		t.Error("it is back after it was closed")
+	}
+}
+
+func TestASoloistThatSignsInByItselfShowsNothing(t *testing.T) {
+	r := soloistInUse(t)
+	soloistSignsIn = 200 * time.Millisecond
+	st := app.SoloistState{Supported: true, Refused: true}
+	for _, st.Stage = range []app.SoloistStage{app.SoloistStarting, app.SoloistPairing, app.SoloistReady} {
+		r.e.Emit(app.SoloistChanged{SoloistState: st})
+	}
+	alive(r.tt, 350*time.Millisecond)
+	if soloistSetup(r.s).open {
+		t.Errorf("the setup is open: %q", r.tt.Texts())
+	}
+}
+
+// Play with nothing to play on goes to the step that is left; with Soloist
+// ready, or not in use, it is the device that is slow to show up.
+func TestAPlayWithSoloistNotFinishedShowsWhatIsLeft(t *testing.T) {
+	slow := formatError(webapi.ErrNoActiveDevice, "")
+	for stage, wants := range map[app.SoloistStage]string{
+		app.SoloistPairing: "Waiting for you to choose it…",
+		app.SoloistFailed:  "Soloist didn't start",
+		app.SoloistReady:   slow,
+		app.SoloistOff:     slow,
+	} {
+		r := soloistInUse(t)
+		soloistSignsIn = time.Hour
+		r.s.b.(*fixture).solo = app.SoloistState{Stage: stage, Supported: true, Refused: true}
+		soloistSetup(r.s).st = r.s.b.(*fixture).solo
+		r.s.update(func() { r.s.quietFailure("play", webapi.ErrNoActiveDevice) })
+		settle(r.tt)
+		r.wants(t, wants)
+		if wants != slow && r.tt.HasText(slow) {
+			t.Errorf("%s: and told to wait", stage)
+		}
 	}
 }
