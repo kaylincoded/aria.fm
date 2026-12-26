@@ -38,6 +38,11 @@
 
 **v0.10.0 is the current release.** You need **Spotify Premium**.
 
+> **Not open to everyone yet.** Spotify limits how many people can sign in to a hobby
+> project like this one, and each account has to be added by hand. If yours hasn't been,
+> aria.fm will install but stop at sign-in. We're working on letting you sign in with
+> your own Spotify Client ID instead.
+
 | | |
 |---|---|
 | **Arch** | `yay -S aria-fm-bin` |

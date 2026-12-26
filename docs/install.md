@@ -2,6 +2,11 @@
 
 You need a Spotify **Premium** account, because librespot's playback path requires one.
 
+> **Not every account can sign in yet.** aria.fm is in Spotify's tier for hobby projects,
+> which allows only a few users, and each one has to be added by hand. Any other account
+> gets "This account isn't set up for aria.fm yet" after signing in. We're working on
+> letting you sign in with a Client ID you register with Spotify yourself.
+
 <p align="center">
   <a href="#arch-linux"><img alt="Arch Linux" src="https://img.shields.io/badge/Arch-AUR-1793d1?style=flat-square&logo=archlinux&logoColor=white" /></a>
   <a href="#fedora"><img alt="Fedora" src="https://img.shields.io/badge/Fedora-COPR-51a2da?style=flat-square&logo=fedora&logoColor=white" /></a>
