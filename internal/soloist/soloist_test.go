@@ -66,7 +66,7 @@ setup-api-key*) cat > "$d/key"; echo "$all" > "$d/key-args"; exit 0;;
 esac
 case "$all" in ctl*) echo "$all" >> "$d/told"; exit 0;; esac
 [ -e "$d/busy" ] && { echo 'Error: another session is running for data directory "x".'; exit 1; }
-echo "$all" > "$d/args"; echo device-1 > "$d/.device_id"; echo 1 > "$d/ws.port"; echo $$ > "$d/soloist.pid"
+echo "$all" > "$d/args"; echo "$PIPEWIRE_PROPS" > "$d/props"; echo device-1 > "$d/.device_id"; echo 1 > "$d/ws.port"; echo $$ > "$d/soloist.pid"
 trap 'exit 0' INT
 while :; do [ -e "$d/say" ] && { mv "$d/say" "$d/said"; cat "$d/said"; }; [ -e "$d/exit" ] && exit $(cat "$d/exit"); sleep 0.02; done
 `, built.Unix())

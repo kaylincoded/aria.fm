@@ -19,8 +19,12 @@ func TestTheProgramPlaysIntoTheRoute(t *testing.T) {
 	}
 	p.Stop()
 	args, _ := os.ReadFile(filepath.Join(h.data(), "args"))
-	if !strings.Contains(string(args), "--volume-normalization quiet --audio-device eq-1") {
+	if !strings.Contains(string(args), "--volume-normalization quiet") {
 		t.Errorf("started with %s", args)
+	}
+	props, _ := os.ReadFile(filepath.Join(h.data(), "props"))
+	if !strings.Contains(string(props), "target.object = eq-1 ") {
+		t.Errorf("its stream's properties are %s", props)
 	}
 }
 

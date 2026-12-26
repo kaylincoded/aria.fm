@@ -111,10 +111,10 @@ func (r *Route) take(cmd *exec.Cmd) {
 	if r == nil {
 		return
 	}
-	cmd.Args = append(cmd.Args, "--audio-device", r.name)
-	// Its own stream stays out of the sound settings, where the route's is
+	// Named in the stream's properties, not with --audio-device: the program
+	// passes over an output of a class that sound settings don't show. Its own stream stays out of the sound settings, where the route's is
 	// the one to show: a level set there is heard after the equalizer.
-	cmd.Env = append(cmd.Environ(), "PIPEWIRE_PROPS={ media.class = Stream/Output/Audio/Internal }")
+	cmd.Env = append(cmd.Environ(), "PIPEWIRE_PROPS={ media.class = Stream/Output/Audio/Internal target.object = "+r.name+" }")
 }
 
 func (r *Route) sound() Sound {
