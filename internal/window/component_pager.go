@@ -102,6 +102,10 @@ func (s *Shell) refreshTopUnless(stale func() bool) {
 			}
 			p.total = page.Total
 			p.rev++
+			// The filter's and the palette's copy, if one has been read.
+			if _, ok := peek[[]types.SavedTrack](s, "user:tracks"); ok {
+				addSaved(s, "user:tracks", page.Items, savedTrackID)
+			}
 		})
 		return nil
 	})
