@@ -72,6 +72,7 @@ func newTwoAccountShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *twoAccount
 	discardUpdates()
 	b := &twoAccounts{flaky: &flaky{fixture: newFixture(), down: map[string]bool{}, n: map[string]int{}}}
 	b.calls = make(chan string, 64)
+	b.conn.clientID = testClientID
 	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s

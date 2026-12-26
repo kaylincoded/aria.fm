@@ -80,7 +80,7 @@ func signedOutShell(t *testing.T, w int, err error) (*Shell, *ui.Tester, *fixtur
 	t.Helper()
 	f := newFixture()
 	f.calls = make(chan string, 64)
-	f.conn.signInErr = err
+	f.conn.signInErr, f.conn.clientID = err, testClientID
 	s, tt := shellOverBackend(t, f, w, 800, func(s *Shell) { s.acct.signedIn = false })
 	signIns := func() int {
 		n := 0

@@ -34,6 +34,15 @@ func clickOn(t *testing.T, tt *ui.Tester, label string) {
 	settle(tt)
 }
 
+// newcomer is the sign-in stage before there is a Client ID.
+func newcomer(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
+	t.Helper()
+	s, tt, calls := newTestShell(t, w, h, true)
+	s.acct.signedIn = false
+	settle(tt)
+	return s, tt, calls
+}
+
 func typeClientID(t *testing.T, tt *ui.Tester, id string) {
 	t.Helper()
 	clickOn(t, tt, "Client ID")
@@ -60,11 +69,11 @@ func TestTheSetupGivesTheProvidersRedirectURI(t *testing.T) {
 }
 
 func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
-	s, tt, calls := signedOut(t, 1280, 800)
+	s, tt, calls := newcomer(t, 1280, 800)
 	f := s.b.(*fixture)
 	f.conn.clientIDWait = make(chan struct{})
 	shot(t, tt, "client-id-stage")
-	clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+	clickOn(t, tt, signInPrimary)
 	showsAll(t, tt, "Register aria.fm with Spotify", clientIDRedirect, "developer.spotify.com/dashboard/create")
 	shot(t, tt, "client-id-steps")
 	clickOn(t, tt, "Copy redirect URI")
@@ -94,11 +103,11 @@ func TestAStrangerSignsInWithTheirOwnClientID(t *testing.T) {
 // A page that shows an error never comes back: the way out is here, with
 // what was typed still in the field.
 func TestABrowserThatNeverComesBackCanBeLeft(t *testing.T) {
-	s, tt, calls := signedOut(t, 1280, 800)
+	s, tt, calls := newcomer(t, 1280, 800)
 	f := s.b.(*fixture)
 	f.conn.clientIDWait = make(chan struct{})
 	f.conn.clientIDErr = app.ErrSignInCanceled
-	clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+	clickOn(t, tt, signInPrimary)
 	typeClientID(t, tt, testClientID)
 	toTheBrowser(t, tt)
 	if err := tt.Click("Go back"); err != nil {
@@ -140,9 +149,9 @@ func TestAWrongClientIDAndAFailedSignInSaySo(t *testing.T) {
 		{fmt.Errorf("auth: bind: %w", portTaken(t)), "which signing in needs. Close it and try again."},
 		{errors.New("spotify denied: access_denied"), "Could not sign in"},
 	} {
-		s, tt, _ := signedOut(t, 1280, 800)
+		s, tt, _ := newcomer(t, 1280, 800)
 		s.b.(*fixture).conn.clientIDErr = tc.err
-		clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+		clickOn(t, tt, signInPrimary)
 		typeClientID(t, tt, "abc")
 		clickOn(t, tt, "Sign in")
 		eventually(t, tt, tc.want, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), tc.want) })
@@ -197,7 +206,7 @@ func TestABlockedAccountIsLedToTheSetup(t *testing.T) {
 }
 
 func TestPreferencesChangesTheClientID(t *testing.T) {
-	s, tt, calls := newTestShell(t, 1280, 800, false)
+	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.b.(*fixture).conn.clientID = testClientID
 	s.update(func() { s.preferencesOpen, s.prefs().tab = true, "account" })
 	settle(tt)
@@ -205,14 +214,11 @@ func TestPreferencesChangesTheClientID(t *testing.T) {
 	shot(t, tt, "client-id-prefs")
 	clickOn(t, tt, "Change Client ID")
 	showsAll(t, tt, "Signing in with a different Client ID signs you out first.")
-	drain(calls)
-	clickOn(t, tt, "Stop using mine")
-	eventually(t, tt, "aria.fm's own again", func() bool { return slices.Contains(called(calls), "sign-in-with ") })
 }
 
 func TestTheSetupFitsASmallWindow(t *testing.T) {
-	_, tt, _ := signedOut(t, 420, 560)
-	clickOn(t, tt, "First time here? Register aria.fm with Spotify")
+	_, tt, _ := newcomer(t, 420, 560)
+	clickOn(t, tt, signInPrimary)
 	shot(t, tt, "client-id-steps-420")
 	b, ok := tt.Find("Sign in")
 	if !ok || b.Y+b.H > 560 || b.X+b.W > 420 {
@@ -248,5 +254,34 @@ func TestTheStageShowsTheStepsAndCanBeCanceled(t *testing.T) {
 	settle(tt)
 	if s.conn.busy || s.conn.signInFault != nil {
 		t.Errorf("busy %v, fault %v", s.conn.busy, s.conn.signInFault)
+	}
+}
+
+// The big button never sends a newcomer to the browser: what they would
+// agree to there, twice, can't let them in. Nothing else on the stage does.
+func TestContinueStartsAtTheSetupWithoutAClientID(t *testing.T) {
+	_, tt, calls := newcomer(t, 1280, 800)
+	showsAll(t, tt, signInFirst)
+	if tt.HasText("Change your Client ID") {
+		t.Error("there is no Client ID to change")
+	}
+	drain(calls)
+	clickOn(t, tt, signInPrimary)
+	showsAll(t, tt, clientIDRedirect)
+	if got := called(calls); len(got) != 0 {
+		t.Errorf("called %q", got)
+	}
+}
+
+// Turned away in the browser, the listener is at the setup, told why.
+func TestATurnedAwaySignInOpensTheSetup(t *testing.T) {
+	s, tt, _ := signedOut(t, 1280, 800)
+	s.b.(*fixture).conn.signInErr = app.ErrNotRegistered
+	clickOn(t, tt, signInPrimary)
+	want := "That Client ID belongs to a different Spotify account."
+	eventually(t, tt, want, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), want) })
+	shot(t, tt, "client-id-turned-away")
+	if s.conn.busy || s.acct.signedIn || clientIDSetup(s).id != testClientID {
+		t.Errorf("busy %v, signed in %v, field %q", s.conn.busy, s.acct.signedIn, clientIDSetup(s).id)
 	}
 }

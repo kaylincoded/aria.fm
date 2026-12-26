@@ -148,3 +148,20 @@ func (f *steppedSignIn) CompleteSignIn(context.Context, *sdk.CompleteSignInReque
 func (f *steppedSignIn) BeginSignIn(context.Context, *sdk.BeginSignInRequest) (*sdk.BeginSignInResponse, error) {
 	return &sdk.BeginSignInResponse{FlowId: "flow", Step: &sdk.BeginSignInResponse_OpenUrl{OpenUrl: "https://consent/1"}}, nil
 }
+
+type awayError struct{}
+
+func (awayError) Error() string       { return "not on the list" }
+func (awayError) NotRegistered() bool { return true }
+
+// An account that is turned away leaves no half a sign-in behind.
+func TestATurnedAwaySignInIsClearedAndNamed(t *testing.T) {
+	role := &fakeSignIn{first: "https://consent/1", pollErr: awayError{}}
+	a, _ := signInApp(t, role)
+	if err := a.SignIn(); !errors.Is(err, ErrNotRegistered) {
+		t.Errorf("SignIn = %v", err)
+	}
+	if role.signOuts != 1 {
+		t.Errorf("%d sign-outs, want the first grant cleared once", role.signOuts)
+	}
+}

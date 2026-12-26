@@ -64,6 +64,14 @@ poll:
 		})
 		if err != nil {
 			sessionLog.Warn("SignIn failed", "err", err)
+			var away interface{ NotRegistered() bool }
+			if errors.As(err, &away) && away.NotRegistered() {
+				// Its first grant is in, and good for nothing.
+				if _, err := a.signIn.SignOut(a.ctx, &sdk.SignOutRequest{}); err != nil {
+					sessionLog.Warn("turned-away sign-in: clearing its grant", "err", err)
+				}
+				return ErrNotRegistered
+			}
 			return err
 		}
 		if resp.GetAccount() != nil {

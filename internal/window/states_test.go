@@ -28,10 +28,12 @@ func quiet(t *testing.T, calls chan string, msg string) {
 }
 
 // signedOut hands back a shell showing the signed-out stage, which the
-// fixture's loadFixture otherwise signs in.
+// fixture's loadFixture otherwise signs in, to a listener with a Client ID
+// of their own: without one the button starts at the setup (newcomer).
 func signedOut(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, true)
+	s.b.(*fixture).conn.clientID = testClientID
 	s.acct.signedIn = false
 	settle(tt)
 	return s, tt, calls

@@ -88,7 +88,8 @@ func (s *Shell) cancelClientID() {
 	background(s.b.CancelSignIn)
 }
 
-// signInWithClientID signs in with id, or with aria.fm's own for "".
+// signInWithClientID signs in with id. Nothing offers aria.fm's own: the
+// service lets five accounts at most through it.
 func (s *Shell) signInWithClientID(id string) {
 	f := clientIDSetup(s)
 	f.try++
@@ -179,9 +180,6 @@ func (s *Shell) clientIDStep(f *clientIDForm, waiting bool) {
 			plain("client-id-cancel", "Go back", s.cancelClientID)
 			return
 		}
-		ui.Show(s.when(func() bool { return f.saved != "" }), func() {
-			plain("client-id-default", "Stop using mine", func() { f.id = ""; s.signInWithClientID("") })
-		})
 		plain("client-id-later", "Not now", s.closeClientID)
 		s.primaryButton("client-id-go", "Sign in", textXS, roundFull, func() bool { return f.id == "" }).OnClick(s.act(func() { s.signInWithClientID(f.id) }))
 	})
@@ -300,19 +298,14 @@ func (s *Shell) signInSteps() {
 	})
 }
 
-// clientIDLink is the sign-in stage's way into the setup. While a sign-in is
-// out in the browser its line has the steps instead, and the way back from a
-// page that was closed.
+// clientIDLink is the line under the sign-in button: the way back to the
+// setup once there is a Client ID, which the button itself starts at until
+// there is. While a sign-in is out in the browser it has the steps instead,
+// and the way back from a page that was closed.
 func (s *Shell) clientIDLink() {
 	f := clientIDSetup(s)
 	k := &s.k
 	s.loadClientID()
-	label := s.text(func() string {
-		if f.saved != "" {
-			return "Using your own Client ID. Change it"
-		}
-		return "First time here? Register aria.fm with Spotify"
-	})
 	ui.Show(s.when(func() bool { return s.conn.busy }), func() {
 		ui.Row().Key("sign-in-progress").Style(style.Height(18), style.Margin(8, 0, 0, 0), style.Gap(16), style.Align(style.Center)).Children(func() {
 			s.signInSteps()
@@ -320,14 +313,18 @@ func (s *Shell) clientIDLink() {
 			c.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) }, func() style.Color { return k.Foreground }))
 			c.OnClick(s.act(func() { background(s.b.CancelSignIn) })).Children(func() { textXS.on(ui.Text("Cancel")).Style(style.Underline(true)) })
 		})
-	}, func() { s.clientIDOpener(label) })
-}
-
-func (s *Shell) clientIDOpener(label func() string) {
-	k := &s.k
-	b := ui.ButtonBase().Key("client-id-open").Label(label).Style(style.AlignSelf(style.Start), style.Height(18), style.Margin(8, 0, 0, 0))
-	b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }, func() style.Color { return k.Foreground }))
-	b.OnClick(s.act(s.openClientID)).Children(func() {
-		textXS.on(ui.Text(label)).Style(style.LineHeight(1.5), style.Underline(true))
+	}, func() {
+		// Its height is there before the Client ID is known, so the button
+		// over it stays put.
+		ui.Row().Key("client-id-line").Style(style.Height(18), style.Margin(8, 0, 0, 0)).Children(func() {
+			ui.Show(s.when(func() bool { return f.saved != "" }), func() {
+				const label = "Change your Client ID"
+				b := ui.ButtonBase().Key("client-id-open").Label(label)
+				b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }, func() style.Color { return k.Foreground }))
+				b.OnClick(s.act(s.openClientID)).Children(func() {
+					textXS.on(ui.Text(label)).Style(style.LineHeight(1.5), style.Underline(true))
+				})
+			})
+		})
 	})
 }

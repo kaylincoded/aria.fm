@@ -20,6 +20,10 @@ var ErrClientID = errors.New("that isn't a Client ID")
 // ErrSignInCanceled is a sign-in the listener gave up on, or replaced.
 var ErrSignInCanceled = errors.New("sign-in canceled")
 
+// ErrNotRegistered is an account the Client ID in use doesn't let in. The
+// sign-in stopped at the first consent and left nothing behind.
+var ErrNotRegistered = errors.New("this account can't use the Client ID it signed in with")
+
 var clientIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // clientIDSetter is an authenticator that can ask with a listener's own id.

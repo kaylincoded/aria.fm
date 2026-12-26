@@ -30,6 +30,8 @@ const (
 	signInSub      = "You'll need a Spotify Premium account."
 	signInPrimary  = "Continue with Spotify"
 	signInFine     = "Opens in your browser."
+	// signInFirst is the fine print until there is a Client ID to use.
+	signInFirst = "There's a one-time setup first. It takes a few minutes."
 )
 
 // signInStage is one composed surface with no app chrome, since a disabled
@@ -66,7 +68,7 @@ func (s *Shell) signInStage() {
 					// taking the column's width.
 					busy := s.when(func() bool { return s.conn.busy })
 					b := ui.ButtonBase().Key("sign-in").Label(signInPrimary).Disabled(busy).DimDisabled(false)
-					b.OnClick(s.act(s.signIn))
+					b.OnClick(s.act(s.startSignIn))
 					b.Style(style.Height(bandH), style.Padding(0, 20, 0, 18), style.Radius(roundFull), style.AlignSelf(style.Start),
 						s.chromeFill(func() style.Color { return k.Primary }, func() style.Color { return k.PrimaryHover }),
 						style.Opacity(bind(s, func() float32 { return dim(s.conn.busy, 0.4) }))).Children(func() {
@@ -75,7 +77,12 @@ func (s *Shell) signInStage() {
 							textSM.on(ui.Text(signInPrimary)).Style(style.FontWeight(500), style.LetterSpacing(-0.01*textSM.px), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
 						})
 					})
-					textXS.on(ui.Text(signInFine)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
+					textXS.on(ui.Text(s.text(func() string {
+						if clientIDSetup(s).saved == "" {
+							return signInFirst
+						}
+						return signInFine
+					}))).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
 					s.clientIDLink()
 					s.signInFault(bind(s, func() float32 { return min(col, s.winW-2*stageGutter(s.winW)) }))
 				})
@@ -421,6 +428,32 @@ func (s *Shell) blockedState() string {
 // A sign-in that fails says why on the stage it was asked from, not in a
 // toast over it (aria.fm-0hrx.23): the line stands until the next sign-in
 // starts.
+// startSignIn is Continue with Spotify. Almost no account can use aria.fm's
+// own registration, so without a Client ID it starts at the setup: signing in
+// first meant two consents to be turned away, and the same two again after
+// (aria.fm-gq6v).
+func (s *Shell) startSignIn() {
+	if clientIDSetup(s).saved != "" {
+		s.signIn()
+		return
+	}
+	// Or none that the stage has heard of yet.
+	background(func() {
+		id := s.b.OwnClientID()
+		s.update(func() {
+			clientIDSetup(s).saved = id
+			switch {
+			case s.conn.busy:
+			case id == "":
+				s.openClientID()
+			default:
+				s.signIn()
+			}
+		})
+	})
+}
+
+// signIn signs in with the Client ID in use.
 func (s *Shell) signIn() {
 	s.conn.busy, s.conn.signInFault = true, nil
 	clientIDSetup(s).done = 0
@@ -436,6 +469,9 @@ func (s *Shell) signIn() {
 			case err == nil:
 				s.acct.signedIn = true
 			case errors.Is(err, app.ErrSignInCanceled):
+			case errors.Is(err, app.ErrNotRegistered):
+				s.openClientID()
+				clientIDSetup(s).fault = err
 			case s.epoch == epoch:
 				s.conn.signInFault = err
 			}
