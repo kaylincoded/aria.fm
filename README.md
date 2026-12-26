@@ -68,7 +68,8 @@ Start with the [architecture](docs/architecture.md) or the
 [development guide](docs/development-guide.md).
 
 aria.fm is developed on [GitLab](https://gitlab.com/cmdly/aria.fm). The GitHub copy is a
-mirror, so please open issues and merge requests on GitLab.
+mirror, so please open issues and merge requests on GitLab. No GitLab account? Report a
+problem at [report.aria.fm](https://report.aria.fm/) instead.
 
 [MIT licensed](LICENSE), with third-party licenses in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Not affiliated with Spotify.
