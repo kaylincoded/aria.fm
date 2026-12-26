@@ -24,6 +24,37 @@ React/TypeScript frontend talking to a loopback sidecar (`cmd/aria-server`).
 The UI was ported from that TSX 1:1, and the release asset names still follow
 the ones electron-builder gave them so installs in the field keep updating.
 
+## At a glance
+
+```mermaid
+flowchart TB
+    subgraph proc["aria.fm · one Go process"]
+        ui["Native UI<br/>internal/window (MyGo ui)"]
+        core["app.App<br/>transport · library · playlists<br/>lyrics · radio · settings"]
+    end
+
+    lib["librespot 0.8<br/>Rust cdylib, in-process"]
+    ap["Spotify access point<br/>audio + Spirc"]
+    api["Spotify Web API"]
+
+    ui -->|"method calls"| core
+    core -.->|"events, on the UI thread"| ui
+    core -->|"purego FFI"| lib
+    core -->|"HTTPS"| api
+    lib <-->|"TLS"| ap
+```
+
+Which path a transport command takes is one decision:
+
+```mermaid
+flowchart LR
+    cmd(["play · pause · seek<br/>next · prev · volume"]) --> gate{"app.localActive"}
+    gate -->|"aria.fm owns playback"| spirc["Spirc command channel<br/>through the FFI shim"]
+    gate -->|"a phone or another<br/>client owns it"| web["Spotify Web API<br/>/v1/me/player/*"]
+    spirc --> fast(["tens of milliseconds"])
+    web --> slow(["a network round-trip"])
+```
+
 ## Component map
 
 ```
@@ -417,6 +448,23 @@ gates listed in `AGENTS.md` and cross-compiles darwin amd64/arm64 and windows
 amd64.
 
 ## Build & packaging
+
+```mermaid
+flowchart LR
+    ffi["librespot-ffi cdylib<br/>pinned in librespot-ffi.version"] --> build
+    src["cmd/aria.fm + app + internal"] --> build["mygo build<br/>(scripts/package-native.sh)"]
+
+    build --> tar["tar.gz"]
+    build --> appimage["AppImage"]
+    build --> deb[".deb"]
+    build --> nsis["NSIS .exe"]
+    build --> dmg["dmg + zip<br/>(signed, notarized)"]
+
+    tar --> aur["AUR"]
+    tar --> copr["RPM · COPR"]
+    tar --> flatpak["Flatpak"]
+    deb --> apt["aria.fm/apt"]
+```
 
 `task dev` stages the cdylib, builds `build/bin/aria.fm` from `./cmd/aria.fm`
 and runs it (`task dev VERSION=v0.7.4` links a version in). Releases are

@@ -204,7 +204,7 @@ Both also run in CI on every push, for the reason in step 12.
 
 ```bash
 $EDITOR docs/releases/<tag>.md        # e.g. docs/releases/v0.9.0.md
-$EDITOR README.md                     # the compact changelog entry, too
+$EDITOR docs/release-history.md       # the compact changelog entry, too
 ```
 
 Format and section vocabulary: `docs/releases/README.md`. Optional YAML
