@@ -29,6 +29,11 @@
 - **The rest of it.** Synced lyrics, song credits, radio from any track, and media keys.
 
 <p align="center">
+  <img src="docs/demo-search.webp" alt="Opening search and typing bohemian, which finds Bohemian Rhapsody by Queen" width="49%" />
+  <img src="docs/demo-devices.webp" alt="Opening the devices list and moving the song to the kitchen speaker" width="49%" />
+</p>
+
+<p align="center">
   <img src="docs/stats.webp" alt="The Stats page at All time: 159,571 minutes and 52,727 plays, with the top artists, tracks and albums" width="900" />
 </p>
 
