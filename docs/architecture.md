@@ -5,7 +5,7 @@
 ## Executive summary
 
 aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI, `internal/window`,
-is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.15): no webview, no
+is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.16): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
 directly and receives App's events, typed (`app/events.go`), through an
 `app.Emitter` that hands each one to its listener on the window's main
@@ -105,7 +105,7 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    afterwards whether one is held, so the app cannot log it
    (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
    devices, these are the ways it happens.
-   Read from MyGo v1.0.0-beta.15's `single_instance.go` (with
+   Read from MyGo v1.0.0-beta.16's `single_instance.go` (with
    `single_instance_unix.go` and `single_instance_windows.go`), which since
    v0.9.2 locks a file rather than a socket (aria.fm-c8do) and since the
    1.0 betas keeps both in a folder only the user can reach (aria.fm-gt8g):
