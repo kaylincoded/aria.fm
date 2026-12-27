@@ -437,3 +437,87 @@ func TestProcessS16LEDoesNotClipOnABoostedPreset(t *testing.T) {
 			worst.Name, railed)
 	}
 }
+
+// Soloist's route hands over samples as numbers around ±1 (aria.fm-hlxw.4).
+// They come out as the 16-bit ones do, left and right apart.
+func TestFloatSamplesAreFilteredAsTheIntegerOnes(t *testing.T) {
+	gains := [BandCount]float64{6, 0, 0, -4, 0, 9, 0, 0, 0, 3}
+	ints, floats := New(testRate), New(testRate)
+	ints.SetGains(gains)
+	floats.SetGains(gains)
+	buf := sineBuf(1000, 0.5, 0.25)
+	for f := 0; f < len(buf)/4; f++ { // the right channel at half the left
+		v := int16(binary.LittleEndian.Uint16(buf[f*4+2:]))
+		binary.LittleEndian.PutUint16(buf[f*4+2:], uint16(v/2))
+	}
+	samples := make([]float32, len(buf)/2)
+	for i := range samples {
+		samples[i] = float32(int16(binary.LittleEndian.Uint16(buf[i*2:]))) / 32768
+	}
+	ints.ProcessS16LE(buf)
+	floats.ProcessFloat32(samples)
+	for i, got := range samples {
+		want := float64(int16(binary.LittleEndian.Uint16(buf[i*2:])))
+		if math.Abs(float64(got)*32768-want) > 1 {
+			t.Fatalf("sample %d = %.2f, want %.0f as the integers have it", i, got*32768, want)
+		}
+	}
+}
+
+func TestFloatSamplesPassAFlatCurveAndAreNotClamped(t *testing.T) {
+	e := New(testRate)
+	flat := []float32{0.25, -0.5, 1.5, -1.5}
+	e.ProcessFloat32(flat)
+	if flat[0] != 0.25 || flat[1] != -0.5 || flat[2] != 1.5 || flat[3] != -1.5 {
+		t.Errorf("a flat curve changed the samples: %v", flat)
+	}
+	e.SetGains([BandCount]float64{-3})
+	loud := make([]float32, 2*testRate)
+	for i := range loud {
+		loud[i] = 1.5 * float32(math.Sin(2*math.Pi*8000*float64(i/2)/testRate))
+	}
+	e.ProcessFloat32(loud)
+	peak := float32(0)
+	for _, v := range loud[testRate:] {
+		peak = max(peak, v)
+	}
+	if peak < 1.4 {
+		t.Errorf("a sample past 1 was cut to %.2f", peak)
+	}
+}
+
+func TestCurveIsWhatSetGainsTakes(t *testing.T) {
+	bands, makeup := Curve([]float64{MaxGainDB + 5, -MaxGainDB - 5, 3}, testRate)
+	want := [BandCount]float64{MaxGainDB, -MaxGainDB, 3}
+	if bands != want {
+		t.Errorf("bands = %v, want %v", bands, want)
+	}
+	e := New(testRate)
+	e.SetGains(want)
+	if own := e.cfg.Load().makeup; makeup != own || makeup >= 1 {
+		t.Errorf("makeup = %v, want this filter's own %v, below 1", makeup, own)
+	}
+	if _, flat := Curve(nil, testRate); flat != 1 {
+		t.Errorf("no gains: makeup = %v, want 1", flat)
+	}
+}
+
+// After a seek the filter starts as new: nothing of the old sound is left.
+func TestResetForgetsTheSoundBefore(t *testing.T) {
+	e := New(testRate)
+	e.SetGains([BandCount]float64{12})
+	e.ProcessS16LE(sineBuf(31.25, 0.8, 0.1))
+	silence := make([]float32, 64)
+	e.ProcessFloat32(silence)
+	if silence[0] == 0 {
+		t.Fatal("nothing was ringing, so this proves nothing")
+	}
+	e.Reset()
+	clear(silence)
+	e.ProcessFloat32(silence)
+	for i, v := range silence {
+		if v != 0 {
+			t.Fatalf("sample %d = %v after a reset, want silence", i, v)
+		}
+	}
+}
