@@ -92,41 +92,39 @@ func TestSoloistIsTurnedDownWhileItsAudioIsPlayedForIt(t *testing.T) {
 	says := func(v int) { s.Volume = v; r.a.onSoloist(r.solo, s) }
 
 	r.a.noteSoloQuiet(true)
-	sent("it is turned down", "volume 12")
-	says(12)
+	sent("it is turned down", "volume 1")
+	says(1)
 	is("turned down", 40)
 
 	later()
 	says(65)
 	is("set on a phone", 65)
-	sent("it is turned down again", "volume 12")
-	says(12)
+	sent("it is turned down again", "volume 1")
+	says(1)
 	is("after that", 65)
 
-	// Below that it goes along, and what it says of a volume it was given on
-	// the way is not a phone's.
+	// At 0 it goes along, and what it says late of the volume before is not a
+	// phone's.
 	set := func(v int) {
 		if err := r.a.SetVolume(v); err != nil {
 			t.Fatal(err)
 		}
 	}
-	set(5)
-	sent("it goes along", "volume 5")
 	set(0)
 	sent("it is silent", "volume 0")
-	says(5)
-	is("told late of the way there", 0)
+	says(1)
+	is("told late of the volume before", 0)
 	says(0)
 	set(65)
-	sent("it is back", "volume 12")
-	says(12)
+	sent("it is back", "volume 1")
+	says(1)
 	is("back", 65)
 
 	later()
 	r.a.noteSoloQuiet(false)
 	sent("it is turned up again", "volume 65")
 	says(65)
-	says(12)
+	says(1)
 	is("told late that it was down", 65)
 	sent("it is not left there", "volume 65")
 }

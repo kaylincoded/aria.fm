@@ -64,12 +64,10 @@ type (
 		count uint32
 		first audioBuffer
 	}
-	// queueBuffer is the beginning of AudioQueueBuffer.
-	queueBuffer struct {
-		capacity uint32
-		data     unsafe.Pointer
-		size     uint32
-	}
+	// component is AudioComponentDescription.
+	component struct{ kind, sub, maker, _, _ uint32 }
+	// renderer is AURenderCallbackStruct.
+	renderer struct{ proc, context uintptr }
 )
 
 func fourCC(s string) uint32 {
@@ -97,13 +95,13 @@ var ca struct {
 	destroyIO        func(audioID, uintptr) int32
 	start, stop      func(audioID, uintptr) int32
 
-	newQueue     func(*streamFormat, uintptr, uintptr, uintptr, uintptr, uint32, *uintptr) int32
-	allocate     func(uintptr, uint32, *unsafe.Pointer) int32
-	enqueue      func(uintptr, unsafe.Pointer, uint32, uintptr) int32
-	startQueue   func(uintptr, uintptr) int32
-	pauseQueue   func(uintptr) int32
-	stopQueue    func(uintptr, bool) int32
-	disposeQueue func(uintptr, bool) int32
+	findUnit    func(uintptr, *component) uintptr
+	newUnit     func(uintptr, *uintptr) int32
+	disposeUnit func(uintptr) int32
+	setUnit     func(unit uintptr, property, scope, element uint32, data unsafe.Pointer, size uint32) int32
+	initUnit    func(uintptr) int32
+	startUnit   func(uintptr) int32
+	stopUnit    func(uintptr) int32
 
 	capture, render uintptr
 }
@@ -131,8 +129,8 @@ var CanRoute = sync.OnceValue(func() bool {
 		purego.RegisterLibFunc(fn, audio, name)
 	}
 	for name, fn := range map[string]any{
-		"AudioQueueNewOutput": &ca.newQueue, "AudioQueueAllocateBuffer": &ca.allocate, "AudioQueueEnqueueBuffer": &ca.enqueue,
-		"AudioQueueStart": &ca.startQueue, "AudioQueuePause": &ca.pauseQueue, "AudioQueueStop": &ca.stopQueue, "AudioQueueDispose": &ca.disposeQueue,
+		"AudioComponentFindNext": &ca.findUnit, "AudioComponentInstanceNew": &ca.newUnit, "AudioComponentInstanceDispose": &ca.disposeUnit,
+		"AudioUnitSetProperty": &ca.setUnit, "AudioUnitInitialize": &ca.initUnit, "AudioOutputUnitStart": &ca.startUnit, "AudioOutputUnitStop": &ca.stopUnit,
 	} {
 		purego.RegisterLibFunc(fn, box, name)
 	}
@@ -143,18 +141,17 @@ var CanRoute = sync.OnceValue(func() bool {
 		}
 		return 0
 	})
-	ca.render = purego.NewCallback(func(_, queue uintptr, b *queueBuffer) {
-		out := unsafe.Slice((*float32)(b.data), b.capacity/4)
-		t := live.Load()
-		if t == nil {
-			clear(out)
-		} else {
+	ca.render = purego.NewCallback(func(_, _, _ uintptr, _, _ uint32, to *bufferList) uintptr {
+		if to == nil || to.count != 1 || to.first.data == nil {
+			return 0
+		}
+		out := unsafe.Slice((*float32)(to.first.data), to.first.bytes/4)
+		if t := live.Load(); t != nil {
 			t.out.fill(out)
+		} else {
+			clear(out)
 		}
-		b.size = b.capacity
-		if status := ca.enqueue(queue, unsafe.Pointer(b), 0, 0); status != 0 && t != nil {
-			t.failed.Store(status)
-		}
+		return 0
 	})
 	return true
 })
@@ -235,8 +232,8 @@ const (
 	// its audio is taken as it is, and how long it may stay down with nobody
 	// playing its audio for it.
 	routeQuiet = 2 * time.Second
-	// silentVolume is the most at which the program plays nothing at all.
-	silentVolume = 10
+	// routeFrames is how much audio is taken and played at a time.
+	routeFrames = 256
 )
 
 // keep makes, looks after and ends the tap.
@@ -273,8 +270,8 @@ func (r *Route) keep(ctx context.Context) {
 		r.mu.Lock()
 		want, pid, playing, source, volume := r.want, r.pid, r.playing, r.source, r.volume
 		r.mu.Unlock()
-		// Silence at such a volume says nothing about the listener's permission.
-		playing = playing && source > silentVolume
+		// Silence at 0 says nothing about the listener's permission.
+		playing = playing && source > 0
 		now := time.Now()
 		if pid == 0 || want.plain() {
 			t.close()
@@ -367,7 +364,7 @@ type tap struct {
 	at              pair
 	description     objc.ID
 	id, device      audioID
-	io, queue       uintptr
+	io, unit        uintptr
 	running         bool
 	idleSince       time.Time
 	checked         time.Time
@@ -377,7 +374,6 @@ type tap struct {
 	mono    atomic.Bool
 	heard   atomic.Bool // audio came through
 	through atomic.Bool // it is we who play it
-	failed  atomic.Int32
 	scratch [2048]float32
 	level   level
 	out     playout
@@ -559,36 +555,43 @@ func (t *tap) open(s Sound) (err error) {
 		return err
 	}
 
-	// The queue plays to the default output, whichever that is.
-	out := streamFormat{rate: t.format.rate, id: t.format.id, flags: t.format.flags, packetBytes: 8, packetFrames: 1, frameBytes: 8, channels: 2, bits: 32}
-	if err := caErr("play", ca.newQueue(&out, ca.render, 0, 0, 0, 0, &t.queue)); err != nil {
+	// Whoever records the whole computer gets the original too, very quiet
+	// and this much earlier: close enough, the two are one sound and not an
+	// echo. The sizes are this program's alone.
+	frames := uint32(routeFrames)
+	at := address{fourCC("fsiz"), fourCC("glob"), 0}
+	ca.set(t.device, &at, 0, nil, 4, unsafe.Pointer(&frames))
+
+	// The default output, whichever that is.
+	found := ca.findUnit(0, &component{kind: fourCC("auou"), sub: fourCC("def "), maker: fourCC("appl")})
+	if found == 0 {
+		return errors.New("soloist: no output to play to")
+	}
+	if err := caErr("play", ca.newUnit(found, &t.unit)); err != nil {
 		return err
 	}
-	bytes := uint32(out.rate/100) * 8
-	for range 3 {
-		var b unsafe.Pointer
-		if err := caErr("play", ca.allocate(t.queue, bytes, &b)); err != nil {
-			return err
-		}
-		q := (*queueBuffer)(b)
-		clear(unsafe.Slice((*byte)(q.data), bytes))
-		q.size = bytes
-		if err := caErr("play", ca.enqueue(t.queue, b, 0, 0)); err != nil {
-			return err
-		}
+	out := streamFormat{rate: t.format.rate, id: t.format.id, flags: t.format.flags, packetBytes: 8, packetFrames: 1, frameBytes: 8, channels: 2, bits: 32}
+	from := renderer{proc: ca.render}
+	const global, input, unitFormat, unitRender = 0, 1, 8, 23
+	ca.setUnit(t.unit, fourCC("fsiz"), global, 0, unsafe.Pointer(&frames), 4)
+	if err := errors.Join(
+		caErr("play", ca.setUnit(t.unit, unitFormat, input, 0, unsafe.Pointer(&out), uint32(unsafe.Sizeof(out)))),
+		caErr("play", ca.setUnit(t.unit, unitRender, input, 0, unsafe.Pointer(&from), uint32(unsafe.Sizeof(from)))),
+		caErr("play", ca.initUnit(t.unit))); err != nil {
+		return err
 	}
 	return t.run()
 }
 
 func (t *tap) run() error {
 	t.running, t.idleSince = true, time.Time{}
-	return errors.Join(caErr("read", ca.start(t.device, t.io)), caErr("play", ca.startQueue(t.queue, 0)))
+	return errors.Join(caErr("read", ca.start(t.device, t.io)), caErr("play", ca.startUnit(t.unit)))
 }
 
 func (t *tap) rest() {
 	t.running = false
 	ca.stop(t.device, t.io)
-	ca.pauseQueue(t.queue)
+	ca.stopUnit(t.unit)
 }
 
 func (t *tap) close() {
@@ -599,9 +602,12 @@ func (t *tap) close() {
 		ca.stop(t.device, t.io)
 		ca.destroyIO(t.device, t.io)
 	}
-	if t.queue != 0 {
-		ca.stopQueue(t.queue, true)
-		ca.disposeQueue(t.queue, true)
+	if t.unit != 0 {
+		ca.stopUnit(t.unit)
+		ca.disposeUnit(t.unit)
+	}
+	if t.through.Load() {
+		log.Info("the equalizer lets go of the audio", "gaps", t.out.gaps.Load())
 	}
 	live.CompareAndSwap(t, nil)
 	if t.device != 0 {
@@ -656,9 +662,6 @@ func (t *tap) shape(s Sound) {
 // tend silences the program once its audio is in hand and it is down, and
 // rests while it has none to give.
 func (t *tap) tend(now time.Time, down bool) error {
-	if status := t.failed.Load(); status != 0 {
-		return caErr("play", status)
-	}
 	if t.heard.Load() && down && !t.through.Load() {
 		t.description.Send(objc.RegisterName("setMuteBehavior:"), muteWhileTapped)
 		at := address{fourCC("tdsc"), fourCC("glob"), 0}

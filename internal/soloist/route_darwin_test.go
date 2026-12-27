@@ -118,12 +118,12 @@ func TestLiveRoute(t *testing.T) {
 	near("left", l-l0, 20*math.Log10(0.75))
 	near("right", rr-l, 0)
 
-	// Taken at half volume, it is brought up by 18 dB; at 12 the tone would
-	// be louder than a song can be, and is kept back.
+	// Taken at half volume, it is brought up; at the least the tone would be
+	// louder than a song can be, and is kept back.
 	r.Volume(50, 100)
 	time.Sleep(time.Second)
 	up, _ := measure("said to be at half", pid)
-	near("left", up-l, 60*math.Log10(2))
+	near("left", up-l, -20*math.Log10(float64(volumeGain(50))))
 	r.Volume(QuietVolume, 100)
 	time.Sleep(time.Second)
 	if up, _ = measure("said to be quiet", pid); up > -100 {

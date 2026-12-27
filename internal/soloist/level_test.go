@@ -54,3 +54,28 @@ func TestASourceTurnedUpUnannouncedIsNotBroughtUpToo(t *testing.T) {
 		t.Errorf("never came back: %v", got)
 	}
 }
+
+func TestEveryVolumeButNoneIsHeardAndComesBackAsItWas(t *testing.T) {
+	v := volumes{on: true}
+	last := 0
+	for l := range 101 {
+		own := v.own(l)
+		if l > 0 && own < macLowest || own < last || l == 0 && own != 0 || l == 100 && own != 100 {
+			t.Errorf("%d is given as %d, after %d", l, own, last)
+		}
+		last = own
+		if got := v.listeners(own); got != l {
+			t.Errorf("%d came back as %d", l, got)
+		}
+	}
+	fresh := volumes{on: true}
+	for own := 1; own <= 100; own++ {
+		if l := fresh.listeners(own); l < 1 || macVolume(l) < own || own >= macLowest && macVolume(l) != own {
+			t.Errorf("%d from elsewhere is taken for %d", own, l)
+		}
+	}
+	var same volumes
+	if same.own(5) != 5 || same.listeners(5) != 5 {
+		t.Error("changed where the two are one")
+	}
+}

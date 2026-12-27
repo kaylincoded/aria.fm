@@ -124,6 +124,7 @@ type Player struct {
 	DeviceID string
 
 	exe, data string
+	volumes   volumes
 	done      chan struct{}
 	err       error
 	stop      context.CancelFunc
@@ -167,7 +168,7 @@ func (h Home) Start(ctx context.Context, b Build, name string, o Options, onStat
 	}
 
 	o.Route.follow(cmd.Process.Pid)
-	p := &Player{exe: h.path(b), data: h.data(), done: make(chan struct{}), stop: stop}
+	p := &Player{volumes: volumes{on: runtime.GOOS == "darwin"}, exe: h.path(b), data: h.data(), done: make(chan struct{}), stop: stop}
 	go func() {
 		err := cmd.Wait()
 		o.Route.follow(0)
@@ -205,7 +206,16 @@ func (h Home) Start(ctx context.Context, b Build, name string, o Options, onStat
 			return nil, errors.New("soloist: started and never became ready")
 		}
 	}
-	go h.watch(ctx, b, onStatus)
+	go h.watch(ctx, b, func(s Status) {
+		own := s.Volume
+		s.Volume = p.volumes.listeners(own)
+		if p.volumes.on && own > 0 && own < macLowest {
+			// Turned down to where it is silent, by somebody who did not ask
+			// for silence.
+			go func() { _ = p.SetVolume(s.Volume) }()
+		}
+		onStatus(s)
+	})
 	return p, nil
 }
 
@@ -325,12 +335,14 @@ func set[T any](to *T, from *T) {
 
 // The transport. Each returns once the program has taken the command.
 
-func (p *Player) Play() error                 { return p.ctl("play") }
-func (p *Player) Pause() error                { return p.ctl("pause") }
-func (p *Player) Next() error                 { return p.ctl("next") }
-func (p *Player) Prev() error                 { return p.ctl("prev") }
-func (p *Player) Seek(positionMs int) error   { return p.ctl("seek", strconv.Itoa(max(positionMs, 0))) }
-func (p *Player) SetVolume(percent int) error { return p.ctl("volume", strconv.Itoa(percent)) }
+func (p *Player) Play() error               { return p.ctl("play") }
+func (p *Player) Pause() error              { return p.ctl("pause") }
+func (p *Player) Next() error               { return p.ctl("next") }
+func (p *Player) Prev() error               { return p.ctl("prev") }
+func (p *Player) Seek(positionMs int) error { return p.ctl("seek", strconv.Itoa(max(positionMs, 0))) }
+func (p *Player) SetVolume(percent int) error {
+	return p.ctl("volume", strconv.Itoa(p.volumes.own(percent)))
+}
 
 // Activate makes it the device that plays, silently.
 func (p *Player) Activate() error { return p.ctl("activate") }

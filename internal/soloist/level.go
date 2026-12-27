@@ -5,20 +5,69 @@ import (
 	"sync/atomic"
 )
 
-// QuietVolume is what the program's own volume is while aria.fm plays its
-// audio for it. The system silences the original at the speakers and nowhere
-// else: whatever records the whole computer, as screen sharing does, gets it
-// along with ours, and the song sounded twice (aria.fm-hlxw.9). At 12 the
-// original is 55 dB down, and made up again it differs from the full one by
-// less than a thousandth. A listener who wants less than that gets it from
-// the program itself, or the original would go on at a volume of 0.
-const QuietVolume = 12
+// QuietVolume is what the program is given while aria.fm plays its audio for
+// it: the least it plays at. The system silences the original at the speakers
+// and nowhere else: whatever records the whole computer, as screen sharing
+// does, gets it along with ours, and the song sounded twice (aria.fm-hlxw.9).
+// The original is 57 dB down then, and made up again it differs from the
+// full one by less than a thousandth.
+const QuietVolume = 1
 
-// volumeGain is what the program makes of a volume on macOS, measured at
-// nine of them from 11 to 100.
+// macLowest is the lowest of its own volumes the program plays at on macOS.
+// Below it is silence.
+const macLowest = 11
+
+// macVolume is the program's own volume for the listener's: its silent part
+// is left out, so that every volume but 0 can be heard.
+func macVolume(percent int) int {
+	if percent <= 0 {
+		return 0
+	}
+	return macLowest + (min(percent, 100)-1)*(100-macLowest)/99
+}
+
+// macListeners is the listener's volume for the program's own. Some of the
+// listener's share one; this is the least.
+func macListeners(own int) int {
+	for v := range 100 {
+		if macVolume(v) >= own {
+			return v
+		}
+	}
+	return 100
+}
+
+// volumeGain is what the program makes of a listener's volume on macOS: its
+// own cubed, measured at nine of them.
 func volumeGain(percent int) float32 {
-	v := float32(min(max(percent, 0), 100)) / 100
+	v := float32(macVolume(percent)) / 100
 	return v * v * v
+}
+
+// volumes goes between the listener's volume and the program's own, where
+// they differ, and remembers which of the listener's each was.
+type volumes struct {
+	on    bool
+	asked [101]atomic.Int32
+}
+
+func (v *volumes) own(listeners int) int {
+	if !v.on {
+		return listeners
+	}
+	own := macVolume(listeners)
+	v.asked[own].Store(int32(listeners))
+	return own
+}
+
+func (v *volumes) listeners(own int) int {
+	if !v.on || own <= 0 || own > 100 {
+		return own
+	}
+	if l := v.asked[own].Load(); l != 0 {
+		return int(l)
+	}
+	return macListeners(own)
 }
 
 const (

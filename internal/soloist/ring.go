@@ -47,6 +47,7 @@ func (r *ring) drop(keep int) {
 type playout struct {
 	ring
 	going bool
+	gaps  atomic.Int32
 }
 
 // fill writes the next of it to out, and silence where there is none.
@@ -59,10 +60,12 @@ func (p *playout) fill(out []float32) {
 	if p.going {
 		p.drop(4 * hand) // far behind: catch up rather than stay late
 		n = p.pop(out)
-		p.going = n == len(out)
+		if p.going = n == len(out); !p.going {
+			p.gaps.Add(1)
+		}
 	}
 	clear(out[n:])
 }
 
 // playoutHand is how many samples are kept in hand, both sides counted.
-const playoutHand = 2 * 1024
+const playoutHand = 2 * 384
