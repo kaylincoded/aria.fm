@@ -555,7 +555,7 @@ const lostPlayWindow = 20 * time.Second
 // naming an album as the context of the similar songs it adds after it, and
 // a play that asks the album for one of those starts the album over, so such
 // a song is resumed in its own album (aria.fm-hlxw.6). Playlists have the
-// same trouble, but the state does not say what is on one.
+// same trouble, but the state does not say what is on one; see resumeSong.
 func resumeContext(st *types.PlaybackState) *types.PlaybackContext {
 	pc := st.Context
 	if pc == nil || pc.Type != "album" || st.Item == nil {
@@ -611,7 +611,11 @@ func (a *App) resumeAfterReconnect() {
 	// deregistration (aria.fm-siet), so a resume can target a device that
 	// isn't registered yet, which playWithRecovery waits out. It also clears
 	// playerStopped before the request (aria.fm-bq4w).
-	if err := a.playWithRetry(opts); err != nil {
+	play := a.resumeSong
+	if snap.replay != nil {
+		play = a.playWithRetry
+	}
+	if err := play(opts); err != nil {
 		sessionLog.Warn("resume after reconnect", "err", err)
 		return
 	}

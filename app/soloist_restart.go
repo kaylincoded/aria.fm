@@ -129,7 +129,7 @@ func (a *App) resumeOnSoloist() {
 			playbackLog.Warn("soloist: back, but not in the device list; the song stays paused")
 			return
 		}
-		if err := a.playWithRetry(opts); err != nil {
+		if err := a.resumeSong(opts); err != nil {
 			playbackLog.Warn("soloist: go on with the song", "err", err)
 		}
 	})

@@ -115,6 +115,11 @@ type playbackTrack struct {
 	// yet. A session that drops in between replays it after the reconnect
 	// (aria.fm-llxm.2).
 	unplayed *issuedPlay
+	// resuming is the resume whose song is yet to start, resumeNext one about
+	// to be issued, and loadedTrack and loadedName the song the player has
+	// (resume_song.go).
+	resuming, resumeNext    *resumeCheck
+	loadedTrack, loadedName string
 	// elsewhere is the device the last poll found the sound on, when that
 	// is not this one (devices.go, aria.fm-0hrx.5). Guarded by mu.
 	elsewhere *types.Device
