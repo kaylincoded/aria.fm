@@ -25,6 +25,8 @@ var sessionKeeps = map[string]bool{
 	featureSlot("zoom"):       true,
 	featureSlot("hint-prefs"): true,
 	featureSlot("whats-new"):  true,
+	// The setup signs out before it signs in (aria.fm-gq6v).
+	featureSlot("client-id"): true,
 }
 
 // featureSlot is the key featureState keeps name's state under.

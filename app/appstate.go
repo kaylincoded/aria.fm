@@ -1,9 +1,12 @@
 package app
 
 import (
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"aria.fm/internal/radio"
+	"aria.fm/internal/soloist"
 	"aria.fm/pkg/types"
 )
 
@@ -51,8 +54,32 @@ type playbackTrack struct {
 	// unplayableRun is how many songs in a row the player library could
 	// not load (unplayable.go, aria.fm-onez).
 	unplayableRun int
-	lastTrackURI  string
-	ariaDeviceID  string
+	// playbackProven is that the account can play here: a song has, or the
+	// check said so (refused.go).
+	playbackProven bool
+	// soloLast is what Soloist last said, and soloStateAt when it last went
+	// from one state to another (soloist.go). Guarded by mu.
+	soloLast    soloist.Status
+	soloStateAt time.Time
+	// soloPlayed is whether this Soloist has played yet: until then what it
+	// says is what an earlier one saved. soloSeek is the play it still has to
+	// be moved to the position of, and soloResume the song an earlier one was
+	// playing when it stopped. Both nil for none (soloist_restart.go).
+	soloPlayed bool
+	soloSeek   *soloSpot
+	soloResume *issuedPlay
+	// soloState is what the window shows of it (soloist_run.go), and refused
+	// that the account gets no audio here. Guarded by mu.
+	soloState SoloistState
+	refused   bool
+	// soloStop ends the running Soloist, nil while there is none. Guarded by mu.
+	soloStop func()
+	// soloVolumeMu is held while Soloist is given a volume, and
+	// soloVolumeAgain asks whoever holds it to give one more.
+	soloVolumeMu    sync.Mutex
+	soloVolumeAgain atomic.Bool
+	lastTrackURI    string
+	ariaDeviceID    string
 	// cloudActive is whether Spotify reports a live playback session on THIS
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.

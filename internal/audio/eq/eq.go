@@ -130,6 +130,22 @@ func (e *Equalizer) SetGains(gains [BandCount]float64) {
 	e.cfg.Store(c)
 }
 
+// Curve is gains as SetGains takes them, one for each band and none past
+// ±MaxGainDB, with the scale that keeps what they boost from clipping. It is
+// for a filter other than this one.
+func Curve(gains []float64, sampleRate int) (bands [BandCount]float64, makeup float64) {
+	copy(bands[:], gains)
+	e := New(sampleRate)
+	e.SetGains(bands)
+	for i := range bands {
+		bands[i] = math.Max(-MaxGainDB, math.Min(MaxGainDB, bands[i]))
+	}
+	return bands, e.cfg.Load().makeup
+}
+
+// Q is every band's quality factor.
+const Q = bandQ
+
 // Active reports whether any band has non-zero gain (false = bypass).
 func (e *Equalizer) Active() bool {
 	return e.cfg.Load().active
@@ -275,4 +291,17 @@ func clamp16(v float64) int16 {
 // state can't thump into fresh PCM. Coefficients are unchanged.
 func (e *Equalizer) Reset() {
 	e.state = [2][BandCount]biquadState{}
+}
+
+// ProcessFloat32 is ProcessS16LE for samples as numbers around ±1, which are
+// not clamped.
+func (e *Equalizer) ProcessFloat32(buf []float32) {
+	c := e.cfg.Load()
+	if !c.active {
+		return
+	}
+	for i := 0; i+1 < len(buf); i += 2 {
+		buf[i] = float32(e.run(c, 0, float64(buf[i])) * c.makeup)
+		buf[i+1] = float32(e.run(c, 1, float64(buf[i+1])) * c.makeup)
+	}
 }

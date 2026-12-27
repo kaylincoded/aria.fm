@@ -79,11 +79,11 @@ type playlistAPI interface {
 	GetMyPlaylistsAll(ctx context.Context) ([]types.Playlist, error)
 	GetPlaylist(ctx context.Context, id string) (*types.Playlist, error)
 	GetPlaylistTracksAll(ctx context.Context, id string, fromOffset, total int) ([]types.PlaylistTrack, error)
-	CreatePlaylist(ctx context.Context, userID, name, description string, public bool) (*types.Playlist, error)
+	CreatePlaylist(ctx context.Context, name, description string, public bool) (*types.Playlist, error)
 	ChangePlaylistDetails(ctx context.Context, playlistID, name, description string, public bool) error
 	AddTracksToPlaylist(ctx context.Context, playlistID string, uris []string) error
-	CheckUsersFollowPlaylist(ctx context.Context, playlistID string, userIDs []string) ([]bool, error)
-	FollowPlaylist(ctx context.Context, playlistID string, public bool) error
+	CheckSavedPlaylist(ctx context.Context, playlistID string) (bool, error)
+	FollowPlaylist(ctx context.Context, playlistID string) error
 	UnfollowPlaylist(ctx context.Context, playlistID string) error
 }
 

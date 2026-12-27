@@ -261,8 +261,8 @@ func (f *fakeAPI) GetPlaylistTracksAll(_ context.Context, id string, fromOffset 
 	return fakeRet[[]types.PlaylistTrack](f, "GetPlaylistTracksAll", id, fromOffset, total)
 }
 
-func (f *fakeAPI) CreatePlaylist(_ context.Context, userID string, name string, description string, public bool) (*types.Playlist, error) {
-	return fakeRet[*types.Playlist](f, "CreatePlaylist", userID, name, description, public)
+func (f *fakeAPI) CreatePlaylist(_ context.Context, name string, description string, public bool) (*types.Playlist, error) {
+	return fakeRet[*types.Playlist](f, "CreatePlaylist", name, description, public)
 }
 
 func (f *fakeAPI) ChangePlaylistDetails(_ context.Context, playlistID string, name string, description string, public bool) error {
@@ -273,12 +273,12 @@ func (f *fakeAPI) AddTracksToPlaylist(_ context.Context, playlistID string, uris
 	return fakeErr(f, "AddTracksToPlaylist", playlistID, uris)
 }
 
-func (f *fakeAPI) CheckUsersFollowPlaylist(_ context.Context, playlistID string, userIDs []string) ([]bool, error) {
-	return fakeRet[[]bool](f, "CheckUsersFollowPlaylist", playlistID, userIDs)
+func (f *fakeAPI) CheckSavedPlaylist(_ context.Context, playlistID string) (bool, error) {
+	return fakeRet[bool](f, "CheckSavedPlaylist", playlistID)
 }
 
-func (f *fakeAPI) FollowPlaylist(_ context.Context, playlistID string, public bool) error {
-	return fakeErr(f, "FollowPlaylist", playlistID, public)
+func (f *fakeAPI) FollowPlaylist(_ context.Context, playlistID string) error {
+	return fakeErr(f, "FollowPlaylist", playlistID)
 }
 
 func (f *fakeAPI) UnfollowPlaylist(_ context.Context, playlistID string) error {

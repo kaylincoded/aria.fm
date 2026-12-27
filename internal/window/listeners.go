@@ -130,6 +130,26 @@ func listenAll() listenerTable {
 					"Report a problem", func() { s.openReport("playback") })
 			})
 	})
+	// This account gets no sound here. Its other devices still do, and
+	// aria.fm still controls them (aria.fm-c7r6).
+	on(t, func(e *emitter, ev app.AccountRefused, _ time.Time) {
+		s := e.s
+		switch {
+		case ev.Soloist && (!ev.Asked || ev.Played):
+			// A press on play wants music, whatever was said to it before
+			// (aria.fm-hlxw.11).
+			if !soloistSetup(s).open {
+				s.openSoloist()
+			}
+			return
+		case ev.Soloist:
+			s.toastAction(refusedMessage, toastInfo, "warn", "Set up Soloist", s.openSoloist)
+			return
+		}
+		s.toastAction(refusedMessage, toastInfo, "warn", "Choose a device", func() { s.devicesOpen = true })
+	})
+	on(t, func(e *emitter, ev app.SignInStepped, _ time.Time) { clientIDSetup(e.s).done = ev.Done })
+	on(t, func(e *emitter, ev app.SoloistChanged, _ time.Time) { e.s.soloistMoved(ev.SoloistState) })
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).
 	on(t, func(e *emitter, _ app.PlayRecorded, _ time.Time) {
@@ -217,3 +237,7 @@ var openLink = func(u string) {
 		}
 	})
 }
+
+// refusedMessage is for an account that gets no sound here: whose doing it
+// is, and what still works.
+const refusedMessage = "Spotify doesn't let this account play music in aria.fm. You can still use aria.fm to control Spotify on another device."

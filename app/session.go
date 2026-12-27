@@ -33,6 +33,11 @@ func (a *App) SignIn() error {
 	if a.signIn == nil {
 		return errors.New("no sign-in provider")
 	}
+	ctx, done := a.beginSignIn()
+	defer done()
+	if own, ok := a.auth.(clientIDSetter); ok {
+		own.SetClientID(a.OwnClientID())
+	}
 	begin, err := a.signIn.BeginSignIn(a.ctx, &sdk.BeginSignInRequest{Method: sdk.AuthMethod_AUTH_METHOD_OAUTH_BROWSER})
 	if err != nil {
 		sessionLog.Warn("SignIn failed", "err", err)
@@ -41,11 +46,16 @@ func (a *App) SignIn() error {
 	if err := a.openConsent(begin.GetOpenUrl()); err != nil {
 		return err
 	}
+	// The first consent's grant is what being signed in is read from, so it
+	// says when the first of the two is done. Over a grant already held it
+	// can't, and the steps stay at the first.
+	step := !a.auth.IsSignedIn()
+	a.emitEvent(SignInStepped{0})
 poll:
 	for {
 		select {
-		case <-a.ctx.Done():
-			return a.ctx.Err()
+		case <-ctx.Done():
+			return a.signInStopped()
 		case <-time.After(signInPoll):
 		}
 		resp, err := a.signIn.CompleteSignIn(a.ctx, &sdk.CompleteSignInRequest{
@@ -54,12 +64,25 @@ poll:
 		})
 		if err != nil {
 			sessionLog.Warn("SignIn failed", "err", err)
+			var away interface{ NotRegistered() bool }
+			if errors.As(err, &away) && away.NotRegistered() {
+				// Its first grant is in, and good for nothing.
+				if _, err := a.signIn.SignOut(a.ctx, &sdk.SignOutRequest{}); err != nil {
+					sessionLog.Warn("turned-away sign-in: clearing its grant", "err", err)
+				}
+				return ErrNotRegistered
+			}
 			return err
 		}
 		if resp.GetAccount() != nil {
 			break poll
 		}
+		if step && a.auth.IsSignedIn() {
+			step = false
+			a.emitEvent(SignInStepped{1})
+		}
 		if next := resp.GetOpenUrl(); next != "" {
+			// The browser goes on to it by itself unless its tab was closed.
 			sessionLog.Info("SignIn: first consent done, opening the next")
 			if err := a.openConsent(next); err != nil {
 				return err
@@ -137,6 +160,9 @@ func (a *App) startSessionAsync() {
 	// Before connecting: librespot reads autoplay only when it builds the
 	// Session (aria.fm-bq4w). A nil settings store is supported (aria.fm-ymmw).
 	a.applyAutoplay(a.autoplayPreference())
+	if a.soloistWanted() && a.Soloist().Stage != SoloistFailed {
+		a.hideEngine(true) // or it is listed until Soloist starts
+	}
 
 	if credentials != "" {
 		switch a.startFromCredentials(credentials) {
@@ -283,12 +309,12 @@ func (a *App) librespotGrantToken() (string, bool) {
 	return token, true
 }
 
-// preflightAccount checks the account can use aria.fm before librespot
+// preflightAccount checks the account can use aria.fm before the engine
 // starts. Returns (Connecting, true) to proceed, or a terminal state and
 // false. Transient errors proceed: a flaky /v1/me shouldn't lock out a valid
 // user, and a real 403 recurs on the next reconnect's check.
 func (a *App) preflightAccount() (SessionLifecycle, bool) {
-	me, err := a.api.GetCurrentUser(a.ctx)
+	me, err := a.currentUser()
 	if err != nil {
 		var apiErr *webapi.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
@@ -300,6 +326,10 @@ func (a *App) preflightAccount() (SessionLifecycle, bool) {
 		return SessionConnecting, true
 	}
 	a.cacheUserProfile(me)
+	if me.Product == "" {
+		sessionLog.Warn("preflight: the account's plan is unknown, proceeding")
+		return SessionConnecting, true
+	}
 	if !strings.EqualFold(me.Product, "premium") {
 		sessionLog.Warn("preflight: aria.fm requires premium", "product", me.Product)
 		return SessionPremiumRequired, false
@@ -318,6 +348,7 @@ func (a *App) SignOut() error {
 	// Stop the live session so the next SignIn starts fresh; otherwise its
 	// StartWithToken gets ErrAlreadyRunning and the banner sticks at
 	// "connecting".
+	a.forgetSoloist()
 	if a.librespot != nil {
 		if err := a.librespot.Stop(); err != nil {
 			sessionLog.Warn("SignOut: librespot.Stop", "err", err)
@@ -445,7 +476,9 @@ func (a *App) requestSessionRestart(withClear bool) error {
 //
 // Callers must hold a.mu.
 func (a *App) captureResumeLocked() bool {
-	if a.resumeOnReconnect != nil {
+	// Soloist plays on whatever becomes of the engine's session
+	// (aria.fm-hlxw.8).
+	if a.resumeOnReconnect != nil || a.standIn() != nil {
 		return false
 	}
 	// A play issued moments ago that never started is what the listener is
@@ -467,7 +500,7 @@ func (a *App) captureResumeLocked() bool {
 		trackURI:   a.lastState.Item.URI,
 		positionMs: a.lastState.ProgressMs,
 		wasPlaying: a.lastState.IsPlaying,
-		context:    a.lastState.Context,
+		context:    resumeContext(a.lastState),
 	}
 	return true
 }
@@ -518,6 +551,22 @@ func (a *App) notePlaybackStarted() {
 // 17:42:09, session gone 17:42:10.
 const lostPlayWindow = 20 * time.Second
 
+// resumeContext is the list to resume what plays in. The service goes on
+// naming an album as the context of the similar songs it adds after it, and
+// a play that asks the album for one of those starts the album over, so such
+// a song is resumed in its own album (aria.fm-hlxw.6). Playlists have the
+// same trouble, but the state does not say what is on one.
+func resumeContext(st *types.PlaybackState) *types.PlaybackContext {
+	pc := st.Context
+	if pc == nil || pc.Type != "album" || st.Item == nil {
+		return pc
+	}
+	if own := st.Item.Album.URI; own != "" && own != pc.URI {
+		return &types.PlaybackContext{Type: "album", URI: own}
+	}
+	return pc
+}
+
 // resumeOptions builds the Play body that restarts a track after an
 // interruption (session reconnect, frozen stop). With an offsettable
 // context we restart IN context so next/previous keep walking the
@@ -544,7 +593,7 @@ func (a *App) resumeAfterReconnect() {
 	snap := a.resumeOnReconnect
 	a.resumeOnReconnect = nil
 	a.mu.Unlock()
-	if snap == nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
+	if snap == nil || a.standIn() != nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
 		return
 	}
 	if id := a.waitForDevice(3 * time.Second); id == "" {

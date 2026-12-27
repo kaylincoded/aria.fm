@@ -232,7 +232,7 @@ func (s *Shell) startRadioItem(seed string) menuItem {
 			err := b.StartRadio(seed)
 			s.update(func() {
 				if err != nil {
-					s.toast(formatError(err, "Could not start radio"), toastError, "")
+					s.playFailed(err, "Could not start radio")
 				} else {
 					s.toast("Starting radio…", toastInfo, "spinner")
 				}

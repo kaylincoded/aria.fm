@@ -21,6 +21,7 @@ import (
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/soloist"
 	"aria.fm/internal/store"
 	"aria.fm/internal/tick"
 	"aria.fm/internal/webapi"
@@ -52,8 +53,8 @@ const (
 	// Terminal states from the pre-flight account check (aria.fm-i31,
 	// aria.fm-089); reconnecting can't fix either, so there is no backoff.
 	//
-	//   - premium-required: a Free account makes librespot abort the whole
-	//     process, so it is detected from /v1/me's `product` first.
+	//   - premium-required: a Free account makes the engine abort the whole
+	//     process, so it is detected from the plan (currentUser) first.
 	//   - not-registered: the account isn't on the Spotify dev-app allowlist
 	//     (development mode, 25-user cap); every Web API call 403s.
 	SessionPremiumRequired SessionLifecycle = "premium-required"
@@ -122,6 +123,9 @@ type App struct {
 	// sessionAuth holds the second grant, minted by librespot's client-id
 	// and used ONLY to start the librespot session. See auth.SessionClientID.
 	sessionAuth authenticator
+	// askAccount asks for the plan and country with the session's token
+	// (currentUser). Nil doesn't ask.
+	askAccount func(ctx context.Context, token string) (*webapi.AccountState, error)
 	// sessionCreds holds the reusable librespot credential that lets later
 	// launches skip the second consent (aria.fm-xzbk.3). Nil is supported;
 	// the OAuth grant is the fallback.
@@ -131,6 +135,10 @@ type App struct {
 	// don't launch one.
 	signIn  sdk.AuthService
 	openURL func(string) error
+	// signInCancel ends the sign-in in progress and signInOver is closed once
+	// it has, both nil without one and guarded by mu (own_client.go).
+	signInCancel context.CancelFunc
+	signInOver   chan struct{}
 
 	// The player, the Web API and what they keep on disk.
 	api       spotifyAPI
@@ -140,7 +148,23 @@ type App struct {
 	// what the player is handed without an audio device.
 	liveEQ func(gains []float64)
 	// liveMono takes mono audio in place of audio's, as liveEQ does.
-	liveMono  func(on bool)
+	liveMono func(on bool)
+	// soloRoute is where Soloist's audio is shaped (soloist_sound.go), nil
+	// when it is not; soloRouteFailed is that it could not be made.
+	soloRoute       *soloist.Route
+	soloRouteFailed bool
+	// soloBlocked is that the system keeps Soloist's audio from it.
+	soloBlocked bool
+	// soloQuiet is that Soloist is to play at soloist.QuietVolume, its audio
+	// being played by the route; soloQuietAt is when that last changed.
+	soloQuiet   bool
+	soloQuietAt time.Time
+	// soloSent is when Soloist was last given each volume.
+	soloSent map[int]time.Time
+	// soloAgain stops the running Soloist for another to start at once, and
+	// soloLoud is the loudness this one was started with.
+	soloAgain func()
+	soloLoud  string
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
@@ -150,6 +174,9 @@ type App struct {
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
 	overviewFlight singleflight.Group
+	// artistReadsRefused is set once the Web API has said this Client ID may
+	// not read an artist's songs or releases as we ask (artist_catalog.go).
+	artistReadsRefused atomic.Bool
 
 	// The desktop around the app. mpris is nil while the bridge is off or
 	// could not start; mprisMu guards it, and is held over every call on
@@ -215,11 +242,12 @@ func New(
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
 		openURL:      browser.OpenURL,
+		askAccount:   webapi.GetAccountState,
 	}
 	// A nil *librespot.Session stored in the interface would be non-nil and
 	// defeat every `a.librespot == nil` guard.
 	if lrs != nil {
-		a.librespot = lrs
+		a.librespot = &engine{player: lrs}
 	}
 	return a
 }
@@ -341,6 +369,7 @@ func (a *App) Shutdown() {
 		_ = a.metaStore.Close()
 	}
 	a.closeHistory()
+	a.stopSoloist()
 	a.cancel()
 }
 
@@ -546,6 +575,9 @@ func (a *App) Resume() error {
 	// the pinned track at the pinned position instead.
 	frozenPlay := a.frozenResumeOptions()
 	if frozenPlay != nil {
+		if o := frozenPlay; a.carryOnSoloist((&issuedPlay{opts: *o}).track(), o.PositionMs) {
+			return nil
+		}
 		id := a.waitForDevice(2 * time.Second)
 		if id == "" {
 			return webapi.ErrNoActiveDevice
@@ -585,7 +617,7 @@ func (a *App) frozenResumeOptions() *webapi.PlayOptions {
 	if ms, ok := a.localPositionForLocked(a.lastState.Item.URI, a.lastState.Item.DurationMs); ok {
 		pos = ms
 	}
-	opts := resumeOptions(a.lastState.Item.URI, pos, a.lastState.Context)
+	opts := resumeOptions(a.lastState.Item.URI, pos, resumeContext(a.lastState))
 	return &opts
 }
 
@@ -758,6 +790,9 @@ func (a *App) SetVolume(percent int) error {
 		a.audio.SetVolume(float64(percent) / 100.0)
 	}
 	a.scheduleVolumePersist(percent)
+	if a.standIn() != nil {
+		work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)
+	}
 	// Echo so MPRIS and media-key changes move the slider; the slider
 	// ignores its own echo (takeVolume in cmd/aria.fm/bar.go).
 	a.emitEvent(VolumeChanged{percent})
@@ -987,6 +1022,7 @@ func (a *App) pollPlayback() {
 	// pollSkip and would lose the reachability signal (aria.fm-o8dt).
 	a.recordPollOutcome(attempted, in.fetchErr)
 
+	in.ps = a.atStandIn(in.ps)
 	decision := decidePoll(in)
 	a.noteElsewhere(decision, in)
 	switch decision {
@@ -1206,6 +1242,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
 		work.Go(sessionLog, "resumeAfterReconnect", a.resumeAfterReconnect)
+		work.Go(playbackLog, "checkPlayback", a.checkPlayback)
+		a.startSoloist()
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
 		// Lets the next launch skip the librespot consent (aria.fm-xzbk.3).
@@ -1278,7 +1316,14 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
 		a.noteUnsounded(payload, false)
+		if a.knownRefused() {
+			// Not passed on: the window would call the song skipped.
+			a.noteRefused(true)
+			return
+		}
 		a.noteUnplayable()
+	case librespot.EventAccountRefused:
+		a.noteRefused(true)
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.

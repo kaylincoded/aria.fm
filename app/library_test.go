@@ -58,9 +58,7 @@ func TestLibraryDelegationsCallWhatTheySay(t *testing.T) {
 		{"FollowArtists", func(a *App) { _ = a.FollowArtists(ids) }, "FollowArtists([a b])"},
 		{"UnfollowArtists", func(a *App) { _ = a.UnfollowArtists(ids) }, "UnfollowArtists([a b])"},
 
-		// public=false matches the desktop client's default Add to library,
-		// and nothing else asserts the bare literal at the call site.
-		{"FollowPlaylist", func(a *App) { _ = a.FollowPlaylist("p1") }, "FollowPlaylist(p1, false)"},
+		{"FollowPlaylist", func(a *App) { _ = a.FollowPlaylist("p1") }, "FollowPlaylist(p1)"},
 		{"UnfollowPlaylist", func(a *App) { _ = a.UnfollowPlaylist("p1") }, "UnfollowPlaylist(p1)"},
 	}
 
@@ -206,66 +204,37 @@ func TestGetCurrentUserIDIsTheMemoisedID(t *testing.T) {
 	}
 }
 
-// --- the two that resolve the user id before calling ----------------------
+// --- the two answered for whoever is signed in (aria.fm-gq6v) --------
 
-func TestCreatePlaylistIsOwnedByTheUserAndPrivate(t *testing.T) {
-	// Both of the literals here are load-bearing and neither is checked
-	// anywhere else: the playlist must be created under the signed-in user's
-	// id, and public=false.
-	f := newFakeAPI().returns("GetCurrentUser", &webapi.CurrentUser{ID: "kaylin"})
+func TestCreatePlaylistIsPrivate(t *testing.T) {
+	// public=false is load-bearing and checked nowhere else.
+	f := newFakeAPI()
 	if _, err := libApp(f).CreatePlaylist("Mix", "notes"); err != nil {
 		t.Fatalf("CreatePlaylist: %v", err)
 	}
-	got := f.log()
-	want := "CreatePlaylist(kaylin, Mix, notes, false)"
-	if len(got) != 2 || got[1] != want {
-		t.Fatalf("wrong call\n got: %v\nwant: [GetCurrentUser() %s]", got, want)
-	}
+	wantCall(t, f, "CreatePlaylist(Mix, notes, false)")
 }
 
-func TestCreatePlaylistStopsWhenTheUserIsUnknown(t *testing.T) {
+func TestCreatePlaylistReportsAFailure(t *testing.T) {
 	boom := errors.New("offline")
-	f := newFakeAPI().fails("GetCurrentUser", boom)
+	f := newFakeAPI().fails("CreatePlaylist", boom)
 	if _, err := libApp(f).CreatePlaylist("Mix", ""); !errors.Is(err, boom) {
 		t.Fatalf("got %v, want %v", err, boom)
 	}
-	if n := f.count("CreatePlaylist"); n != 0 {
-		t.Fatalf("created a playlist with no owner (%d calls)", n)
-	}
 }
 
-func TestCheckSavedPlaylistAsksAboutTheSignedInUser(t *testing.T) {
-	f := newFakeAPI().
-		returns("GetCurrentUser", &webapi.CurrentUser{ID: "kaylin"}).
-		returns("CheckUsersFollowPlaylist", []bool{true})
+func TestCheckSavedPlaylistPassesTheAnswerOn(t *testing.T) {
+	f := newFakeAPI().returns("CheckSavedPlaylist", true)
 	saved, err := libApp(f).CheckSavedPlaylist("p1")
 	if err != nil || !saved {
 		t.Fatalf("got (%v, %v), want true", saved, err)
 	}
-	got := f.log()
-	want := "CheckUsersFollowPlaylist(p1, [kaylin])"
-	if len(got) != 2 || got[1] != want {
-		t.Fatalf("wrong call\n got: %v\nwant: [GetCurrentUser() %s]", got, want)
-	}
-}
-
-func TestCheckSavedPlaylistReadsFalseFromAnEmptyAnswer(t *testing.T) {
-	// Spotify answers with a parallel array; an empty one is not "saved".
-	// Indexing it without this check panics the caller's goroutine.
-	f := newFakeAPI().
-		returns("GetCurrentUser", &webapi.CurrentUser{ID: "kaylin"}).
-		returns("CheckUsersFollowPlaylist", []bool{})
-	saved, err := libApp(f).CheckSavedPlaylist("p1")
-	if err != nil || saved {
-		t.Fatalf("got (%v, %v), want (false, nil)", saved, err)
-	}
+	wantCall(t, f, "CheckSavedPlaylist(p1)")
 }
 
 func TestCheckSavedPlaylistSurfacesTheCheckError(t *testing.T) {
 	boom := errors.New("boom")
-	f := newFakeAPI().
-		returns("GetCurrentUser", &webapi.CurrentUser{ID: "kaylin"}).
-		fails("CheckUsersFollowPlaylist", boom)
+	f := newFakeAPI().fails("CheckSavedPlaylist", boom)
 	if _, err := libApp(f).CheckSavedPlaylist("p1"); !errors.Is(err, boom) {
 		t.Fatalf("got %v, want %v", err, boom)
 	}

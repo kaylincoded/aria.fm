@@ -96,5 +96,5 @@ func (s *Shell) quietFailure(name string, err error) {
 	case string(app.SessionReconnecting), string(app.SessionDisconnected):
 		return
 	}
-	s.toast(formatError(err, ""), toastError, "")
+	s.playFailed(err, "")
 }

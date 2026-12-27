@@ -119,7 +119,8 @@ func (s *Shell) run(name string, fn func() error) {
 	})
 }
 
-// do is run with a toast for the failure, prefixed as formatError does.
+// do is run with a toast for the failure, prefixed as formatError does, or
+// what playFailed shows in its place.
 func (s *Shell) do(name, failMsg string, fn func() error) {
 	epoch := s.epoch
 	background(func() {
@@ -129,7 +130,7 @@ func (s *Shell) do(name, failMsg string, fn func() error) {
 				// The session that made the call: one that has ended
 				// toasts over nobody (aria.fm-i24e.33).
 				if s.epoch == epoch {
-					s.toast(formatError(err, failMsg), toastError, "")
+					s.playFailed(err, failMsg)
 				}
 			})
 		}
@@ -197,7 +198,19 @@ func (s *Shell) view() {
 		// (stages.go). Toasts live above App, so they survive, and zoom
 		// works before sign-in, its chords and its readout too: both are
 		// the shell's own layers, over either (layers.go).
-		ui.Show(s.when(func() bool { return !s.acct.signedIn }), s.signInStage, s.signedInView)
+		// An account the Client ID in use doesn't let in isn't signed in to
+		// anything: no app is drawn around the way on (aria.fm-gq6v).
+		ui.DynamicOn(bind(s, s.stage), func(at string) {
+			switch at {
+			case stageSignIn:
+				s.signInStage()
+			case stageTurnedAway:
+				s.turnedAwayStage()
+			default:
+				s.signedInView()
+			}
+		})
+		s.clientIDOverlay()
 		s.shellLayers()
 	})
 }
@@ -300,7 +313,7 @@ func registerOverlay(name string, fn func(s *Shell)) {
 func (s *Shell) pageStack() {
 	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{baseWhole: ui.NewSignal(false)} })
 	covered := s.when(func() bool { return len(s.nav.details()) > 0 })
-	blocked := bind(s, s.blockedState)
+	blocked := s.when(func() bool { return s.blockedState() == sessionPremiumRequired })
 	ui.Box().Key("page-stack").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		// The hero photo behind the detail pages, painted once for the
 		// whole stack rather than per page (aria.fm-epux.3,
@@ -348,7 +361,7 @@ func (s *Shell) pageStack() {
 			}
 		})
 		// 1.0 dims a disabled element; the covered base was never dimmed.
-		base.Disabled(func() bool { return covered() || blocked() != "" }).DimDisabled(false).
+		base.Disabled(func() bool { return covered() || blocked() }).DimDisabled(false).
 			Hidden(func() bool { return covered() && fade.Settled() }).
 			Children(func() {
 				// The base is the section's primary page; a section switch
@@ -396,11 +409,7 @@ func (s *Shell) pageStack() {
 		// A terminal account state covers the page stack rather than
 		// hiding it, so the library underneath keeps its scroll
 		// (aria.fm-qdud): drawn last, it covers the detail pages too.
-		ui.DynamicOn(blocked, func(state string) {
-			if state != "" {
-				s.accountBlocked(state)
-			}
-		})
+		ui.Show(blocked, s.accountBlocked)
 	})
 }
 
