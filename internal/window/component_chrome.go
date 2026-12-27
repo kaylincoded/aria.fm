@@ -459,7 +459,7 @@ func sessionLabel(state string) string {
 		return "off"
 	case "connected":
 		return "ready"
-	case "premium-required":
+	case "premium-required", "owner-not-premium":
 		return "premium req'd"
 	case "not-registered":
 		return "not registered"

@@ -261,13 +261,25 @@ func (s *Shell) clientIDSays(f *clientIDForm) (line string, ink *style.Color) {
 func (s *Shell) clientIDMark(f *clientIDForm) {
 	k := &s.k
 	ui.Row().Key("client-id-mark").PassThrough(true).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(12), style.Align(style.Center)).Children(func() {
-		ui.DynamicOn(bind(s, func() clientIDCheck { return f.check }), func(is clientIDCheck) {
+		// One the service knows and still refuses is not a good one.
+		refused := func() bool {
+			return errors.Is(f.fault, app.ErrNotRegistered) || errors.Is(f.fault, app.ErrNeedsPremium)
+		}
+		type at struct {
+			check   clientIDCheck
+			refused bool
+		}
+		ui.DynamicOn(bind(s, func() at { return at{f.check, refused()} }), func(is at) {
 			mark := func(label, glyph string, ink *style.Color) {
 				ui.Box().Label(label).Children(func() {
 					ui.Icon(icon(glyph)).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return *ink })))
 				})
 			}
-			switch is {
+			if is.refused {
+				mark("Spotify refuses this Client ID", "x", &k.Destructive)
+				return
+			}
+			switch is.check {
 			case clientIDAsking:
 				ui.Box().Label("Checking the Client ID").Children(func() { loaderSpin(14, ui.Untrack(func() style.Color { return k.MutedForeground })) })
 			case clientIDExists:
@@ -390,7 +402,7 @@ func (s *Shell) clientIDStep(f *clientIDForm, waiting bool) {
 
 func (s *Shell) clientIDSteps(f *clientIDForm) {
 	k := &s.k
-	textSM.on(ui.Text("Spotify lets only a few accounts share one app's registration, so you make your own. It's free with Premium, takes a few minutes, and you do it once.")).
+	textSM.on(ui.Text("Spotify lets only a few accounts share one app's registration, so you make your own. It takes a few minutes, and you do it once. You need Spotify Premium: a Free account gets a Client ID too, but Spotify won't let it work.")).
 		Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
 	// First, for whoever has one: the steps below are only for making it.
 	ui.Column().Style(style.Gap(6)).Children(func() {

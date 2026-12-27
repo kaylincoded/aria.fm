@@ -213,7 +213,9 @@ type sessionTrack struct {
 	// it is stale and bail.
 	reconnectGen     uint64
 	reconnectAttempt int
-	signingOut       bool
+	// connectedAt is when the live session came up, zero with none.
+	connectedAt time.Time
+	signingOut  bool
 	// credentialStartUnproven is set while a session started from a stored
 	// credential has not yet been accepted by the Access Point. See
 	// noteCredentialStartUnproven for why an async rejection needs a flag.

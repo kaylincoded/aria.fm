@@ -57,8 +57,11 @@ const (
 	//     process, so it is detected from the plan (currentUser) first.
 	//   - not-registered: the account isn't on the Spotify dev-app allowlist
 	//     (development mode, 25-user cap); every Web API call 403s.
+	//   - owner-not-premium: the Client ID's owner has no Premium, and every
+	//     Web API call 403s for that (aria.fm-gwa7).
 	SessionPremiumRequired SessionLifecycle = "premium-required"
 	SessionNotRegistered   SessionLifecycle = "not-registered"
+	SessionOwnerNotPremium SessionLifecycle = "owner-not-premium"
 )
 
 // connectDeviceBaseName is the product name shown in Spotify device pickers.
@@ -1244,7 +1247,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// No volume pin here: this device is never active yet at
 		// SESSION_CONNECTED, so the command would be dropped. The poll pins
 		// it (aria.fm-zcpt, app/volume_pin.go).
-		a.resetReconnect()
+		a.noteConnected()
 		a.setSessionState(SessionConnected, 0, 0)
 		work.Go(sessionLog, "resumeAfterReconnect", a.resumeAfterReconnect)
 		work.Go(playbackLog, "checkPlayback", a.checkPlayback)

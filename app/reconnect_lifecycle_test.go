@@ -244,3 +244,36 @@ func TestLifecycleDropsAStaleRetry(t *testing.T) {
 		t.Fatalf("a stale retry restarted the session %d time(s)", got)
 	}
 }
+
+// The service took a Free account's sign-in and ended the session at once,
+// every time, and each connection started the schedule over: it never stopped
+// (aria.fm-gwa7).
+func TestLifecycleGivesUpOnSessionsThatEndAtOnce(t *testing.T) {
+	a, clk, em, _ := lifecycleApp(t)
+	now := time.Unix(1_800_000_000, 0)
+	a.nowFn = func() time.Time { return now }
+	drop := func(after time.Duration) {
+		a.noteConnected()
+		a.accountVerified = true
+		now = now.Add(after)
+		a.scheduleReconnect()
+	}
+	for i := range 4 {
+		drop(time.Second)
+		clk.awaitWaits(t, i+1)
+		if a.accountVerified {
+			t.Error("what is known of the account is not asked again")
+		}
+	}
+	drop(time.Second)
+	if st := sessionEvents(em); st[len(st)-1].State != SessionDisconnected {
+		t.Fatalf("after five short sessions: %v", st[len(st)-1].State)
+	}
+
+	// One that lasted starts it over, and the account needs no second look.
+	drop(steadyAfter)
+	clk.awaitWaits(t, 5)
+	if got := clk.recorded(); got[4] != 2*time.Second || !a.accountVerified {
+		t.Errorf("waited %v, verified %v", got, a.accountVerified)
+	}
+}

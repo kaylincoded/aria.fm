@@ -2,6 +2,7 @@ package window
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -364,16 +365,23 @@ func TestCreditsEmptyAndError(t *testing.T) {
 func TestAccountBlocked(t *testing.T) {
 	for _, tc := range []struct{ state, want string }{
 		{sessionPremiumRequired, "aria.fm needs Spotify Premium"},
+		{sessionOwnerNotPremium, "Spotify is turning aria.fm away, because the account that made your Client ID doesn't have Premium. If you just upgraded, it can take Spotify a few hours to notice."},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			// Below xs the sidebar is gone, so the only "Sign out" on
 			// screen is the prompt's own.
-			s, tt, _ := newTestShell(t, 420, 760, false)
+			s, tt, calls := newTestShell(t, 420, 760, false)
 			s.acct.session = tc.state
 			settle(tt)
 			if !tt.HasText(tc.want) {
 				t.Errorf("no %q among %q", tc.want, tt.Texts())
 			}
+			shot(t, tt, "blocked-"+tc.state)
+			// For who has upgraded since (aria.fm-gwa7).
+			drain(calls)
+			clickOn(t, tt, "Try again")
+			eventually(t, tt, "another try", func() bool { return slices.Contains(called(calls), "retry-connect") })
+			settle(tt)
 			if len(s.songs.tracks) == 0 {
 				t.Error("the library unmounted under the prompt")
 			}
@@ -394,6 +402,19 @@ func TestAccountBlocked(t *testing.T) {
 	settle(tt)
 	if !tt.HasText("aria.fm needs Spotify Premium") {
 		t.Errorf("a detail page slid over the prompt: %q", tt.Texts())
+	}
+}
+
+// The setup of a player that needs Premium too doesn't stay over the news that
+// the account has none (aria.fm-gwa7).
+func TestTheSoloistSetupShutsForAnAccountWithoutPremium(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.update(func() { s.openSoloist() })
+	settle(tt)
+	s.update(func() { s.applySession(app.SessionStatePayload{State: app.SessionPremiumRequired}, time.Now()) })
+	settle(tt)
+	if soloistSetup(s).open || !tt.HasText("aria.fm needs Spotify Premium") {
+		t.Errorf("open %v: %q", soloistSetup(s).open, tt.Texts())
 	}
 }
 

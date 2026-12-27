@@ -65,12 +65,18 @@ poll:
 		if err != nil {
 			sessionLog.Warn("SignIn failed", "err", err)
 			var away interface{ NotRegistered() bool }
-			if errors.As(err, &away) && away.NotRegistered() {
-				// Its first grant is in, and good for nothing.
-				if _, err := a.signIn.SignOut(a.ctx, &sdk.SignOutRequest{}); err != nil {
-					sessionLog.Warn("turned-away sign-in: clearing its grant", "err", err)
-				}
-				return ErrNotRegistered
+			var unpaid interface{ NeedsPremium() bool }
+			switch {
+			case errors.As(err, &away) && away.NotRegistered():
+				err = ErrNotRegistered
+			case errors.As(err, &unpaid) && unpaid.NeedsPremium():
+				err = ErrNeedsPremium
+			default:
+				return err
+			}
+			// Its first grant is in, and good for nothing.
+			if _, err := a.signIn.SignOut(a.ctx, &sdk.SignOutRequest{}); err != nil {
+				sessionLog.Warn("turned-away sign-in: clearing its grant", "err", err)
 			}
 			return err
 		}
@@ -317,10 +323,15 @@ func (a *App) preflightAccount() (SessionLifecycle, bool) {
 	me, err := a.currentUser()
 	if err != nil {
 		var apiErr *webapi.APIError
-		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
-			strings.Contains(strings.ToLower(apiErr.Message), "not registered") {
-			sessionLog.Warn("preflight: account not registered for this Spotify app")
-			return SessionNotRegistered, false
+		if errors.As(err, &apiErr) && apiErr.Status == 403 {
+			switch said := strings.ToLower(apiErr.Message); {
+			case strings.Contains(said, "not registered"):
+				sessionLog.Warn("preflight: account not registered for this Spotify app")
+				return SessionNotRegistered, false
+			case strings.Contains(said, "premium subscription required"):
+				sessionLog.Warn("preflight: the owner of the Client ID has no Premium")
+				return SessionOwnerNotPremium, false
+			}
 		}
 		sessionLog.Warn("preflight: /v1/me check inconclusive, proceeding", "err", err)
 		return SessionConnecting, true
@@ -670,12 +681,26 @@ func (a *App) fastRestart(clearAudio bool) {
 	a.startSessionAsync()
 }
 
+// steadyAfter is how long a session has to last for the next drop to start
+// the reconnect schedule over.
+const steadyAfter = 30 * time.Second
+
+// noteConnected stops a retry still waiting, and leaves it to how long this
+// session lasts whether the schedule starts over (scheduleReconnect).
+func (a *App) noteConnected() {
+	a.mu.Lock()
+	a.reconnectGen++
+	a.connectedAt = a.now()
+	a.mu.Unlock()
+}
+
 // resetReconnect bumps the reconnect generation (so any in-flight backoff
 // goroutine no-ops) and clears the attempt counter.
 func (a *App) resetReconnect() {
 	a.mu.Lock()
 	a.reconnectGen++
 	a.reconnectAttempt = 0
+	a.connectedAt = time.Time{}
 	a.mu.Unlock()
 }
 
@@ -692,12 +717,25 @@ func (a *App) scheduleReconnect() {
 		a.mu.Unlock()
 		return
 	}
+	// A session that ended as soon as it was up is one more failed attempt:
+	// the service can take an account's sign-in and then refuse it, and
+	// starting the schedule over each time would never stop (aria.fm-gwa7).
+	// What was found out about the account may be why, so it is asked again.
+	wasUp := !a.connectedAt.IsZero()
+	if wasUp {
+		if a.now().Sub(a.connectedAt) >= steadyAfter {
+			a.reconnectAttempt = 0
+		} else {
+			a.accountVerified = false
+		}
+		a.connectedAt = time.Time{}
+	}
 	attempt := a.reconnectAttempt
 	a.reconnectAttempt++
 	gen := a.reconnectGen
-	// First drop only: later retries in the same disconnect would capture a
-	// stale position.
-	if attempt == 0 {
+	// The drop itself only: later retries in the same disconnect would
+	// capture a stale position.
+	if attempt == 0 || wasUp {
 		a.captureResumeLocked()
 	}
 	a.mu.Unlock()
