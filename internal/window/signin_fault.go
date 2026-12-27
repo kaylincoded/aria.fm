@@ -46,7 +46,7 @@ func signInFaultCopy(err error) (line string, again bool) {
 	case err == nil:
 		return "", false
 	case errors.Is(err, app.ErrNotRegistered):
-		return "That Client ID belongs to a different Spotify account. Use one made with the account you're signing in with, or add this account to that app under User Management.", false
+		return "Your browser is signed in to a Spotify account that can't use this Client ID. Sign in again with the account that made it.", false
 	case errors.Is(err, app.ErrNeedsPremium):
 		return "aria.fm needs Spotify Premium, and the account that made this Client ID doesn't have it. If you just upgraded, give Spotify a few hours and try again.", false
 	// The browser comes back to a fixed port on this computer, which another

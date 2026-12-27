@@ -351,7 +351,7 @@ func (s *Shell) turnedAwayStage() {
 					"Spotify lets only a few accounts use aria.fm's own registration, and this isn't one of them. You can register aria.fm yourself in a few minutes. It's free with Premium."
 				if own {
 					title, hint = "This account isn't on your Client ID",
-						"Your Client ID belongs to a different Spotify account. Sign in with the account that made it, or add this one to your app in Spotify's dashboard, under User Management."
+						"Your browser was signed in to a Spotify account that can't use your Client ID. Sign in again with the account that made it."
 				}
 				s.stagePrompt(title, hint, func() {
 					no := func() bool { return false }
