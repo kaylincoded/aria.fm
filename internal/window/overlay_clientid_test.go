@@ -282,7 +282,7 @@ func TestATurnedAwaySignInOpensTheSetup(t *testing.T) {
 		err        error
 		want, name string
 	}{
-		{app.ErrNotRegistered, "That Client ID belongs to a different Spotify account.", "client-id-turned-away"},
+		{app.ErrNotRegistered, "Your browser is signed in to a Spotify account that can't use this Client ID. Sign in again with the account that made it.", "client-id-turned-away"},
 		{app.ErrNeedsPremium, "aria.fm needs Spotify Premium, and the account that made this Client ID doesn't have it.", "client-id-no-premium"},
 	} {
 		s, tt, _ := signedOut(t, 1280, 800)
