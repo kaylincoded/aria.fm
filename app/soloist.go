@@ -193,8 +193,10 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 
 	now := a.now()
 	a.mu.Lock()
-	was := a.soloLast
+	was := soloHere(a.soloLast)
+	// Kept as it was told: a new Soloist has its song before it is active.
 	a.soloLast = s
+	s = soloHere(s)
 	if s.State != was.State {
 		a.soloStateAt = now
 	}
@@ -267,6 +269,16 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 			tell(librespot.EventPlayerStopped, map[string]string{"track": was.Track})
 		}
 	}
+}
+
+// soloHere is what s says of this computer. While another device plays,
+// Soloist tells of that one's song, which is none of App's: taken for its
+// own, the end of that list started music here (aria.fm-hlxw.15).
+func soloHere(s soloist.Status) soloist.Status {
+	if !s.Active {
+		s.State, s.Track, s.Name, s.PositionMs, s.AtMs, s.Speed = soloist.Idle, "", "", 0, 0, 0
+	}
+	return s
 }
 
 // soloEnding is how far from its end a song counts as over.

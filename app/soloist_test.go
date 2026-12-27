@@ -424,3 +424,45 @@ func TestOnlyASongAtItsEndEndsTheList(t *testing.T) {
 		})
 	}
 }
+
+func TestAnotherDevicesSongIsNotSoloistsOwn(t *testing.T) {
+	r := newSoloRig(t)
+	st := r.signedIn("a")
+	r.poll(0, soloTrack("a"), 60_000)
+	r.a.mu.Lock()
+	r.a.lastState.Item.DurationMs = 200_000
+	r.a.mu.Unlock()
+	st.Active = false // picked on another device
+	r.a.onSoloist(r.solo, st)
+	if got := r.names("player:"); len(got) == 0 || got[len(got)-1] != "player:stopped" {
+		t.Fatalf("the window was not told it stopped here: %q", got)
+	}
+	before := len(r.names("player:"))
+	for _, c := range []struct {
+		state soloist.State
+		track string
+		ms    int
+	}{
+		{soloist.Playing, "a", 1000},
+		{soloist.Buffering, "b", 0},
+		{soloist.Playing, "b", 0},
+		{soloist.Paused, "b", 5000},
+		{soloist.Playing, "b", 199_000},
+		{soloist.Idle, "", 0},
+	} {
+		st.State, st.Track, st.PositionMs = c.state, "", c.ms
+		if c.track != "" {
+			st.Track = trackURI(c.track)
+		}
+		r.a.onSoloist(r.solo, st)
+	}
+	if got := r.names("player:")[before:]; len(got) != 0 || r.a.listRanOut() {
+		t.Errorf("another device's songs came as %q, the list here ended: %v", got, r.a.listRanOut())
+	}
+
+	st.Active, st.State, st.Track, st.PositionMs = true, soloist.Playing, trackURI("b"), 9000
+	r.a.onSoloist(r.solo, st)
+	if got, want := r.names("player:")[before:], []string{"player:track-changed", "player:playing"}; !slices.Equal(got, want) {
+		t.Errorf("back here: %q, want %q", got, want)
+	}
+}
