@@ -27,6 +27,7 @@ func (a *App) resolveAriaDeviceID() {
 	)
 	if id := a.pollAriaDevice(a.ctx, a.api, attempts, delay, nil); id != "" {
 		playbackLog.Info("resolveAriaDeviceID: cached", "device", connectDeviceName(), "id", id)
+		a.reconcilePlayback()
 		return
 	}
 	playbackLog.Warn("resolveAriaDeviceID: device not found", "device", connectDeviceName(), "attempts", attempts)

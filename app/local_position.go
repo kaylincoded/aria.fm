@@ -68,7 +68,7 @@ func (a *App) noteLocalPosition(payload string, playing bool) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.localPos = localPosition{uri: uri, ms: ms, at: time.Now(), playing: playing, valid: true}
+	a.localPos = localPosition{uri: uri, ms: ms, at: a.now(), playing: playing, valid: true}
 }
 
 // pinLocalPosition collapses a running reading to a still one: it resolves
@@ -81,8 +81,8 @@ func (a *App) pinLocalPosition() {
 	if !a.localPos.valid || !a.localPos.playing {
 		return
 	}
-	a.localPos.ms = a.localPos.resolve(time.Now())
-	a.localPos.at = time.Now()
+	a.localPos.ms = a.localPos.resolve(a.now())
+	a.localPos.at = a.now()
 	a.localPos.playing = false
 }
 
@@ -109,7 +109,7 @@ func (a *App) localPositionForLocked(uri string, durationMs int) (int, bool) {
 	if !a.localPos.valid || uri == "" || a.localPos.uri != uri {
 		return 0, false
 	}
-	ms := a.localPos.resolve(time.Now())
+	ms := a.localPos.resolve(a.now())
 	if durationMs > 0 && ms > durationMs {
 		ms = durationMs
 	}

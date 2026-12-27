@@ -6,6 +6,7 @@ import (
 
 	"aria.fm/internal/tick"
 	"aria.fm/internal/webapi"
+	"aria.fm/pkg/types"
 	"aria.fm/provider/spotify/auth"
 )
 
@@ -33,10 +34,13 @@ const (
 	// ReachLost — polls are expected and nothing has answered for longer than
 	// the freshness window. The backend is up; Spotify is not reachable from it.
 	ReachLost ReachState = "lost"
+	// ReachQuota — the service answers, and refuses: the quota of the listener's
+	// own Client ID is used up until QuotaUntilUnixMs (aria.fm-bgo2).
+	ReachQuota ReachState = "quota"
 )
 
 // reachLostAfter is how long the backend may go without an answer from
-// Spotify before it says so. emitLoop polls every 2s, but a poll into a
+// Spotify it asked for before it says so. A poll into a
 // blackhole takes 15s to fail (internal/webapi/client.go), so this fires while
 // the first failed poll is still hanging rather than waiting for it.
 const reachLostAfter = 10 * time.Second
@@ -58,6 +62,8 @@ type ReachStatePayload struct {
 	Failures int `json:"failures"`
 	// LastError is the most recent poll error, verbatim.
 	LastError string `json:"last_error,omitempty"`
+	// QuotaUntilUnixMs is when a used-up quota is back, 0 for none.
+	QuotaUntilUnixMs int64 `json:"quota_until_unix_ms,omitempty"`
 }
 
 // reachInputs is everything decideReach depends on, read once under the lock.
@@ -99,7 +105,8 @@ func reachAnswered(err error) bool {
 	if err == nil {
 		return true
 	}
-	return errors.Is(err, webapi.ErrNoActiveDevice)
+	_, spent := webapi.QuotaUntil(err)
+	return spent || errors.Is(err, webapi.ErrNoActiveDevice)
 }
 
 // reachPollingExpected mirrors pollPlayback's fetch guard. If the two drift,
@@ -141,16 +148,29 @@ func (a *App) recordPollOutcome(attempted bool, err error) {
 		return
 	}
 	now := a.now()
+	until, spent := webapi.QuotaUntil(err)
+	if spent {
+		playbackLog.Warn("the quota of this Client ID is used up; nothing is asked until it is back", "until", until)
+	}
 	a.mu.Lock()
+	back := !a.quotaUntil.IsZero() && !spent
+	a.quotaUntil = until
 	if reachAnswered(err) {
+		a.reachAskedAt = time.Time{}
 		a.reachLastOK = now
 		a.reachFailures = 0
 		a.reachLastErr = ""
 	} else {
 		a.reachFailures++
 		a.reachLastErr = reachErrText(err)
+		if a.reachAskedAt.IsZero() {
+			a.reachAskedAt = now
+		}
 	}
 	a.mu.Unlock()
+	if back {
+		a.quotaBack()
+	}
 }
 
 // evaluateReach re-reads the inputs, applies decideReach, and emits only when
@@ -171,17 +191,20 @@ func (a *App) evaluateReach() {
 		a.reachPollingSince = time.Time{}
 		// A new polling window starts from scratch: an answer from before the
 		// session went down says nothing about whether Spotify is reachable now.
-		a.reachLastOK = time.Time{}
+		a.reachLastOK, a.reachAskedAt = time.Time{}, time.Time{}
 		a.reachFailures = 0
 		a.reachLastErr = ""
 	}
 	in := reachInputs{
 		now:          now,
 		polling:      polling,
-		lastOK:       a.reachLastOK,
+		lastOK:       a.reachHeardLocked(now),
 		pollingSince: a.reachPollingSince,
 	}
 	next := decideReach(in, reachLostAfter)
+	if polling && now.Before(a.quotaUntil) {
+		next = ReachQuota
+	}
 	prev := a.reachState
 	a.reachState = next
 	payload := a.reachPayloadLocked()
@@ -223,11 +246,16 @@ func (a *App) reachPayloadLocked() ReachStatePayload {
 	if !a.reachLastOK.IsZero() {
 		lastOK = a.reachLastOK.UnixMilli()
 	}
+	var quota int64
+	if a.reachState == ReachQuota {
+		quota = a.quotaUntil.UnixMilli()
+	}
 	return ReachStatePayload{
-		State:        a.reachState,
-		LastOKUnixMs: lastOK,
-		Failures:     a.reachFailures,
-		LastError:    a.reachLastErr,
+		QuotaUntilUnixMs: quota,
+		State:            a.reachState,
+		LastOKUnixMs:     lastOK,
+		Failures:         a.reachFailures,
+		LastError:        a.reachLastErr,
 	}
 }
 
@@ -239,4 +267,46 @@ func (a *App) GetReachState() ReachStatePayload {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.reachPayloadLocked()
+}
+
+// noteAsking marks the start of a request for what plays. The first since the
+// last answer counts.
+func (a *App) noteAsking(at time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.reachAskedAt.IsZero() {
+		a.reachAskedAt = at
+	}
+}
+
+// notePolled keeps what the service said plays, and that it was asked now.
+func (a *App) notePolled(ps *types.PlaybackState, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.polledAt = a.now()
+	a.polled = nil
+	if err == nil {
+		a.polled = ps
+	}
+}
+
+func (a *App) quotaSpent() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.now().Before(a.quotaUntil)
+}
+
+// reachHeardLocked is when the service was last heard from as far as an outage
+// goes: silence is one only while a question is open. Caller holds a.mu.
+func (a *App) reachHeardLocked(now time.Time) time.Time {
+	switch {
+	case a.reachAskedAt.IsZero():
+		if a.reachLastOK.IsZero() {
+			return time.Time{}
+		}
+		return now
+	case a.reachAskedAt.After(a.reachLastOK):
+		return a.reachAskedAt
+	}
+	return a.reachLastOK
 }

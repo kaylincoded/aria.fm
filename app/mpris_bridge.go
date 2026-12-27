@@ -244,7 +244,7 @@ func (a *App) pushNowPlayingState(ps *types.PlaybackState) {
 
 // pushMPRISFromLocal updates MPRIS PlaybackStatus immediately on local
 // FFI player events so media-key UIs reflect the change without waiting
-// for the next 2s poll. Reuses the rest of lastState for metadata.
+// for the next poll. Reuses the rest of lastState for metadata.
 func (a *App) pushMPRISFromLocal(playing bool) {
 	// Either media surface (MPRIS on linux, Now Playing on darwin) wants the
 	// fast local update; pushMPRISState fans out to both.

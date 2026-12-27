@@ -241,6 +241,7 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
+		probe:        dialService,
 		openURL:      browser.OpenURL,
 		askAccount:   webapi.GetAccountState,
 	}
@@ -762,6 +763,7 @@ func (a *App) Seek(positionMs int) error {
 	}
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Seek(positionMs); err == nil {
+			a.noteMoved("", positionMs)
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
 			playbackLog.Warn("local Seek failed, falling back to Web API", "err", err)
@@ -864,23 +866,6 @@ func (a *App) pinSpotifyVolume() {
 	}
 }
 
-// reconcilePlayback runs a short poll burst after a transport command that
-// changes the track, so metadata doesn't lag the audio by a 2s tick.
-// pollPlayback emits only on change, so overlapping bursts are harmless.
-func (a *App) reconcilePlayback() {
-	work.Go(playbackLog, "reconcilePlayback", func() {
-		for _, d := range []time.Duration{
-			120 * time.Millisecond,
-			300 * time.Millisecond,
-			700 * time.Millisecond,
-			1400 * time.Millisecond,
-		} {
-			time.Sleep(d)
-			a.pollPlayback()
-		}
-	})
-}
-
 // Next skips to the next track. Local Spirc when this is the active
 // device; Web API fallback otherwise.
 func (a *App) Next() error {
@@ -924,7 +909,12 @@ func (a *App) Previous() error {
 }
 
 // SetRepeat sets the repeat mode. state is "track", "context", or "off".
-func (a *App) SetRepeat(state string) error {
+func (a *App) SetRepeat(state string) (err error) {
+	defer func() {
+		if err == nil {
+			a.noteChosen(func(ps *types.PlaybackState) { ps.RepeatState = state })
+		}
+	}()
 	if id := a.remoteID(); id != "" {
 		return a.api.SetRepeat(a.ctx, state, id)
 	}
@@ -933,7 +923,12 @@ func (a *App) SetRepeat(state string) error {
 }
 
 // SetShuffle toggles shuffle mode on this device.
-func (a *App) SetShuffle(on bool) error {
+func (a *App) SetShuffle(on bool) (err error) {
+	defer func() {
+		if err == nil {
+			a.noteChosen(func(ps *types.PlaybackState) { ps.ShuffleState = on })
+		}
+	}()
 	if id := a.remoteID(); id != "" {
 		return a.api.SetShuffle(a.ctx, on, id)
 	}
@@ -985,10 +980,9 @@ func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
 
 // === emitLoop + helpers ===
 
-// emitLoop polls Spotify's player state every 2s and emits playback:state
-// to the UI on change.
+// emitLoop keeps playback:state current: beat, in poll_pace.go.
 func (a *App) emitLoop() {
-	tick.Run(a.ctx, playbackLog, tick.Tick{Name: "emitLoop", Every: 2 * time.Second, Run: a.pollPlayback})
+	tick.Run(a.ctx, playbackLog, tick.Tick{Name: "emitLoop", Every: beatEvery, Run: a.beat})
 }
 
 // pollPlayback fetches the current playback state and emits playback:state
@@ -1013,15 +1007,25 @@ func (a *App) pollPlayback() {
 	// The fetch sits between the cheap guards and the rest so a signed-out or
 	// reconnecting app makes no request at all.
 	attempted := reachPollingExpected(in.signedIn, in.sessionState)
+	if attempted && a.quotaSpent() {
+		a.publishWithoutService()
+		return
+	}
 	if attempted {
+		a.noteAsking(a.now())
 		in.ps, in.fetchErr = a.api.GetPlaybackState(a.ctx)
 		if shouldLogFetchError(in.fetchErr) {
 			playbackLog.Warn("emitLoop: GetPlaybackState", "err", in.fetchErr)
 		}
+		a.notePolled(in.ps, in.fetchErr)
 	}
 	// Recorded before decidePoll, which folds every fetch error into
 	// pollSkip and would lose the reachability signal (aria.fm-o8dt).
 	a.recordPollOutcome(attempted, in.fetchErr)
+	if a.quotaSpent() {
+		a.publishWithoutService()
+		return
+	}
 
 	in.ps = a.atStandIn(in.ps)
 	decision := decidePoll(in)
@@ -1149,7 +1153,7 @@ func (a *App) freezePlayback() {
 // blankPlayback clears the now-playing UI when the active player is another
 // device (see pollPlayback). Emits an empty snapshot once — the UI hides
 // the now-playing bar when there is no item — then dedups so remote playback
-// doesn't re-emit on every 2s poll. MPRIS is set to Stopped for the same reason
+// doesn't re-emit on every poll. MPRIS is set to Stopped for the same reason
 // (media keys / lockscreen shouldn't show a track that's playing elsewhere).
 func (a *App) blankPlayback() {
 	a.observeStopped()
@@ -1266,6 +1270,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.audio.Drain()
 		}
 		a.pushMPRISFromLocal(false)
+		a.reconcilePlayback()
 	case librespot.EventPlayerPlaying:
 		a.noteUnsounded(payload, true)
 		a.checkResumed(payload)
@@ -1279,6 +1284,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.audio.Resume()
 		}
 		a.pushMPRISFromLocal(true)
+		a.reconcilePlayback()
 	case librespot.EventPlayerStopped:
 		// The "silent stop" (aria.fm-2ve): playback halted without a pause
 		// and without spirc dying. Freeze so the UI reads as paused.
@@ -1313,6 +1319,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		} else {
 			a.freezePlayback()
 		}
+		a.reconcilePlayback()
 	case librespot.EventPlayerEndOfTrack:
 		// Whatever happens next — another track, or nothing — was asked for.
 		a.noteAdvance()
@@ -1332,8 +1339,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	case librespot.EventPlayerTrackChanged:
 		a.setPlayerStopped(false)
 		a.noteLoadedName(payload)
+		a.reconcilePlayback()
 		a.explicitOnTrackChange(payload)
 	case librespot.EventPlayerOther:
+		a.notePlayerMoved(payload)
 	case librespot.EventPlaybackEnded:
 		// A credential-started session that never connected means the
 		// credential was refused; discard it so the reconnect falls back to

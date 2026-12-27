@@ -29,6 +29,9 @@ const pageConcurrency = 4
 
 const baseURL = "https://api.spotify.com"
 
+// HostPort is where the service answers.
+var HostPort = baseURL[len("https://"):] + ":443"
+
 // TokenSource hands out a fresh Spotify access token. auth.Manager
 // satisfies this. Decoupling lets webapi be tested with a stub source.
 type TokenSource interface {
@@ -75,6 +78,8 @@ type APIError struct {
 	Status  int    `json:"status"`
 	Message string `json:"message"`
 	Reason  string `json:"reason,omitempty"` // e.g. "NO_ACTIVE_DEVICE"
+	// RetryAt is when a used-up quota is back (quota.go).
+	RetryAt time.Time `json:"-"`
 }
 
 func (e *APIError) Error() string {
@@ -94,6 +99,8 @@ type Client struct {
 	// open frequently race for the same album; without this each would
 	// issue its own /v1/albums/{id} call.
 	albumSF singleflight.Group
+
+	quota quotaGate
 }
 
 func New(tokens TokenSource) *Client {
@@ -1322,7 +1329,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 		if err == nil {
 			return status, nil
 		}
-		if !isRetryable(status) || attempt == maxAttempts {
+		if _, spent := QuotaUntil(err); spent || !isRetryable(status) || attempt == maxAttempts {
 			return status, err
 		}
 
@@ -1351,6 +1358,10 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, out any) (int, time.Duration, error) {
 	// Zero until a response arrives; every early return below predates one.
 	var retryAfter time.Duration
+	ep := endpoint(method, path)
+	if spent := c.quota.check(ep, time.Now()); spent != nil {
+		return spent.Status, time.Until(spent.RetryAt), spent
+	}
 	token, err := c.tokens.GetAccessToken(ctx)
 	if err != nil {
 		return 0, retryAfter, fmt.Errorf("webapi: get token: %w", err)
@@ -1407,6 +1418,13 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	}
 
 	apiErr := parseError(rawResp, resp.StatusCode)
+	if apiErr.Status == http.StatusTooManyRequests && apiErr.Reason == reasonQuota {
+		if retryAfter <= 0 {
+			retryAfter = quotaWaitUnknown
+		}
+		apiErr.RetryAt = time.Now().Add(retryAfter)
+		c.quota.close(ep, apiErr.RetryAt)
+	}
 	// Log the full parsed APIError on any non-2xx — message + reason
 	// is the post-mortem evidence the UI's toast deliberately hides
 	// behind a friendly summary.

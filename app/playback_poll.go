@@ -8,7 +8,7 @@ import (
 	"aria.fm/provider/spotify/auth"
 )
 
-// pollPlayback is the 2s heartbeat that turns Spotify's view into what the
+// pollPlayback, at the pace poll_pace.go sets, turns Spotify's view into what the
 // now-playing bar shows. Its decisions live here, free of side effects, so
 // they can be asserted; several exist because of a filed bug (aria.fm-3a7s).
 

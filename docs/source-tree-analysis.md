@@ -13,7 +13,7 @@ aria.fm/
 │   ├── signin-proof/             # the C-2 sign-in recording rig's Go half (keyring presence, redaction, verdict)
 │   └── *-smoke, *-probe, radio-*  # standalone diagnostics: audio, auth, ffi, librespot, webapi, credits, frost,
 │                                 #   keymaster(-webapi), spclient, update, autoplay-session, radio-autoplay/-probe/-verify
-├── app/                          # THE SERVICE. app.go: App, Emitter, startup/shutdown, emitLoop (2s poll), transport
+├── app/                          # THE SERVICE. app.go: App, Emitter, startup/shutdown, emitLoop (2s beat), transport
 │   ├── session.go                #   session lifecycle FSM, reconnect backoff, fastRestart
 │   ├── reachability.go           #   reachLoop: Web API reachability as a second connectivity axis
 │   ├── library.go, catalog.go, queue.go, radio.go, autoplay.go, overview.go, preferences.go, updates.go, …
