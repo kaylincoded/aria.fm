@@ -154,15 +154,22 @@ type awayError struct{}
 func (awayError) Error() string       { return "not on the list" }
 func (awayError) NotRegistered() bool { return true }
 
+type unpaidError struct{}
+
+func (unpaidError) Error() string      { return "no Premium" }
+func (unpaidError) NeedsPremium() bool { return true }
+
 // An account that is turned away leaves no half a sign-in behind.
 func TestATurnedAwaySignInIsClearedAndNamed(t *testing.T) {
-	role := &fakeSignIn{first: "https://consent/1", pollErr: awayError{}}
-	a, _ := signInApp(t, role)
-	if err := a.SignIn(); !errors.Is(err, ErrNotRegistered) {
-		t.Errorf("SignIn = %v", err)
-	}
-	if role.signOuts != 1 {
-		t.Errorf("%d sign-outs, want the first grant cleared once", role.signOuts)
+	for _, c := range []struct{ said, want error }{{awayError{}, ErrNotRegistered}, {unpaidError{}, ErrNeedsPremium}} {
+		role := &fakeSignIn{first: "https://consent/1", pollErr: c.said}
+		a, _ := signInApp(t, role)
+		if err := a.SignIn(); !errors.Is(err, c.want) {
+			t.Errorf("SignIn = %v, want %v", err, c.want)
+		}
+		if role.signOuts != 1 {
+			t.Errorf("%d sign-outs, want the first grant cleared once", role.signOuts)
+		}
 	}
 }
 

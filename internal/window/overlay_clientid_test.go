@@ -278,14 +278,24 @@ func TestContinueStartsAtTheSetupWithoutAClientID(t *testing.T) {
 
 // Turned away in the browser, the listener is at the setup, told why.
 func TestATurnedAwaySignInOpensTheSetup(t *testing.T) {
-	s, tt, _ := signedOut(t, 1280, 800)
-	s.b.(*fixture).conn.signInErr = app.ErrNotRegistered
-	clickOn(t, tt, signInPrimary)
-	want := "That Client ID belongs to a different Spotify account."
-	eventually(t, tt, want, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), want) })
-	shot(t, tt, "client-id-turned-away")
-	if s.conn.busy || s.acct.signedIn || clientIDSetup(s).id != testClientID {
-		t.Errorf("busy %v, signed in %v, field %q", s.conn.busy, s.acct.signedIn, clientIDSetup(s).id)
+	for _, c := range []struct {
+		err        error
+		want, name string
+	}{
+		{app.ErrNotRegistered, "That Client ID belongs to a different Spotify account.", "client-id-turned-away"},
+		{app.ErrNeedsPremium, "aria.fm needs Spotify Premium, and the account that made this Client ID doesn't have it.", "client-id-no-premium"},
+	} {
+		s, tt, _ := signedOut(t, 1280, 800)
+		s.b.(*fixture).conn.signInErr = c.err
+		clickOn(t, tt, signInPrimary)
+		eventually(t, tt, c.want, func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), c.want) })
+		shot(t, tt, c.name)
+		if _, ok := tt.Find("Client ID found"); ok {
+			t.Error("a check mark on a Client ID that was refused")
+		}
+		if s.conn.busy || s.acct.signedIn || clientIDSetup(s).id != testClientID {
+			t.Errorf("busy %v, signed in %v, field %q", s.conn.busy, s.acct.signedIn, clientIDSetup(s).id)
+		}
 	}
 }
 

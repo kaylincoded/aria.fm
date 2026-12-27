@@ -88,6 +88,11 @@ func (s *Shell) applySession(p app.SessionStatePayload, at time.Time) {
 		s.conn.nextRetryMs, s.conn.retrySince = p.NextRetryInMs, at
 	}
 	s.conn.attempt, s.conn.maxAttempts = p.Attempt, p.MaxAttempts
+	if s.blockedState() != "" {
+		// Soloist is no way on for an account without Premium
+		// (aria.fm-gwa7). Shut, not skipped: nobody said no to it.
+		soloistSetup(s).open = false
+	}
 }
 
 // seedPlayback is App.tsx's mount-time seed: it never clobbers a live event

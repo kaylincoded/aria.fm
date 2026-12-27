@@ -313,7 +313,10 @@ func registerOverlay(name string, fn func(s *Shell)) {
 func (s *Shell) pageStack() {
 	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{baseWhole: ui.NewSignal(false)} })
 	covered := s.when(func() bool { return len(s.nav.details()) > 0 })
-	blocked := s.when(func() bool { return s.blockedState() == sessionPremiumRequired })
+	blocked := s.when(func() bool {
+		at := s.blockedState()
+		return at == sessionPremiumRequired || at == sessionOwnerNotPremium
+	})
 	ui.Box().Key("page-stack").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
 		// The hero photo behind the detail pages, painted once for the
 		// whole stack rather than per page (aria.fm-epux.3,

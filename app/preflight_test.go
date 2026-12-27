@@ -67,3 +67,16 @@ func TestPlanIsNotAskedForWithoutASessionGrant(t *testing.T) {
 		t.Fatalf("got %+v, %v", u, err)
 	}
 }
+
+// Said live to a Client ID made on a Free account (aria.fm-gwa7).
+func TestPreflightStopsAtAnOwnerWithoutPremium(t *testing.T) {
+	for said, want := range map[string]SessionLifecycle{
+		"Active premium subscription required for the owner of the app. When the subscription status changes, it can take a few hours before requests are allowed again.": SessionOwnerNotPremium,
+		"The user is not registered for this application.": SessionNotRegistered,
+	} {
+		a := libApp(newFakeAPI().fails("GetCurrentUser", &webapi.APIError{Status: 403, Message: said}))
+		if got, ok := a.preflightAccount(); got != want || ok {
+			t.Errorf("%q: %v, %v; want %v", said, got, ok, want)
+		}
+	}
+}

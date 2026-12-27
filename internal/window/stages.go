@@ -378,18 +378,25 @@ func (s *Shell) stagePrompt(title, hint string, actions func()) {
 }
 
 // accountBlocked is App.tsx's AccountBlockedPrompt for a Free account, which
-// librespot can't play for: the full-pane terminal state from the pre-flight
-// gate, with sign out the only way forward. Its other case, an account the
-// Client ID doesn't let in, is turnedAwayStage.
+// librespot can't play for, and for a Client ID whose owner has no Premium
+// (aria.fm-gwa7): the full-pane terminal state from the pre-flight gate, with
+// another try for who has since upgraded, and sign out. Its other case, an
+// account the Client ID doesn't let in, is turnedAwayStage.
 func (s *Shell) accountBlocked() {
 	k := &s.k
 	// App.tsx's hint says "so aria can't stream"; the product is aria.fm in
 	// everything a listener reads (aria.fm-i24e.19.50).
 	const title = "aria.fm needs Spotify Premium"
-	const hint = "This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria.fm can't stream on a Free account. Sign in with a Premium account to continue."
+	const free = "This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria.fm can't stream on a Free account. Sign in with a Premium account to continue."
+	const owner = "Spotify is turning aria.fm away, because the account that made your Client ID doesn't have Premium. If you just upgraded, it can take Spotify a few hours to notice."
+	hint := free
+	if s.acct.session == sessionOwnerNotPremium {
+		hint = owner
+	}
 	// Centered in the pane it covers.
 	ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(s.color(func() style.Color { return k.Background })), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		s.stagePrompt(title, hint, func() {
+			s.primaryButton("blocked-again", "Try again", textSM, roundMD, func() bool { return s.conn.busy }).OnClick(s.act(s.retryConnect))
 			b := ui.ButtonBase().Key("blocked-sign-out").Label("Sign out").Disabled(s.when(func() bool { return s.conn.busy })).DimDisabled(false)
 			b.OnClick(s.act(func() {
 				s.confirmSignOut = true
@@ -406,18 +413,19 @@ func (s *Shell) accountBlocked() {
 	})
 }
 
-// The two terminal account states the pre-flight gate reports
-// (aria.fm-i31, aria.fm-089); reconnecting can't fix either.
+// The terminal account states the pre-flight gate reports (aria.fm-i31,
+// aria.fm-089, aria.fm-gwa7); reconnecting by itself can't fix any.
 const (
 	sessionPremiumRequired = "premium-required"
 	sessionNotRegistered   = "not-registered"
+	sessionOwnerNotPremium = "owner-not-premium"
 )
 
 // blockedState is App.tsx's: the narrowed session state the prompt covers
 // the pane for, or "" when nothing does.
 func (s *Shell) blockedState() string {
 	switch s.acct.session {
-	case sessionPremiumRequired, sessionNotRegistered:
+	case sessionPremiumRequired, sessionNotRegistered, sessionOwnerNotPremium:
 		return s.acct.session
 	}
 	return ""
@@ -469,7 +477,7 @@ func (s *Shell) signIn() {
 			case err == nil:
 				s.acct.signedIn = true
 			case errors.Is(err, app.ErrSignInCanceled):
-			case errors.Is(err, app.ErrNotRegistered):
+			case errors.Is(err, app.ErrNotRegistered), errors.Is(err, app.ErrNeedsPremium):
 				s.openClientID()
 				clientIDSetup(s).fault = err
 			case s.epoch == epoch:

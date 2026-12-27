@@ -25,6 +25,10 @@ var ErrSignInCanceled = errors.New("sign-in canceled")
 // sign-in stopped at the first consent and left nothing behind.
 var ErrNotRegistered = errors.New("this account can't use the Client ID it signed in with")
 
+// ErrNeedsPremium is a Client ID whose owner has no Premium: the service
+// answers nothing asked with it. The sign-in stopped as for ErrNotRegistered.
+var ErrNeedsPremium = errors.New("the owner of this Client ID doesn't have Premium")
+
 // clientIDShape is every Client ID seen so far. The service doesn't promise
 // it, so nothing is turned down for being another shape without asking.
 var (
