@@ -234,11 +234,31 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 		tell(librespot.EventPlayerOther, at)
 	case soloist.Idle:
 		if was.State != soloist.Idle && was.Track != "" {
-			// It goes idle at the end of a list, not on its own.
-			tell(librespot.EventPlayerEndOfTrack, map[string]string{"track": was.Track})
+			// It goes idle at the end of a list, and as another device takes
+			// over, which must not be answered with more music here.
+			if a.soloRanOut(was, now) {
+				tell(librespot.EventPlayerEndOfTrack, map[string]string{"track": was.Track})
+			}
 			tell(librespot.EventPlayerStopped, map[string]string{"track": was.Track})
 		}
 	}
+}
+
+// soloEnding is how far from its end a song counts as over.
+const soloEnding = 5 * time.Second
+
+// soloRanOut is whether the song in was had come to its end by now, rather
+// than been cut short (aria.fm-hlxw.14).
+func (a *App) soloRanOut(was soloist.Status, now time.Time) bool {
+	if was.State != soloist.Playing && was.State != soloist.Buffering {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if st := a.lastState; st != nil && st.Item != nil && st.Item.URI == was.Track && st.Item.DurationMs > 0 {
+		return was.Position(now) >= st.Item.DurationMs-int(soloEnding/time.Millisecond)
+	}
+	return true
 }
 
 // atStandIn is ps with Soloist's own position when it plays that song. The

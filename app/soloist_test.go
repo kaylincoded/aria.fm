@@ -390,3 +390,37 @@ func TestAnAccountThatPlaysKeepsItsUnavailableSongs(t *testing.T) {
 		t.Errorf("refusals %d, unavailable %d, want 0 and 1", r.refusals(), len(r.names("player:unavailable")))
 	}
 }
+
+// Taken over by another device it goes idle too, and an autoplayed song then
+// took the music back (aria.fm-hlxw.14).
+func TestOnlyASongAtItsEndEndsTheList(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		state soloist.State
+		ms    int
+		ended bool
+	}{
+		{"paused at its end", soloist.Paused, 179_000, false},
+		{"playing, and moved away", soloist.Playing, 60_000, false},
+		{"playing to its end", soloist.Playing, 179_000, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSoloRig(t)
+			st := r.signedIn("a")
+			r.poll(0, soloTrack("a"), c.ms)
+			r.a.mu.Lock()
+			r.a.lastState.Item.DurationMs = 180_000
+			r.a.mu.Unlock()
+			st.State, st.PositionMs = c.state, c.ms
+			r.a.onSoloist(r.solo, st)
+			st.State, st.Track, st.PositionMs = soloist.Idle, "", 0
+			r.a.onSoloist(r.solo, st)
+			if got := len(r.names("player:end-of-track")) > 0; got != c.ended || r.a.listRanOut() != c.ended {
+				t.Errorf("the list ended: %v, want %v", got, c.ended)
+			}
+			if len(r.names("player:stopped")) != 1 {
+				t.Error("the window was not told it stopped")
+			}
+		})
+	}
+}
