@@ -233,7 +233,6 @@ func New(
 		cancel:       cancel,
 		auth:         authMgr,
 		sessionAuth:  sessionAuthMgr,
-		api:          api,
 		audio:        audioPlayer,
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
@@ -245,6 +244,7 @@ func New(
 		openURL:      browser.OpenURL,
 		askAccount:   webapi.GetAccountState,
 	}
+	a.api = directAPI{spotifyAPI: api, send: a.sendDirect}
 	// A nil *librespot.Session stored in the interface would be non-nil and
 	// defeat every `a.librespot == nil` guard.
 	if lrs != nil {

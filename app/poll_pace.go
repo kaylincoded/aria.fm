@@ -229,10 +229,12 @@ func (a *App) publishWithoutService() {
 	ps.ProgressMs, _ = a.localPositionForLocked(uri, t.DurationMs)
 	a.setLastStateLocked(ps, nil)
 	a.lastTrackURI, a.playbackFrozen = t.URI, false
+	a.cloudActive = true // songs added go to the player, not aside
 	a.mu.Unlock()
 	a.observePlayback(ps)
 	a.emitEvent(PlaybackChanged{ps})
 	a.pushMPRISState(ps)
+	a.flushPendingQueue()
 }
 
 // unlistedDevice is this computer's id while the service does not list its
