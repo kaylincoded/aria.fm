@@ -273,6 +273,54 @@ func TestALostServiceIsFoundOutBetweenPolls(t *testing.T) {
 	}
 }
 
+// A connection made again is asked over at once: the next poll would come after
+// the silence that counts as an outage. While the quota is used up there is
+// nothing to ask, and that silence is none either.
+func TestAReconnectIsNoOutage(t *testing.T) {
+	for _, quota := range []time.Duration{0, time.Hour} {
+		r := newPaceRig(t)
+		session := func(st SessionLifecycle) {
+			r.a.mu.Lock()
+			r.a.sessionState = st
+			r.a.mu.Unlock()
+		}
+		run := func(d time.Duration) {
+			for range d / beatEvery {
+				r.a.evaluateReach()
+				if got := r.a.GetReachState().State; got == ReachLost {
+					t.Fatalf("quota for %v: an outage reported", quota)
+				}
+				r.run(beatEvery)
+			}
+		}
+		session(SessionConnected)
+		run(4 * time.Second)
+		if quota > 0 {
+			r.count.err.Store(spentUntil(time.UnixMilli(r.clock.Load()).Add(quota)))
+			run(pollHere)
+			r.count.err.Store(nil)
+		}
+		session(SessionReconnecting)
+		r.a.evaluateReach()
+		session(SessionConnected)
+		asked := r.count.asked.Load()
+		run(4 * time.Second)
+		if n := r.count.asked.Load() - asked; quota == 0 && n != 1 || quota > 0 && n != 0 {
+			t.Errorf("quota for %v: asked %d times after the reconnect", quota, n)
+		}
+		for range (quota + time.Minute) / reachTick {
+			r.clock.Add(reachTick.Milliseconds())
+			r.a.evaluateReach()
+			if got := r.a.GetReachState().State; got == ReachLost {
+				t.Fatalf("quota for %v: an outage reported later", quota)
+			}
+			if r.clock.Load()/1000%2 == 0 {
+				r.a.beat()
+			}
+		}
+	}
+}
+
 func TestPollWait(t *testing.T) {
 	for _, c := range []struct {
 		name string

@@ -187,6 +187,8 @@ func (a *App) evaluateReach() {
 	switch {
 	case polling && a.reachPollingSince.IsZero():
 		a.reachPollingSince = now
+		// Asked at once: pollHere is longer than an outage takes (aria.fm-bgo2).
+		a.polledAt = time.Time{}
 	case !polling && !a.reachPollingSince.IsZero():
 		a.reachPollingSince = time.Time{}
 		// A new polling window starts from scratch: an answer from before the
@@ -200,6 +202,9 @@ func (a *App) evaluateReach() {
 		polling:      polling,
 		lastOK:       a.reachHeardLocked(now),
 		pollingSince: a.reachPollingSince,
+	}
+	if a.quotaUntil.After(in.pollingSince) && polling {
+		in.pollingSince = a.quotaUntil // nothing was asked before
 	}
 	next := decideReach(in, reachLostAfter)
 	if polling && now.Before(a.quotaUntil) {
