@@ -79,7 +79,7 @@ func (a *App) soloVolume() int {
 	quiet := a.soloQuiet
 	a.mu.RUnlock()
 	if quiet {
-		return soloist.QuietVolume
+		return min(soloist.QuietVolume, a.GetLocalVolume())
 	}
 	return a.GetLocalVolume()
 }

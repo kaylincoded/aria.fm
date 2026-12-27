@@ -159,6 +159,8 @@ type App struct {
 	// being played by the route; soloQuietAt is when that last changed.
 	soloQuiet   bool
 	soloQuietAt time.Time
+	// soloSent is when Soloist was last given each volume.
+	soloSent map[int]time.Time
 	// soloAgain stops the running Soloist for another to start at once, and
 	// soloLoud is the loudness this one was started with.
 	soloAgain func()

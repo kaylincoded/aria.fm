@@ -10,8 +10,12 @@ import (
 // else: whatever records the whole computer, as screen sharing does, gets it
 // along with ours, and the song sounded twice (aria.fm-hlxw.9). At 12 the
 // original is 55 dB down, and made up again it differs from the full one by
-// less than a thousandth. At 10 the program plays nothing at all.
+// less than a thousandth. A listener who wants less than that gets it from
+// the program itself, or the original would go on at a volume of 0.
 const QuietVolume = 12
+
+// silentVolume is the most at which the program plays nothing at all.
+const silentVolume = 10
 
 // volumeGain is what the program makes of a volume on macOS, measured at
 // nine of them from 11 to 100.

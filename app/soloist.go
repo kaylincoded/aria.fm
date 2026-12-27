@@ -151,9 +151,15 @@ func (a *App) setStandInVolume() {
 		}
 		a.levelSoloist()
 		v := a.soloVolume()
-		a.mu.RLock()
+		a.mu.Lock()
 		there := a.soloQuiet && a.soloLast.Active && a.soloLast.Volume == v
-		a.mu.RUnlock()
+		if !there {
+			if a.soloSent == nil {
+				a.soloSent = map[int]time.Time{}
+			}
+			a.soloSent[v] = a.now()
+		}
+		a.mu.Unlock()
 		if there {
 			continue
 		}
@@ -170,9 +176,9 @@ func (a *App) setStandInVolume() {
 // (src/soloist/volume.rs, MIT, Copyright (c) 2026 Carmine Paolino).
 const soloFreshStream = 2 * time.Second
 
-// soloQuietEcho is how long after Soloist was turned down for the route, or
-// back up, the volume it had before may still be reported.
-const soloQuietEcho = 5 * time.Second
+// soloVolumeEcho is how long after Soloist was given a volume, turned down
+// for the route or back up, one from before may still be reported.
+const soloVolumeEcho = 5 * time.Second
 
 // onSoloist hears each thing Soloist says, in order, from one goroutine, and
 // passes it on as the engine's events.
@@ -199,14 +205,15 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 	// Its saved position is seconds behind the one it had reached.
 	saved := s.State == soloist.Paused && !a.soloPlayed && a.localPos.valid && a.localPos.uri == s.Track
 	route := a.soloRoute
-	echo := now.Sub(a.soloQuietAt) < soloQuietEcho
+	echo := now.Sub(a.soloQuietAt) < soloVolumeEcho
+	sent := now.Sub(a.soloSent[s.Volume]) < soloVolumeEcho
 	a.mu.Unlock()
 	route.Playing(s.Active && s.State == soloist.Playing)
 	a.resumeOnSoloist()
 
 	a.levelSoloist()
 	if s.Active && (!was.Active || s.Volume != was.Volume) && s.Volume != a.soloVolume() {
-		stream := !was.Active || fresh && (s.State != soloist.Paused || s.Volume == 100) ||
+		stream := !was.Active || sent || fresh && (s.State != soloist.Paused || s.Volume == 100) ||
 			echo && (s.Volume == soloist.QuietVolume || s.Volume == a.GetLocalVolume())
 		if stream {
 			work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)

@@ -271,6 +271,8 @@ func (r *Route) keep(ctx context.Context) {
 		r.mu.Lock()
 		want, pid, playing, source, volume := r.want, r.pid, r.playing, r.source, r.volume
 		r.mu.Unlock()
+		// Silence at such a volume says nothing about the listener's permission.
+		playing = playing && source > silentVolume
 		now := time.Now()
 		if pid == 0 || want.plain() {
 			t.close()
