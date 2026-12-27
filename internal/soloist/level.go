@@ -14,9 +14,6 @@ import (
 // the program itself, or the original would go on at a volume of 0.
 const QuietVolume = 12
 
-// silentVolume is the most at which the program plays nothing at all.
-const silentVolume = 10
-
 // volumeGain is what the program makes of a volume on macOS, measured at
 // nine of them from 11 to 100.
 func volumeGain(percent int) float32 {

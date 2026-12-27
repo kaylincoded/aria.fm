@@ -235,6 +235,8 @@ const (
 	// its audio is taken as it is, and how long it may stay down with nobody
 	// playing its audio for it.
 	routeQuiet = 2 * time.Second
+	// silentVolume is the most at which the program plays nothing at all.
+	silentVolume = 10
 )
 
 // keep makes, looks after and ends the tap.
