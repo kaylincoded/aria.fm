@@ -1006,6 +1006,7 @@ func (a *App) pollPlayback() {
 		listEnded:      a.listEnded,
 		playerStopped:  a.playerStopped,
 		stoppedURI:     a.stoppedURI,
+		settling:       a.now().Before(a.soloSettling),
 	}
 	a.mu.RUnlock()
 

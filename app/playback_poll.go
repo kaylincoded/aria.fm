@@ -72,6 +72,9 @@ type pollInputs struct {
 	listEnded     bool
 	playerStopped bool
 	stoppedURI    string
+
+	// settling is a player on its way back after it stopped by itself.
+	settling bool
 }
 
 // decidePoll is pollPlayback's whole policy, with no side effects.
@@ -95,6 +98,11 @@ func decidePoll(in pollInputs) pollDecision {
 	}
 	if in.ps == nil {
 		return pollFreeze
+	}
+	// Not the end of the music: this device's new id is yet to be read, or
+	// its song to load.
+	if in.settling && (in.ariaDeviceID == "" || in.ps.Device.ID == in.ariaDeviceID && in.ps.Item == nil) {
+		return pollSkip
 	}
 	if in.hasLocalPlayer {
 		if in.ariaDeviceID == "" || in.ps.Device.ID != in.ariaDeviceID {

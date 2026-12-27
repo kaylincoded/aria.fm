@@ -68,6 +68,8 @@ type playbackTrack struct {
 	soloPlayed bool
 	soloSeek   *soloSpot
 	soloResume *issuedPlay
+	// soloSettling is until when a stopped Soloist may be coming back.
+	soloSettling time.Time
 	// soloState is what the window shows of it (soloist_run.go), and refused
 	// that the account gets no audio here. Guarded by mu.
 	soloState SoloistState
