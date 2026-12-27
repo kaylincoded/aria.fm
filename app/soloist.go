@@ -135,7 +135,7 @@ func (a *App) readyStandIn() {
 	a.setStandInVolume()
 }
 
-// setStandInVolume gives Soloist the listener's volume. Calls while one is
+// setStandInVolume gives Soloist its volume, and the route the listener's. Calls while one is
 // under way make one more after it, with the volume there is by then: a
 // slider being dragged sends many.
 func (a *App) setStandInVolume() {
@@ -149,7 +149,15 @@ func (a *App) setStandInVolume() {
 		if s == nil {
 			return
 		}
-		if err := s.SetVolume(a.GetLocalVolume()); err != nil {
+		a.levelSoloist()
+		v := a.soloVolume()
+		a.mu.RLock()
+		there := a.soloQuiet && a.soloLast.Active && a.soloLast.Volume == v
+		a.mu.RUnlock()
+		if there {
+			continue
+		}
+		if err := s.SetVolume(v); err != nil {
 			playbackLog.Warn("soloist: volume", "err", err)
 			return
 		}
@@ -161,6 +169,10 @@ func (a *App) setStandInVolume() {
 // the stream's, which is full (spotify/soloist#23). The rule is Spotifast's
 // (src/soloist/volume.rs, MIT, Copyright (c) 2026 Carmine Paolino).
 const soloFreshStream = 2 * time.Second
+
+// soloQuietEcho is how long after Soloist was turned down for the route, or
+// back up, the volume it had before may still be reported.
+const soloQuietEcho = 5 * time.Second
 
 // onSoloist hears each thing Soloist says, in order, from one goroutine, and
 // passes it on as the engine's events.
@@ -187,18 +199,24 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 	// Its saved position is seconds behind the one it had reached.
 	saved := s.State == soloist.Paused && !a.soloPlayed && a.localPos.valid && a.localPos.uri == s.Track
 	route := a.soloRoute
+	echo := now.Sub(a.soloQuietAt) < soloQuietEcho
 	a.mu.Unlock()
 	route.Playing(s.Active && s.State == soloist.Playing)
 	a.resumeOnSoloist()
 
-	if s.Active && (!was.Active || s.Volume != was.Volume) && s.Volume != a.GetLocalVolume() {
-		stream := !was.Active || fresh && (s.State != soloist.Paused || s.Volume == 100)
+	a.levelSoloist()
+	if s.Active && (!was.Active || s.Volume != was.Volume) && s.Volume != a.soloVolume() {
+		stream := !was.Active || fresh && (s.State != soloist.Paused || s.Volume == 100) ||
+			echo && (s.Volume == soloist.QuietVolume || s.Volume == a.GetLocalVolume())
 		if stream {
 			work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)
 		} else {
 			// Turned on another device, such as a phone.
 			a.scheduleVolumePersist(s.Volume)
 			a.emitEvent(VolumeChanged{s.Volume})
+			if s.Volume != a.soloVolume() {
+				work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)
+			}
 		}
 	}
 

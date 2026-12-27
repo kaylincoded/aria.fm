@@ -26,7 +26,7 @@ func (a *App) soloSound() soloist.Sound {
 // openSoloRoute makes the way Soloist's audio takes, and returns what
 // closes it. Without one Soloist plays as it is.
 func (a *App) openSoloRoute(ctx context.Context, h soloist.Home) func() {
-	r, err := h.OpenRoute(ctx, a.soloSound(), a.noteSoloBlocked)
+	r, err := h.OpenRoute(ctx, a.soloSound(), a.noteSoloBlocked, a.noteSoloQuiet)
 	if err != nil {
 		playbackLog.Warn("soloist: plays without the equalizer and mono audio", "err", err)
 	}
@@ -34,9 +34,10 @@ func (a *App) openSoloRoute(ctx context.Context, h soloist.Home) func() {
 	a.soloRoute, a.soloRouteFailed = r, r == nil
 	a.mu.Unlock()
 	a.shapeSoloist() // the settings may have changed meanwhile
+	a.levelSoloist()
 	return func() {
 		a.mu.Lock()
-		a.soloRoute, a.soloRouteFailed, a.soloBlocked = nil, false, false
+		a.soloRoute, a.soloRouteFailed, a.soloBlocked, a.soloQuiet = nil, false, false, false
 		a.mu.Unlock()
 		r.Close()
 	}
@@ -50,6 +51,37 @@ func (a *App) noteSoloBlocked(blocked bool) {
 	a.soloBlocked = blocked
 	a.mu.Unlock()
 	a.emitEvent(SoloistChanged{a.Soloist()})
+}
+
+// noteSoloQuiet turns Soloist down while the route plays its audio at the
+// listener's volume, and back up after (soloist.QuietVolume).
+func (a *App) noteSoloQuiet(quiet bool) {
+	a.mu.Lock()
+	a.soloQuiet, a.soloQuietAt = quiet, a.now()
+	a.mu.Unlock()
+	work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)
+}
+
+// levelSoloist tells the route how loud Soloist plays and how loud the
+// listener wants it.
+func (a *App) levelSoloist() {
+	a.mu.RLock()
+	r, s := a.soloRoute, a.soloLast
+	a.mu.RUnlock()
+	if s.Active {
+		r.Volume(s.Volume, a.GetLocalVolume())
+	}
+}
+
+// soloVolume is what Soloist's own volume is to be.
+func (a *App) soloVolume() int {
+	a.mu.RLock()
+	quiet := a.soloQuiet
+	a.mu.RUnlock()
+	if quiet {
+		return soloist.QuietVolume
+	}
+	return a.GetLocalVolume()
 }
 
 // shapeSoloist hands the settings to the route there is.

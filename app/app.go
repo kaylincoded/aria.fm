@@ -155,6 +155,10 @@ type App struct {
 	soloRouteFailed bool
 	// soloBlocked is that the system keeps Soloist's audio from it.
 	soloBlocked bool
+	// soloQuiet is that Soloist is to play at soloist.QuietVolume, its audio
+	// being played by the route; soloQuietAt is when that last changed.
+	soloQuiet   bool
+	soloQuietAt time.Time
 	// soloAgain stops the running Soloist for another to start at once, and
 	// soloLoud is the loudness this one was started with.
 	soloAgain func()

@@ -63,7 +63,7 @@ func pwCLI(ctx context.Context, args ...string) string {
 // OpenRoute makes the output, shaped as s, until ctx ends or Close. It is nil
 // where there can be none, with an error when there should have been. Nobody's
 // permission is needed here.
-func (h Home) OpenRoute(ctx context.Context, s Sound, _ func(blocked bool)) (*Route, error) {
+func (h Home) OpenRoute(ctx context.Context, s Sound, _, _ func(bool)) (*Route, error) {
 	if !CanRoute() {
 		return nil, nil
 	}
@@ -109,6 +109,10 @@ func (r *Route) Close() {
 
 // Playing matters to other systems only.
 func (r *Route) Playing(bool) {}
+
+// Volume does nothing here: the original goes nowhere but through the route,
+// and keeps the listener's volume.
+func (r *Route) Volume(int, int) {}
 
 // follow matters to other systems only.
 func (r *Route) follow(int) {}

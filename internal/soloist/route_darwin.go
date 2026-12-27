@@ -36,11 +36,14 @@ type Route struct {
 	done    chan struct{}
 	changed chan struct{}
 	blocked func(bool)
+	quiet   func(bool)
 
 	mu      sync.Mutex
 	want    Sound
 	pid     int
 	playing bool
+	// source is the program's own volume, and volume the listener's.
+	source, volume int
 }
 
 type (
@@ -160,14 +163,16 @@ var CanRoute = sync.OnceValue(func() bool {
 var live atomic.Pointer[tap]
 
 // OpenRoute shapes the program's audio as s until ctx ends or Close. blocked
-// hears when the listener has not let aria.fm have it, and when it does. It
-// is nil where there can be none.
-func (h Home) OpenRoute(ctx context.Context, s Sound, blocked func(bool)) (*Route, error) {
+// hears when the listener has not let aria.fm have it, and when it does.
+// quiet hears when the program is to play at QuietVolume, as aria.fm is
+// about to play its audio, and when at the listener's again. It is nil where
+// there can be none.
+func (h Home) OpenRoute(ctx context.Context, s Sound, blocked, quiet func(bool)) (*Route, error) {
 	if !CanRoute() {
 		return nil, nil
 	}
 	ctx, stop := context.WithCancel(ctx)
-	r := &Route{stop: stop, done: make(chan struct{}), changed: make(chan struct{}, 1), want: s, blocked: blocked}
+	r := &Route{stop: stop, done: make(chan struct{}), changed: make(chan struct{}, 1), want: s, blocked: blocked, quiet: quiet, source: 100, volume: 100}
 	go r.keep(ctx)
 	return r, nil
 }
@@ -178,6 +183,11 @@ func (r *Route) Set(s Sound) { r.change(func() { r.want = s }) }
 // Playing says whether the program has a song going, whose silence would
 // mean that its audio is kept from aria.fm.
 func (r *Route) Playing(on bool) { r.change(func() { r.playing = on }) }
+
+// Volume says what the program's own volume is, and what the listener's.
+func (r *Route) Volume(source, listeners int) {
+	r.change(func() { r.source, r.volume = source, listeners })
+}
 
 // follow has r shape the process pid, or none with 0.
 func (r *Route) follow(pid int) { r.change(func() { r.pid, r.playing = pid, false }) }
@@ -221,6 +231,10 @@ const (
 	// routeRest is how long after the program closed its output the tap
 	// rests. One that runs keeps the Mac awake.
 	routeRest = 5 * time.Second
+	// routeQuiet is how long the program is given to turn itself down before
+	// its audio is taken as it is, and how long it may stay down with nobody
+	// playing its audio for it.
+	routeQuiet = 2 * time.Second
 )
 
 // keep makes, looks after and ends the tap.
@@ -230,7 +244,19 @@ func (r *Route) keep(ctx context.Context) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	var t *tap
-	defer func() { t.close() }()
+	var quietAt, unheardSince time.Time
+	hush := func(on bool) {
+		if on == !quietAt.IsZero() {
+			return
+		}
+		if quietAt = (time.Time{}); on {
+			quietAt = time.Now()
+		}
+		if r.quiet != nil {
+			r.quiet(on)
+		}
+	}
+	defer func() { t.close(); hush(false) }()
 	look := time.NewTicker(routeLook)
 	defer look.Stop()
 	var retry, silentSince time.Time
@@ -243,12 +269,13 @@ func (r *Route) keep(ctx context.Context) {
 		case <-look.C:
 		}
 		r.mu.Lock()
-		want, pid, playing := r.want, r.pid, r.playing
+		want, pid, playing, source, volume := r.want, r.pid, r.playing, r.source, r.volume
 		r.mu.Unlock()
 		now := time.Now()
 		if pid == 0 || want.plain() {
 			t.close()
 			t, silentSince = nil, time.Time{}
+			hush(false)
 			if told {
 				told = false
 				r.blocked(false)
@@ -272,17 +299,32 @@ func (r *Route) keep(ctx context.Context) {
 					log.Warn("the equalizer's tap", "err", err)
 					retry = now.Add(routeWaits[min(failed, len(routeWaits)-1)])
 					failed++
+					hush(false)
 				}
 				continue
 			}
 			t, failed = next, 0
 		}
 		t.shape(want)
-		if err := t.tend(now); err != nil {
+		t.level.set(source, volume)
+		if t.heard.Load() {
+			hush(true)
+		}
+		down := r.quiet == nil || source <= QuietVolume || !quietAt.IsZero() && now.Sub(quietAt) > routeQuiet
+		if err := t.tend(now, down); err != nil {
 			log.Warn("the equalizer's tap", "err", err)
 			t.close()
 			t = nil
+			hush(false)
 			continue
+		}
+		switch {
+		case !playing || t.through.Load():
+			unheardSince = time.Time{}
+		case unheardSince.IsZero():
+			unheardSince = now
+		case !t.heard.Load() && now.Sub(unheardSince) > routeQuiet:
+			hush(false)
 		}
 		switch {
 		case t.through.Load():
@@ -333,6 +375,7 @@ type tap struct {
 	through atomic.Bool // it is we who play it
 	failed  atomic.Int32
 	scratch [2048]float32
+	level   level
 	out     playout
 }
 
@@ -606,20 +649,20 @@ func (t *tap) shape(s Sound) {
 	t.mono.Store(s.Mono)
 }
 
-// tend silences the program once its audio is in hand, and rests while it
-// has none to give.
-func (t *tap) tend(now time.Time) error {
+// tend silences the program once its audio is in hand and it is down, and
+// rests while it has none to give.
+func (t *tap) tend(now time.Time, down bool) error {
 	if status := t.failed.Load(); status != 0 {
 		return caErr("play", status)
 	}
-	if t.heard.Load() && !t.through.Load() {
+	if t.heard.Load() && down && !t.through.Load() {
 		t.description.Send(objc.RegisterName("setMuteBehavior:"), muteWhileTapped)
 		at := address{fourCC("tdsc"), fourCC("glob"), 0}
 		if err := caErr("mute", ca.set(t.id, &at, 0, nil, 8, unsafe.Pointer(&t.description))); err != nil {
 			return err
 		}
 		t.through.Store(true)
-		log.Info("the equalizer has the audio", "rate", t.format.rate, "channels", t.format.channels, "mixdown", t.at.mixdown)
+		log.Info("the equalizer has the audio", "rate", t.format.rate, "channels", t.format.channels, "mixdown", t.at.mixdown, "source", t.level.source.Load())
 	}
 	open, err := property[uint32](t.process, "piro")
 	if err != nil {
@@ -661,6 +704,7 @@ func (t *tap) capture(in *bufferList) {
 			t.scratch[2*i], t.scratch[2*i+1] = data[i*n+left], data[i*n+right]
 		}
 		some := t.scratch[:2*frames]
+		t.level.full(some)
 		t.eq.ProcessFloat32(some)
 		if t.mono.Load() {
 			for i := 0; i < len(some); i += 2 {
@@ -668,6 +712,7 @@ func (t *tap) capture(in *bufferList) {
 				some[i], some[i+1] = m, m
 			}
 		}
+		t.level.out(some)
 		t.out.push(some)
 		data = data[frames*n:]
 	}

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"aria.fm/internal/settings"
 )
@@ -69,4 +71,43 @@ func TestTheSettingsAreWhatSoloistsAudioIsGiven(t *testing.T) {
 	if s := r.a.soloSound(); len(s.Gains) == 0 || s.Gains[0] != 5 || !s.Mono {
 		t.Errorf("with both on: %+v", s)
 	}
+}
+
+func TestSoloistIsTurnedDownWhileItsAudioIsPlayedForIt(t *testing.T) {
+	r := newSoloRig(t)
+	s := r.signedIn("a")
+	later := func() { r.clock.Add(time.Minute.Milliseconds()) }
+	later()
+
+	sent := func(what, want string) {
+		t.Helper()
+		soon(t, what, func() bool { return slices.Contains(r.solo.take(), want) })
+	}
+	is := func(what string, want int) {
+		t.Helper()
+		if v := r.a.GetLocalVolume(); v != want {
+			t.Errorf("%s: the listener's volume is %d, want %d", what, v, want)
+		}
+	}
+	says := func(v int) { s.Volume = v; r.a.onSoloist(r.solo, s) }
+
+	r.a.noteSoloQuiet(true)
+	sent("it is turned down", "volume 12")
+	says(12)
+	is("turned down", 40)
+
+	later()
+	says(65)
+	is("set on a phone", 65)
+	sent("it is turned down again", "volume 12")
+	says(12)
+	is("after that", 65)
+
+	later()
+	r.a.noteSoloQuiet(false)
+	sent("it is turned up again", "volume 65")
+	says(65)
+	says(12)
+	is("told late that it was down", 65)
+	sent("it is not left there", "volume 65")
 }

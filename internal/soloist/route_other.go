@@ -14,7 +14,9 @@ type Route struct{}
 func CanRoute() bool { return false }
 
 // OpenRoute makes none here.
-func (h Home) OpenRoute(context.Context, Sound, func(bool)) (*Route, error) { return nil, nil }
+func (h Home) OpenRoute(context.Context, Sound, func(bool), func(bool)) (*Route, error) {
+	return nil, nil
+}
 
 // Set does nothing here.
 func (r *Route) Set(Sound) {}
@@ -24,6 +26,9 @@ func (r *Route) Close() {}
 
 // Playing does nothing here.
 func (r *Route) Playing(bool) {}
+
+// Volume does nothing here.
+func (r *Route) Volume(int, int) {}
 
 func (r *Route) follow(int) {}
 

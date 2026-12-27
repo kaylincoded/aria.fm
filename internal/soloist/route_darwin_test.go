@@ -94,7 +94,7 @@ func TestLiveRoute(t *testing.T) {
 	pid := strconv.Itoa(play.Process.Pid)
 
 	blocked := make(chan bool, 8)
-	r, err := Home{Root: t.TempDir()}.OpenRoute(t.Context(), Sound{Gains: []float64{0, 0, 0, 0, 0, -9, 0, 0, 0, 0}}, func(b bool) { blocked <- b })
+	r, err := Home{Root: t.TempDir()}.OpenRoute(t.Context(), Sound{Gains: []float64{0, 0, 0, 0, 0, -9, 0, 0, 0, 0}}, func(b bool) { blocked <- b }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +117,19 @@ func TestLiveRoute(t *testing.T) {
 	l, rr = measure("mono", pid)
 	near("left", l-l0, 20*math.Log10(0.75))
 	near("right", rr-l, 0)
+
+	// Taken at half volume, it is brought up by 18 dB; at 12 the tone would
+	// be louder than a song can be, and is kept back.
+	r.Volume(50, 100)
+	time.Sleep(time.Second)
+	up, _ := measure("said to be at half", pid)
+	near("left", up-l, 60*math.Log10(2))
+	r.Volume(QuietVolume, 100)
+	time.Sleep(time.Second)
+	if up, _ = measure("said to be quiet", pid); up > -100 {
+		t.Error("brought up far too loud")
+	}
+	r.Volume(100, 100)
 
 	r.Set(Sound{})
 	time.Sleep(time.Second)
