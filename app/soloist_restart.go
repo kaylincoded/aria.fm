@@ -13,7 +13,16 @@ import (
 type soloSpot struct {
 	track string
 	ms    int
+	at    time.Time
 }
+
+// soloSeekFor is how long that song has to begin in.
+const soloSeekFor = 15 * time.Second
+
+// soloSettles is how long after Soloist stopped the service may tell of a
+// device not known here, or of no song, without that being the end of the
+// music (aria.fm-o92y).
+const soloSettles = 20 * time.Second
 
 // soloResumeWindow is how long after Soloist stops its song may still go on
 // by itself. Later than that it would start out of nowhere.
@@ -25,7 +34,7 @@ const soloResumeWindow = time.Minute
 func (a *App) noteSoloSeek(opts webapi.PlayOptions) {
 	var spot *soloSpot
 	if opts.PositionMs > 0 && a.standIn() != nil {
-		spot = &soloSpot{ms: opts.PositionMs}
+		spot = &soloSpot{ms: opts.PositionMs, at: a.now()}
 		switch o := opts.Offset; {
 		case o != nil && o.URI != "":
 			spot.track = o.URI
@@ -41,13 +50,16 @@ func (a *App) noteSoloSeek(opts webapi.PlayOptions) {
 }
 
 // moveSoloist takes the song that began to play to the position its play
-// asked for, once.
+// asked for, once. Another song can begin before it (resume_song.go).
 func (a *App) moveSoloist(p soloPlayer, s soloist.Status) {
 	a.mu.Lock()
 	spot := a.soloSeek
-	a.soloSeek = nil
+	late := spot != nil && a.now().Sub(spot.at) > soloSeekFor
+	if spot != nil && (late || spot.track == s.Track) {
+		a.soloSeek = nil
+	}
 	a.mu.Unlock()
-	if spot == nil || spot.track != s.Track || s.PositionMs >= spot.ms {
+	if spot == nil || late || spot.track != s.Track || s.PositionMs >= spot.ms {
 		return
 	}
 	work.Go(playbackLog, "moveSoloist", func() {
@@ -64,6 +76,9 @@ func (a *App) soloistStopped() {
 	a.mu.Lock()
 	s, st := a.soloLast, a.lastState
 	sounding := a.soloSoundingLocked()
+	if sounding {
+		a.soloSettling = a.now().Add(soloSettles)
+	}
 	if sounding &&
 		st != nil && st.Item != nil && st.Item.URI == s.Track {
 		ms, ok := a.localPositionForLocked(s.Track, st.Item.DurationMs)
@@ -129,7 +144,7 @@ func (a *App) resumeOnSoloist() {
 			playbackLog.Warn("soloist: back, but not in the device list; the song stays paused")
 			return
 		}
-		if err := a.playWithRetry(opts); err != nil {
+		if err := a.resumeSong(opts); err != nil {
 			playbackLog.Warn("soloist: go on with the song", "err", err)
 		}
 	})

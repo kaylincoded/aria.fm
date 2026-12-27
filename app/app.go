@@ -583,7 +583,7 @@ func (a *App) Resume() error {
 			return webapi.ErrNoActiveDevice
 		}
 		frozenPlay.DeviceID = id
-		return a.playWithRetry(*frozenPlay)
+		return a.resumeSong(*frozenPlay)
 	}
 
 	if a.localActive() && a.librespot != nil {
@@ -1006,6 +1006,7 @@ func (a *App) pollPlayback() {
 		listEnded:      a.listEnded,
 		playerStopped:  a.playerStopped,
 		stoppedURI:     a.stoppedURI,
+		settling:       a.now().Before(a.soloSettling),
 	}
 	a.mu.RUnlock()
 
@@ -1267,6 +1268,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
 		a.noteUnsounded(payload, true)
+		a.checkResumed(payload)
 		a.noteLoaded()
 		a.setPlayerStopped(false)
 		a.notePlaybackStarted()
@@ -1329,6 +1331,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.
 	case librespot.EventPlayerTrackChanged:
 		a.setPlayerStopped(false)
+		a.noteLoadedName(payload)
 		a.explicitOnTrackChange(payload)
 	case librespot.EventPlayerOther:
 	case librespot.EventPlaybackEnded:
