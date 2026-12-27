@@ -2,12 +2,14 @@ package window
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
+	"aria.fm/internal/webapi"
 )
 
 // quiet fails when the UI asked anything of the backend: what a parked or
@@ -544,5 +546,37 @@ func TestStateScreenshots(t *testing.T) {
 			settle(tt)
 			shot(t, tt, fmt.Sprintf("%s-%dx%d", surface.name, sz.w, sz.h))
 		}
+	}
+}
+
+// aria.fm-bgo2: the service answers and refuses, which is no outage. The
+// strip says until when, and the controls stay live.
+func TestBannerQuotaUsedUp(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	now := testNow(tt)
+	until := now.Add(12 * time.Hour)
+	s.conn.reach = app.ReachStatePayload{State: app.ReachQuota, LastOKUnixMs: now.UnixMilli() - 60_000, QuotaUntilUnixMs: until.UnixMilli()}
+	settle(tt)
+	want := "Your Client ID has used up its Spotify requests until " + clockTime(until, now) + ". Music on this computer keeps playing."
+	if !tt.HasText(want) {
+		t.Errorf("no quota strip: %q", tt.Texts())
+	}
+	if s.parked() {
+		t.Error("the controls are parked")
+	}
+	shot(t, tt, "banner-quota")
+}
+
+func TestClockTimeNamesTheDay(t *testing.T) {
+	now := time.Date(2026, 12, 26, 17, 15, 0, 0, time.Local)
+	if got := clockTime(now.Add(12*time.Hour), now); got != "5:15 AM tomorrow" {
+		t.Errorf("got %q", got)
+	}
+	if got := clockTime(now.Add(time.Hour), now); got != "6:15 PM" {
+		t.Errorf("got %q", got)
+	}
+	err := formatError(&webapi.APIError{Status: 429, RetryAt: time.Now().Add(time.Minute)}, "")
+	if !strings.HasPrefix(err, "Your Client ID has used up its Spotify requests until ") {
+		t.Errorf("a refused click says %q", err)
 	}
 }

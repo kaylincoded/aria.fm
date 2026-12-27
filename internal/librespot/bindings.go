@@ -92,6 +92,7 @@ type raw struct {
 	authedGet  func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	// Optional (ffi >= 0.1.16, aria.fm-c7r6): comma-separated track URIs.
 	checkPlayback      func(uris string) int32
+	playerCommand      func(device, command string) int32
 	getAutoplayContext func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
@@ -138,6 +139,9 @@ func bind(handle uintptr) *raw {
 	// Optional: ffi >= 0.1.16 (aria.fm-c7r6). Absent, CheckPlayback says it
 	// can't tell, and the first song played finds out.
 	optionalBind(&r.checkPlayback, handle, "lrs_check_playback")
+	// Optional: ffi >= 0.1.18 (aria.fm-bgo2). Absent, a used-up quota refuses
+	// the listener's commands too.
+	optionalBind(&r.playerCommand, handle, "lrs_player_command")
 	return r
 }
 

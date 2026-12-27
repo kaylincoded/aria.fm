@@ -28,6 +28,9 @@ import (
 //	               which is what a cable pull produces while the session
 //	               still reads connected (aria.fm-a8t)
 //
+//	quota        — the service answers and refuses: the listener's own Client
+//	               ID has used up its requests (aria.fm-bgo2)
+//
 // idle and connected with Spotify answering draw nothing. Precedence is
 // stripKind's, in reach.go.
 const (
@@ -109,6 +112,7 @@ func (s *Shell) connectionBanner() {
 		age, known := reachAgeMs(s.conn.reach, now())
 		return reachBannerLabel(age, known)
 	}
+	quota := func() string { return quotaBannerLabel(s.conn.reach.QuotaUntilUnixMs, now()) }
 	const disconnected = "Disconnected from Spotify. Check your network and retry."
 	const connecting = "Connecting to Spotify…"
 	// What the strip says, for the live-proof rig.
@@ -116,6 +120,8 @@ func (s *Shell) connectionBanner() {
 		switch kd := kind(); kd {
 		case stripUnreachable:
 			return [2]string{kd, unreachable()}
+		case stripQuota:
+			return [2]string{kd, quota()}
 		case stripReconnecting:
 			var text strings.Builder
 			for _, sp := range reconnecting(style.Color{}) {
@@ -139,6 +145,10 @@ func (s *Shell) connectionBanner() {
 		case stripUnreachable:
 			s.banner("warn", "cloud-off", func(ink func() style.Color) {
 				ui.Text(s.text(unreachable)).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
+			}, nil)
+		case stripQuota:
+			s.banner("warn", "cloud-off", func(ink func() style.Color) {
+				ui.Text(s.text(quota)).Style(style.TextColor(ink), style.SingleLine(true), style.MinWidth(0))
 			}, nil)
 		case stripReconnecting:
 			s.banner("warn", "loader-2", func(ink func() style.Color) {

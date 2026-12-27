@@ -222,6 +222,14 @@ func (h *reachHarness) advance(d time.Duration) {
 // poll simulates one emitLoop poll landing with the given error.
 func (h *reachHarness) poll(err error) { h.app.recordPollOutcome(true, err) }
 
+// cut takes the network away: the next probe finds nobody there, at the
+// latest two beats on, and has a poll go out that nothing answers
+// (aria.fm-bgo2). Silence without a question is no outage.
+func (h *reachHarness) cut() {
+	h.advance(2 * beatEvery)
+	h.app.noteAsking(h.now)
+}
+
 func (h *reachHarness) reachEvents() []ReachStatePayload {
 	h.emit.mu.Lock()
 	defer h.emit.mu.Unlock()
@@ -253,6 +261,7 @@ func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 	cutAt := h.now
 	deadline := fmt.Errorf("webapi: GET /v1/me/player: %w", context.DeadlineExceeded)
 
+	h.cut()
 	var lostAt time.Time
 	for elapsed := time.Duration(0); elapsed < 60*time.Second; elapsed += reachTick {
 		h.now = h.now.Add(reachTick)
@@ -306,6 +315,7 @@ func TestOutageEmitsOncePerTransition(t *testing.T) {
 	h := newReachHarness(t)
 	h.poll(nil)
 	h.advance(5 * time.Second)
+	h.cut()
 	h.advance(5 * time.Minute) // the whole outage, nothing answering
 
 	evs := h.reachEvents()
@@ -323,6 +333,7 @@ func TestRecoveryIsReportedToo(t *testing.T) {
 	h := newReachHarness(t)
 	h.poll(nil)
 	h.advance(5 * time.Second)
+	h.cut()
 	h.advance(30 * time.Second)
 	if got := h.app.GetReachState().State; got != ReachLost {
 		t.Fatalf("mid-outage reach = %q, want %q", got, ReachLost)
@@ -455,6 +466,7 @@ func TestRestartIsRefusedIntoAKnownOutage(t *testing.T) {
 		t.Fatalf("librespot.Stop called %d times, want 1", lrs.stopCalls)
 	}
 
+	h.cut()
 	h.advance(30 * time.Second) // the cable is out
 	if got := h.app.GetReachState().State; got != ReachLost {
 		t.Fatalf("reach = %q, want %q", got, ReachLost)

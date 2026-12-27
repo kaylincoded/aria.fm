@@ -1,6 +1,7 @@
 package librespot
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -401,6 +402,27 @@ func (s *Session) AuthedGet(url string) ([]byte, error) {
 		return nil, fmt.Errorf("librespot.AuthedGet: 404: %s", url)
 	default:
 		return nil, fmt.Errorf("librespot.AuthedGet: %s", ffiErrorString(code))
+	}
+}
+
+// SendCommand sends a player command to a device of the account as its own
+// apps do, without the Web API and its quota (aria.fm-bgo2). An empty device
+// is this session's own.
+func (s *Session) SendCommand(device string, command map[string]any) error {
+	if s.r.playerCommand == nil {
+		return errors.New("SendCommand: not in this engine build")
+	}
+	raw, err := json.Marshal(command)
+	if err != nil {
+		return err
+	}
+	switch code := s.r.playerCommand(device, string(raw)); code {
+	case ffiOK:
+		return nil
+	case ffiErrNotInitialized:
+		return ErrSessionNotReady
+	default:
+		return fmt.Errorf("SendCommand: %s", ffiErrorString(code))
 	}
 }
 

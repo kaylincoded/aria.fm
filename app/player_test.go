@@ -38,6 +38,9 @@ func TestNewKeepsANonNilSession(t *testing.T) {
 // the starts are recorded under mu, and a test that waits for one reads
 // started, or the fields with mu held (aria.fm-i24e.26).
 type fakePlayer struct {
+	sent    []sentCommand
+	sendErr error
+
 	hidden       atomic.Bool
 	checkRefused bool
 	checkErr     error
@@ -166,6 +169,16 @@ func (f *fakePlayer) CheckPlayback() (bool, error) {
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
 
+// SendCommand keeps what it is given, or answers sendErr.
+func (f *fakePlayer) SendCommand(device string, command map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sendErr != nil {
+		return f.sendErr
+	}
+	f.sent = append(f.sent, sentCommand{device, command})
+	return nil
+}
 func (f *fakePlayer) AuthedGet(string) ([]byte, error) { return nil, nil }
 
 // creditsJSON is the raw spclient body a test wants returned; creditsErr
@@ -183,4 +196,10 @@ func (f *fakePlayer) GetAutoplayContext(string) ([]byte, error) { return nil, ni
 // the FFI session's full type.
 func TestPlayerInterfaceStaysNarrow(t *testing.T) {
 	var _ player = &fakePlayer{}
+}
+
+// sentCommand is one command a fakePlayer was to send to device.
+type sentCommand struct {
+	device  string
+	command map[string]any
 }

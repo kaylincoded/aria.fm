@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,6 +71,17 @@ type playbackTrack struct {
 	soloResume *issuedPlay
 	// soloSettling is until when a stopped Soloist may be coming back.
 	soloSettling time.Time
+	// When the service was last asked what plays and what it said, until when
+	// it is asked again soon, and until when its quota is used up
+	// (poll_pace.go). pollBurst numbers reconcilePlayback's runs. Guarded by
+	// mu.
+	polledAt, pollQuickUntil, quotaUntil time.Time
+	polled                               *types.PlaybackState
+	pollBurst                            atomic.Int64
+	// probe tries the service without asking it anything, nil for never, and
+	// probeAt is when it is next due. Guarded by mu.
+	probe   func(context.Context) error
+	probeAt time.Time
 	// soloState is what the window shows of it (soloist_run.go), and refused
 	// that the account gets no audio here. Guarded by mu.
 	soloState SoloistState
@@ -226,6 +238,9 @@ type reachTrack struct {
 	reachState ReachState
 	// reachLastOK is when a poll last got an answer from Spotify.
 	reachLastOK time.Time
+	// reachAskedAt is when the first poll since then went out, zero while
+	// none is waiting for its answer.
+	reachAskedAt time.Time
 	// reachPollingSince is when polling last became expected, so a session
 	// that has just connected is not declared unreachable for not having
 	// replied yet.

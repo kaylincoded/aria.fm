@@ -377,7 +377,11 @@ func (a *App) SignOut() error {
 	a.spotifyUserID = ""      // forget the cached ID so a different user signing in re-fetches
 	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
+	a.quotaUntil = time.Time{}
 	a.mu.Unlock()
+	if c, ok := a.api.(interface{ ForgetQuota() }); ok {
+		c.ForgetQuota()
+	}
 	// Whoever signs in next is listening nowhere yet (aria.fm-0hrx.5).
 	a.setElsewhere(nil)
 	return err

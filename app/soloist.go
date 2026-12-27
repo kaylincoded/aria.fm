@@ -242,8 +242,6 @@ func (a *App) onSoloist(p soloPlayer, s soloist.Status) {
 			tell(librespot.EventPlayerEndOfTrack, map[string]string{"track": was.Track})
 		}
 		tell(librespot.EventPlayerTrackChanged, map[string]string{"track": s.Track, "name": s.Name})
-		// The bar takes the new song from the service, not from here.
-		a.reconcilePlayback()
 	}
 	if s.State == was.State && s.Track == was.Track && s.PositionMs == was.PositionMs {
 		return

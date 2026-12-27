@@ -72,7 +72,7 @@ flowchart LR
 │         │                                                ▼ s.run, s.do)    │
 │ ┌───────┴──────────────────────────────────────────────────────────────┐ │
 │ │ app.App (app/) — the service                                          │ │
-│ │  • UI-callable methods  • emitLoop (2s poll)  • reachLoop             │ │
+│ │  • UI-callable methods  • emitLoop (2s beat)  • reachLoop             │ │
 │ │  • session FSM, reconnect backoff / fastRestart  • radio + stations   │ │
 │ │  • MPRIS / Now Playing bridge  • volume + settings persistence        │ │
 │ └──┬────────┬─────────┬──────────────┬────────────┬───────┬──────────┬──┘ │
@@ -295,7 +295,11 @@ playback to wall-clock. Volume is applied as post-buffer sink gain for instant
 audibility; the cloud-side volume is pinned to 100%.
 
 ### Playback state → UI
-`emitLoop` polls `/v1/me/player` every 2s, diffs against the last snapshot,
+`emitLoop` runs every 2s. Between polls it moves the last snapshot on to where
+the player on this computer says it is, which costs no request. It polls
+`/v1/me/player` when the player reports a change, and otherwise every 30s (15s
+while another device plays), because a listener's own Client ID has a quota
+(aria.fm-bgo2, `app/poll_pace.go`). It diffs against the last snapshot,
 emits `playback:state` and pushes MPRIS / Now Playing state. Track changes
 additionally refresh the queue out of band. Local FFI events
 (`player:playing` / `player:paused` / `player:stopped`) reach the bar at
