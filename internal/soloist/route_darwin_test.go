@@ -69,9 +69,11 @@ func TestLiveRoute(t *testing.T) {
 	if err := os.WriteFile(file, wav.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	measure := func(what string) (left, right float64) {
+	// Another tap still gets what ours has silenced at the speakers, so what
+	// aria.fm plays is measured with the player's own left out.
+	measure := func(what string, but ...string) (left, right float64) {
 		t.Helper()
-		out, err := exec.Command(meter).CombinedOutput()
+		out, err := exec.Command(meter, but...).CombinedOutput()
 		f := strings.Fields(string(out))
 		if err != nil || len(f) != 2 {
 			t.Fatalf("%s: the meter: %v: %s", what, err, out)
@@ -89,6 +91,7 @@ func TestLiveRoute(t *testing.T) {
 	defer func() { _ = play.Process.Kill(); _ = play.Wait() }()
 	time.Sleep(time.Second)
 	l0, r0 := measure("as it is")
+	pid := strconv.Itoa(play.Process.Pid)
 
 	blocked := make(chan bool, 8)
 	r, err := Home{Root: t.TempDir()}.OpenRoute(t.Context(), Sound{Gains: []float64{0, 0, 0, 0, 0, -9, 0, 0, 0, 0}}, func(b bool) { blocked <- b })
@@ -105,19 +108,22 @@ func TestLiveRoute(t *testing.T) {
 		}
 	}
 	time.Sleep(2 * time.Second)
-	l, rr := measure("1 kHz down 9 dB")
+	l, rr := measure("1 kHz down 9 dB", pid)
 	near("left", l-l0, -9)
 	near("right", rr-r0, -9)
 
 	r.Set(Sound{Mono: true})
 	time.Sleep(time.Second)
-	l, rr = measure("mono")
+	l, rr = measure("mono", pid)
 	near("left", l-l0, 20*math.Log10(0.75))
 	near("right", rr-l, 0)
 
 	r.Set(Sound{})
 	time.Sleep(time.Second)
-	l, rr = measure("switched off")
+	if l, _ = measure("switched off", pid); l > -100 {
+		t.Error("aria.fm still plays it")
+	}
+	l, rr = measure("and the player itself")
 	near("left", l-l0, 0)
 	near("right", rr-r0, 0)
 
