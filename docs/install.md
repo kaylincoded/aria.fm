@@ -2,10 +2,7 @@
 
 You need a Spotify **Premium** account, because librespot's playback path requires one.
 
-> **Not every account can sign in yet.** aria.fm is in Spotify's tier for hobby projects,
-> which allows only a few users, and each one has to be added by hand. Any other account
-> gets "This account isn't set up for aria.fm yet" after signing in. We're working on
-> letting you sign in with a Client ID you register with Spotify yourself.
+The first time you open aria.fm, you also make a Client ID; see [Signing in](#signing-in).
 
 <p align="center">
   <a href="#arch-linux"><img alt="Arch Linux" src="https://img.shields.io/badge/Arch-AUR-1793d1?style=flat-square&logo=archlinux&logoColor=white" /></a>
@@ -110,3 +107,27 @@ are verified before launch against a
 [minisign](https://jedisct1.github.io/minisign/) key embedded in the app and
 published as [`aria-fm-release.pub`](../aria-fm-release.pub); the signing key is
 held offline by the maintainer and never enters CI.
+
+## Signing in
+
+Spotify lets a hobby project sign in only a few people, so each listener registers a
+Client ID of their own. It's free, and the account that makes it needs Premium.
+
+1. Open aria.fm and choose **Continue with Spotify**. The setup opens.
+2. Follow its link to Spotify's developer site and create an app. aria.fm gives you the
+   name, the description and the redirect URI to copy.
+3. Copy the Client ID Spotify gives you and come back. aria.fm fills it in and checks it.
+   It never needs the client secret, so leave that where it is.
+4. Sign in. Spotify asks you to agree twice, in the same browser tab.
+
+Already have a Client ID? Paste it at the top of the setup. Its app needs
+`http://127.0.0.1:8888/callback` as a redirect URI.
+
+### If your account can't play music
+
+Spotify refuses music to some Premium accounts in apps like aria.fm. If yours is one,
+aria.fm offers to set up Soloist, Spotify's own player, which plays the music while you
+control it from aria.fm. It needs a key from
+[Spotify's Soloist page](https://developer.spotify.com/dashboard/soloist), which is free
+with Premium. aria.fm downloads Soloist from Spotify; it isn't part of aria.fm or covered
+by its license. Spotify has no Soloist for Intel Macs or for Windows on ARM.
