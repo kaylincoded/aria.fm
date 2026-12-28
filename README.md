@@ -38,9 +38,9 @@
 
 **v0.10.0 is the current release.** You need **Spotify Premium**.
 
-> **The first sign-in takes a few minutes.** Spotify limits how many people a hobby
-> project can sign in, so you register your own Client ID with them. It's free, and
-> aria.fm [walks you through it](docs/install.md#signing-in).
+> **There's a short setup the first time.** Spotify limits how many people can use
+> aria.fm's Client ID, so you make your own. It's free, and aria.fm
+> [shows you how](docs/install.md#signing-in).
 
 | | |
 |---|---|

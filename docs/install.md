@@ -110,24 +110,25 @@ held offline by the maintainer and never enters CI.
 
 ## Signing in
 
-Spotify lets a hobby project sign in only a few people, so each listener registers a
-Client ID of their own. It's free, and the account that makes it needs Premium.
+Spotify limits how many people can use aria.fm's Client ID, so you make your own.
+It's free, and you only do it once. You need Premium.
 
-1. Open aria.fm and choose **Continue with Spotify**. The setup opens.
-2. Follow its link to Spotify's developer site and create an app. aria.fm gives you the
-   name, the description and the redirect URI to copy.
-3. Copy the Client ID Spotify gives you and come back. aria.fm fills it in and checks it.
-   It never needs the client secret, so leave that where it is.
-4. Sign in. Spotify asks you to agree twice, in the same browser tab.
+1. Open aria.fm and choose **Continue with Spotify**.
+2. Open the link it shows you and create an app. aria.fm gives you everything to paste in.
+3. Copy your new Client ID and go back to aria.fm. It fills it in for you.
+4. Sign in. Spotify asks you to agree twice.
 
-Already have a Client ID? Paste it at the top of the setup. Its app needs
+You don't need the client secret, so don't share it.
+
+Already have a Client ID? Paste it in, and make sure its app has
 `http://127.0.0.1:8888/callback` as a redirect URI.
 
-### If your account can't play music
+### If your music won't play
 
-Spotify refuses music to some Premium accounts in apps like aria.fm. If yours is one,
-aria.fm offers to set up Soloist, Spotify's own player, which plays the music while you
-control it from aria.fm. It needs a key from
-[Spotify's Soloist page](https://developer.spotify.com/dashboard/soloist), which is free
-with Premium. aria.fm downloads Soloist from Spotify; it isn't part of aria.fm or covered
-by its license. Spotify has no Soloist for Intel Macs or for Windows on ARM.
+Spotify blocks some Premium accounts from playing music in apps like aria.fm. If yours
+is one, aria.fm helps you set up Soloist, Spotify's own player. You still control
+everything from aria.fm. You need a free key from
+[Spotify's Soloist page](https://developer.spotify.com/dashboard/soloist).
+
+Soloist is a separate download from Spotify, not part of aria.fm. It doesn't run on
+Intel Macs or Windows on ARM.

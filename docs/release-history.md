@@ -3,9 +3,9 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
-## 0.11.0 — sign-in for everyone with Premium
+## 0.11.0 — anyone with Premium can sign in
 
-Anyone with Spotify Premium can sign in, after a one-time chore: Spotify lets only a few accounts use aria.fm's own registration, so each listener registers a Client ID of their own. The setup gives each value to copy, fills in the ID and checks it with Spotify. An account Spotify refuses music in aria.fm is told once, not skipped through a whole list, and can set up Soloist, Spotify's own player, which aria.fm downloads from Spotify and controls; normalization works with it everywhere, the equalizer and mono audio on Linux and macOS. Liked songs, saved albums and followed artists and playlists show in the library right away. What's playing is asked for about every 30 seconds instead of every two, and with a Client ID's requests used up songs still start, skip and queue. A song autoplay picked resumes as itself after a lost connection, a Free account is told it needs Premium, and a click that just misses a switch no longer closes the dialog. Also: the playing song's title is white with a shadow, Wayland touchpad scrolling coasts, and the wordmark is in its own font again
+Anyone with Spotify Premium can sign in, using a Client ID they make themselves; aria.fm shows each step. Accounts that Spotify blocks from playing music in aria.fm can set up Soloist, Spotify's own player, and control it from aria.fm. The library updates as soon as something is saved. aria.fm sends Spotify far fewer requests, and music keeps working if the limit is hit. Also: autoplay songs resume properly after a lost connection, Free accounts are told they need Premium, sign-in can be canceled, dialogs stay open when a click just misses a switch, and the playing song's title is easier to read
 
 ## 0.10.0 — stats, a remote, and a lot of polish
 
