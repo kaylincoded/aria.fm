@@ -150,6 +150,8 @@ type App struct {
 	// liveEQ takes the EQ in place of audio's; a field so a test can see
 	// what the player is handed without an audio device.
 	liveEQ func(gains []float64)
+	// liveOutput is told to resume and drain in audio's place, as liveEQ is.
+	liveOutput output
 	// liveMono takes mono audio in place of audio's, as liveEQ does.
 	liveMono func(on bool)
 	// soloRoute is where Soloist's audio is shaped (soloist_sound.go), nil
@@ -1269,8 +1271,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.noteLocalPosition(payload, false)
 		// Drop ~100ms of queued pre-pause PCM so resume doesn't replay it
 		// before librespot's fade-in (aria.fm-zh8).
-		if a.audio != nil {
-			a.audio.Drain()
+		if out := a.ownOutput(); out != nil {
+			out.Drain()
 		}
 		a.pushMPRISFromLocal(false)
 		a.reconcilePlayback()
@@ -1283,16 +1285,16 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// The point playback resumed from; it advances from here until the
 		// next state change, so noteLocalPosition timestamps it.
 		a.noteLocalPosition(payload, true)
-		if a.audio != nil {
-			a.audio.Resume()
+		if out := a.ownOutput(); out != nil {
+			out.Resume()
 		}
 		a.pushMPRISFromLocal(true)
 		a.reconcilePlayback()
 	case librespot.EventPlayerStopped:
 		// The "silent stop" (aria.fm-2ve): playback halted without a pause
 		// and without spirc dying. Freeze so the UI reads as paused.
-		if a.audio != nil {
-			a.audio.Drain()
+		if out := a.ownOutput(); out != nil {
+			out.Drain()
 		}
 		// player:stopped carries no position, so resolve the running
 		// reading NOW and hold it still — otherwise it would keep

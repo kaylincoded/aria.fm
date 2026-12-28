@@ -466,3 +466,45 @@ func TestAnotherDevicesSongIsNotSoloistsOwn(t *testing.T) {
 		t.Errorf("back here: %q, want %q", got, want)
 	}
 }
+
+// silentOutput resumes as our output does on Windows: not before sound comes.
+type silentOutput struct{ sound chan struct{} }
+
+func (o *silentOutput) Resume() { <-o.sound }
+func (o *silentOutput) Drain()  {}
+
+// Our own output has nothing to play while Soloist does. Resuming it waited
+// for sound that never came, and Soloist was not heard again (aria.fm-qleh).
+func TestSoloistIsHeardWhileOurOutputHasNoSound(t *testing.T) {
+	r := newSoloRig(t)
+	out := &silentOutput{sound: make(chan struct{})}
+	defer close(out.sound)
+	r.a.liveOutput = out
+
+	heard := make(chan struct{})
+	go func() {
+		defer close(heard)
+		s := r.signedIn("one")
+		s.State = soloist.Paused
+		r.a.onSoloist(r.solo, s)
+		s.State = soloist.Playing
+		r.a.onSoloist(r.solo, s)
+	}()
+	select {
+	case <-heard:
+	case <-time.After(5 * time.Second):
+		t.Fatal("aria.fm waits on its own output and hears no more of Soloist")
+	}
+}
+
+// The engine's sound still comes out of it.
+func TestTheEnginesSoundStillResumes(t *testing.T) {
+	r := newSoloRig(t)
+	out := &silentOutput{sound: make(chan struct{}, 1)}
+	r.a.liveOutput = out
+	out.sound <- struct{}{}
+	r.playing("one")
+	if len(out.sound) != 0 {
+		t.Error("the engine plays and our output was not resumed")
+	}
+}
