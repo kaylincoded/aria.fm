@@ -5,7 +5,7 @@ change live in [`docs/releases/`](releases/); this file is the short form.
 
 ## 0.11.0 — anyone with Premium can sign in
 
-Anyone with Spotify Premium can sign in, using a Client ID they make themselves; aria.fm shows each step. Accounts that Spotify blocks from playing music in aria.fm can set up Soloist, Spotify's own player, and control it from aria.fm. The library updates as soon as something is saved. aria.fm sends Spotify far fewer requests, and music keeps working if the limit is hit. Also: autoplay songs resume properly after a lost connection, Free accounts are told they need Premium, sign-in can be canceled, dialogs stay open when a click just misses a switch, and the playing song's title is easier to read
+Anyone with Spotify Premium can sign in, using a Client ID they make themselves; aria.fm shows each step. Accounts that Spotify blocks from playing music in aria.fm can set up Soloist, Spotify's own player, and control it from aria.fm. The library updates as soon as something is saved. aria.fm sends Spotify far fewer requests, and music keeps working if the limit is hit. Also: autoplay songs resume properly after a lost connection, Free accounts are told they need Premium, sign-in can be canceled, Preferences stays open if you just miss a switch, and the playing song's title is easier to read
 
 ## 0.10.0 — stats, a remote, and a lot of polish
 
