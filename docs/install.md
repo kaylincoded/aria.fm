@@ -2,10 +2,7 @@
 
 You need a Spotify **Premium** account, because librespot's playback path requires one.
 
-> **Not every account can sign in yet.** aria.fm is in Spotify's tier for hobby projects,
-> which allows only a few users, and each one has to be added by hand. Any other account
-> gets "This account isn't set up for aria.fm yet" after signing in. We're working on
-> letting you sign in with a Client ID you register with Spotify yourself.
+The first time you open aria.fm, you also make a Client ID; see [Signing in](#signing-in).
 
 <p align="center">
   <a href="#arch-linux"><img alt="Arch Linux" src="https://img.shields.io/badge/Arch-AUR-1793d1?style=flat-square&logo=archlinux&logoColor=white" /></a>
@@ -110,3 +107,28 @@ are verified before launch against a
 [minisign](https://jedisct1.github.io/minisign/) key embedded in the app and
 published as [`aria-fm-release.pub`](../aria-fm-release.pub); the signing key is
 held offline by the maintainer and never enters CI.
+
+## Signing in
+
+Spotify limits how many people can use aria.fm's Client ID, so you make your own.
+It's free, and you only do it once. You need Premium.
+
+1. Open aria.fm and choose **Continue with Spotify**.
+2. Open the link it shows you and create an app. aria.fm gives you everything to paste in.
+3. Copy your new Client ID and go back to aria.fm. It fills it in for you.
+4. Sign in. Spotify asks you to agree twice.
+
+You don't need the client secret, so don't share it.
+
+Already have a Client ID? Paste it in, and make sure its app has
+`http://127.0.0.1:8888/callback` as a redirect URI.
+
+### If your music won't play
+
+Spotify blocks some Premium accounts from playing music in apps like aria.fm. If yours
+is one, aria.fm helps you set up Soloist, Spotify's own player. You still control
+everything from aria.fm. You need a free key from
+[Spotify's Soloist page](https://developer.spotify.com/dashboard/soloist).
+
+Soloist is a separate download from Spotify, not part of aria.fm. It doesn't run on
+Intel Macs or Windows on ARM.
