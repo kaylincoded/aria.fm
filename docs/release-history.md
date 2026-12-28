@@ -5,7 +5,7 @@ change live in [`docs/releases/`](releases/); this file is the short form.
 
 ## 0.11.1 — opens on more computers
 
-A small update, all of it from MyGo, the toolkit aria.fm's window is built with. On Linux, aria.fm no longer crashes on launch on some computers with both AMD and NVIDIA graphics, always shows its window with Intel graphics where it might not have, and responds to clicks on scaled X11 screens. On macOS it keeps up with a second display that's faster than the main one, and no longer freezes for a second now and then while resizing. Undo and redo in search change the results as well as the text. Also: input methods on Linux keep working after switching windows, screen readers on Windows say where you are when you switch back, and the focus outline hides while another window is in use
+A small update, all of it from MyGo, the toolkit aria.fm's window is built with. On Linux, aria.fm no longer crashes on launch on some computers with both AMD and NVIDIA graphics, always shows its window with Intel graphics where it might not have, and responds to clicks on scaled X11 screens. On macOS it keeps up with a second display that's faster than the main one, and no longer freezes for a second now and then while resizing. Undoing a search updates its results as well as the text. Also: input methods on Linux keep working after switching windows, screen readers on Windows say where you are when you switch back and can set sliders to an exact value, and the focus outline hides while another window is in use
 
 ## 0.11.0 — anyone with Premium can sign in
 
