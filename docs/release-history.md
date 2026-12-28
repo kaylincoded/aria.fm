@@ -3,6 +3,10 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.11.1 — opens on more computers
+
+A small update, all of it from MyGo, the toolkit aria.fm's window is built with. On Linux, aria.fm no longer crashes on launch on some computers with both AMD and NVIDIA graphics, always shows its window with Intel graphics where it might not have, and responds to clicks on scaled X11 screens. On macOS it keeps up with a second display that's faster than the main one, and no longer freezes for a second now and then while resizing. Undo and redo in search change the results as well as the text. Also: input methods on Linux keep working after switching windows, screen readers on Windows say where you are when you switch back, and the focus outline hides while another window is in use
+
 ## 0.11.0 — anyone with Premium can sign in
 
 Anyone with Spotify Premium can sign in, using a Client ID they make themselves; aria.fm shows each step. Accounts that Spotify blocks from playing music in aria.fm can set up Soloist, Spotify's own player, and control it from aria.fm. The library updates as soon as something is saved. aria.fm sends Spotify far fewer requests, and music keeps working if the limit is hit. Also: autoplay songs resume properly after a lost connection, Free accounts are told they need Premium, sign-in can be canceled, Preferences stays open if you just miss a switch, and the playing song's title is easier to read
