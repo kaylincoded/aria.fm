@@ -68,6 +68,28 @@ func (e *engine) Next() error       { return e.transport().Next() }
 func (e *engine) Prev() error       { return e.transport().Prev() }
 func (e *engine) Seek(ms int) error { return e.transport().Seek(ms) }
 
+// output is the part of our own audio output that follows the player.
+type output interface {
+	Resume()
+	Drain()
+}
+
+// ownOutput is what the engine's sound comes out of, nil without one and while
+// Soloist plays, which brings its own. Resumed with nothing to play it waits
+// for sound: on Windows inside the call, so that nothing Soloist said after
+// its first pause was heard (aria.fm-qleh).
+func (a *App) ownOutput() output {
+	switch {
+	case a.standIn() != nil:
+		return nil
+	case a.liveOutput != nil:
+		return a.liveOutput
+	case a.audio != nil:
+		return a.audio
+	}
+	return nil
+}
+
 // standIn is the Soloist playing in the engine's place, nil for none.
 func (a *App) standIn() soloPlayer {
 	if e, ok := a.librespot.(*engine); ok {
