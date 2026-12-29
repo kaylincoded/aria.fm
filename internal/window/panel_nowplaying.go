@@ -205,8 +205,9 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 		})
 		ui.Row().Key("now-title").Style(style.Margin(14, 0, 0, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
-				textLG.on(ui.Text(t.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
-				s.artistLinks("now-artists", t.Artists, s.tokenOf(&k.MutedForeground), "", s.openArtistMenu)
+				textLG.on(ui.Text(t.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0),
+					style.AlignSelf(style.Start), style.MaxWidth(style.Percent(100))).Tooltip(t.Name)
+				s.artistLinks("now-artists", t.Artists, s.tokenOf(&k.MutedForeground), "", true, s.openArtistMenu)
 				s.nowAutoplay()
 			})
 			s.trackHeart("now-like", t, 16, 4)

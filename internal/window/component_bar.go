@@ -216,7 +216,7 @@ func (s *Shell) nowPlayingBar() {
 						})
 						ui.DynamicOn(uri, func(string) {
 							t := ui.Untrack(last)
-							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", s.openArtistMenu)
+							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", false, s.openArtistMenu)
 						})
 					})
 					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
