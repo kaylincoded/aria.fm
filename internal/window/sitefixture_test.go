@@ -496,6 +496,10 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	RegisterFonts()
 	newFlight()
 	f := &siteFixture{fixture: newFixture(), snap: snap, listener: listener, version: siteVersion(t)}
+	// The canned fixture's podcasts are made up, and nothing made up goes on
+	// the site: the snapshot has none, so the Library has no Podcasts tab
+	// (aria.fm-i1wl.5).
+	f.noPodcasts = true
 	if tracks, err := snap.statsTracks(); err != nil {
 		t.Fatal(err)
 	} else if tracks != nil {
@@ -734,6 +738,9 @@ func TestSiteFixtureLibrary(t *testing.T) {
 	}
 	if !tt.HasText(snap.Saved[3].Track.Name) {
 		t.Errorf("the bar doesn't show %q playing", snap.Saved[3].Track.Name)
+	}
+	if tt.HasText("PODCASTS") {
+		t.Error("the Library has a Podcasts tab, over podcasts the snapshot doesn't hold")
 	}
 	shot(t, tt, "site-songs")
 	for _, tab := range []struct{ label, want string }{
