@@ -283,28 +283,36 @@ func (s *Shell) aboutFacts(about *types.ArtistAbout, flat bool) {
 		links.Children(func() {
 			head("Links")
 			if flat {
-				ui.Row().Style(style.Gap(18), style.Wrap(true)).Children(func() { s.artistLinksOut(about.Links) })
+				ui.Row().Style(style.Gap(18), style.Wrap(true)).Children(func() { s.artistLinksOut(about.Links, true) })
 				return
 			}
-			ui.Column().Style(style.Gap(11), style.Align(style.Start)).Children(func() { s.artistLinksOut(about.Links) })
+			ui.Column().Style(style.Gap(cityLine-textSM.line), style.Align(style.Start)).Children(func() { s.artistLinksOut(about.Links, true) })
 		})
 	}
 }
 
 // artistLinksOut are the artist's pages elsewhere, each opened in the
-// browser.
-func (s *Shell) artistLinksOut(links []types.ArtistLink) {
+// browser. Under a heading they are set as the cities' names are, so the
+// heading reads as one; without, as on the panel's card, they are quiet.
+func (s *Shell) artistLinksOut(links []types.ArtistLink, headed bool) {
 	k := &s.k
+	size, rest := textXS, func() style.Color { return k.MutedForeground }
+	if headed {
+		size, rest = textSM, func() style.Color { return k.Foreground }
+	}
 	for i, l := range links {
 		b := ui.ButtonBase().Key("out-" + itoa(i)).Group().Role(ui.RoleLink).Label(l.Name).Tooltip(l.URL).Style(style.NoShrink(true))
 		b.OnClick(s.act(func() { openLink(l.URL) }))
 		b.Children(func() {
 			ink := s.themed(func() style.Attr {
+				return style.Of(style.TextColor(rest()), style.GroupHover(style.TextColor(k.Foreground), style.Underline(headed)))
+			})
+			arrow := s.themed(func() style.Attr {
 				return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)))
 			})
 			ui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
-				textXS.on(ui.Text(l.Name)).Style(ink, style.NoWrap(true))
-				ui.Icon(icon("arrow-up-right")).Style(style.FontSize(12), ink)
+				size.on(ui.Text(l.Name)).Style(ink, style.NoWrap(true))
+				ui.Icon(icon("arrow-up-right")).Style(style.FontSize(12), arrow)
 			})
 		})
 	}
@@ -446,7 +454,7 @@ func (s *Shell) nowAbout(st *nowPanel, a *types.Artist) {
 				if len(about.Cities) == 0 {
 					gap = 0
 				}
-				ui.Row().Key("links").Style(style.Margin(gap, 0, 0, 0), style.Gap(14), style.Wrap(true)).Children(func() { s.artistLinksOut(about.Links) })
+				ui.Row().Key("links").Style(style.Margin(gap, 0, 0, 0), style.Gap(14), style.Wrap(true)).Children(func() { s.artistLinksOut(about.Links, false) })
 			}
 		})
 	})
