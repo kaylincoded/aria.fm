@@ -105,7 +105,9 @@ func (s *Shell) nowPlayingBar() {
 			s.touch()
 		}
 	})
-	bar := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0),
+	// Over the side panels, which are made after it and end at its top edge:
+	// the seek handle stands a few pixels above that (aria.fm-hnz1).
+	bar := ui.Row().Style(style.ZIndex(1), style.NoShrink(true), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0),
 		style.Padding(bind(s, func() style.Edges {
 			p := at(s.winW >= bpMD, 16, 12)
 			return style.Pad(0, p, 0, p)
@@ -464,10 +466,11 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 // can't seat inline.
 func (s *Shell) moreSheet(parked func() bool) {
 	k := &s.k
-	ui.ButtonBase().Key("more-catcher").Style(barFill).Label("Close").OnClick(s.act(func() {
+	// Both stand over the bar, by coming after it at its own ZIndex.
+	ui.ButtonBase().Key("more-catcher").Style(barFill, style.ZIndex(1)).Label("Close").OnClick(s.act(func() {
 		s.moreOpen = false
 	}))
-	ui.Column().Style(style.Position(style.Absolute), style.Right(8), style.Bottom(barH+8), style.Width(240), style.Padding(12), style.Gap(8), style.Radius(rounded),
+	ui.Column().Style(style.Position(style.Absolute), style.ZIndex(1), style.Right(8), style.Bottom(barH+8), style.Width(240), style.Padding(12), style.Gap(8), style.Radius(rounded),
 		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
 		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
 		ui.Row().Style(style.Justify(style.SpaceAround), style.Align(style.Center)).Children(func() {
