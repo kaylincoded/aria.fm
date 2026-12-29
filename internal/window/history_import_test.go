@@ -63,7 +63,7 @@ func TestTheWaitIsThatOfTheExtendedHistory(t *testing.T) {
 	choosing(t)
 	tt := statsAt(t, 1600, noPlays)
 	all := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"Extended streaming history", "up to 30 days", `"Account data" takes about 5 days`, "only the past year"} {
+	for _, want := range []string{`Select "Extended streaming history"`, "up to 30 days", `"Account data" takes 5 days`, "only the past year"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the empty Stats page lacks %q: %q", want, all)
 		}

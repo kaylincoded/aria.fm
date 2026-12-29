@@ -18,12 +18,12 @@ import (
 // historyRequestURL is where an account's owner asks for their data.
 const historyRequestURL = "https://www.spotify.com/account/privacy/"
 
-// How long the wait is depends on the package asked for. The quick one,
+// The waits are the request page's own, read there 2026-12-28. The quick one,
 // "Account data", is no use here: it covers a year and has no track ids.
 const (
-	historyAskFor  = `Ask for "Extended streaming history" on your Spotify privacy page.`
+	historyAskFor  = `Select "Extended streaming history" on your Spotify privacy page.`
 	historyWait    = "It can take up to 30 days to arrive; Spotify emails you when it's ready."
-	historyNotThis = `"Account data" takes about 5 days, but it covers only the past year and can't be imported.`
+	historyNotThis = `"Account data" takes 5 days, but it covers only the past year and can't be imported.`
 )
 
 // chooseImportFiles asks the listener which files to import, and returns
