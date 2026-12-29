@@ -86,6 +86,10 @@ type playingView struct {
 	// player can refuse it before any playback state or queue names it, and
 	// the toast still names it (aria.fm-aziy).
 	askedTrack *types.Track
+	// windowOpening is set when a window is made and cleared by its first
+	// frame, which sets spaceFrom, when Space starts to answer (spaceKey).
+	windowOpening bool
+	spaceFrom     time.Time
 	// playTog is the play/pause toggle's in-flight guard (component_playtoggle.go).
 	playTog playToggle
 	// timeLeft is the bar's readout counting down to the end where it
