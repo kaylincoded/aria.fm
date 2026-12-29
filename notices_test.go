@@ -89,6 +89,13 @@ var components = []component{
 		files: []string{"packaging/licenses/node-vibrant.txt"},
 	},
 	{
+		name: "Spotifast",
+		what: "The rules for reading a pasted Spotify link are a Go port of its src/link.rs, and " +
+			"playing through Soloist, its setup and the client ID steps follow its src/soloist and src/ui.",
+		url:   "https://github.com/crmne/spotifast",
+		files: []string{"packaging/licenses/spotifast.txt"},
+	},
+	{
 		name:  "Color themes",
 		what:  "The built-in themes take a palette and a name from the projects credited here.",
 		files: []string{"docs/THEME-CREDITS.md"},

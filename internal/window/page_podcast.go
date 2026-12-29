@@ -76,8 +76,6 @@ type showState struct {
 	// episode's address, so they are put together once.
 	eps  []types.Episode
 	from []any
-	// shown are the episodes that pass the filter.
-	shown []*types.Episode
 }
 
 func newShowState() *showState {
@@ -332,7 +330,6 @@ type (
 		show  *types.Show
 		total int
 		sm    bool
-		note  string
 	}
 	showToolVer struct {
 		which  string

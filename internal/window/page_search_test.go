@@ -33,7 +33,7 @@ func openSearch(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 // and the Tracks tab shows what came back.
 func TestSearchEmptyThenResults(t *testing.T) {
 	s, tt, calls := openSearch(t, 1280, 800)
-	for _, want := range []string{"Search", "Search Spotify", "Find tracks, albums, artists, or playlists. Results update as you type."} {
+	for _, want := range []string{"Search", "Search Spotify", "Find music and podcasts, or paste a link. Results update as you type."} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q among %q", want, tt.Texts())
 		}

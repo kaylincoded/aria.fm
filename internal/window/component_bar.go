@@ -328,13 +328,14 @@ func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 // until the devices (aria.fm-0hrx.5) and Now playing (aria.fm-0hrx.7)
 // buttons joined the time, queue, speaker and volume on the right. Lyrics
 // open from the Now playing panel and have no button in the bar
-// (aria.fm-0hrx.27), so the widest row the cell holds is the resting bar's
-// with another device playing: the devices button with the device's name
-// at its longest (138), the queue's, Now playing's, the speaker and the
-// slider, 8 apart, 344. The playing bar's row, with the time and the plain
-// devices button, needs 309 at the fixture's readout. 344 leaves the
-// transport its 192 with 40 to spare on each side at 1024.
-const barSideLG = 344
+// (aria.fm-0hrx.27), so the resting bar's widest row, with another device
+// playing, is the devices button with the device's name at its longest
+// (138), the queue's, Now playing's, the speaker and the slider, 8 apart,
+// 344. The playing bar's, with the plain devices button, is 309 at the
+// fixture's readout and 353 with the hours on both sides that a podcast's
+// has (aria.fm-4ppe.5). 356 leaves the transport its 192 with 28 to spare
+// on each side at 1024.
+const barSideLG = 356
 
 // barSideMD is the side cells' width from md to lg. It was w-56, 224,
 // until the devices and Now playing buttons joined the queue, speaker and

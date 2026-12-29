@@ -20,9 +20,6 @@ const (
 	libEpisode libKind = "episode"
 )
 
-// spoken reports a podcast or an episode.
-func (k libKind) spoken() bool { return k == libShow || k == libEpisode }
-
 // librarySet is lib/librarySet.ts: whether each track, album, artist and
 // playlist is in the listener's library, known lazily and changed
 // optimistically. It belongs to the main thread.

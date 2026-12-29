@@ -134,3 +134,21 @@ func TestSavedAudiobooksAreNoPodcasts(t *testing.T) {
 		t.Errorf("where none are sold = %v, %v, want both", got, err)
 	}
 }
+
+func TestEpisodesInProgressAreTheUnfinishedOnesLastHeardFirst(t *testing.T) {
+	a, _ := catApp(t, newFakeAPI())
+	a.observePlayback(heard(episode("a", nil), 600_000))
+	a.observePlayback(heard(episode("done", nil), 3_590_000))
+	a.observePlayback(heard(episode("b", nil), 900_000))
+	got, err := a.EpisodesInProgress()
+	if err != nil || len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
+		t.Fatalf("= %+v, %v, want b then a", got, err)
+	}
+	if got[0].PositionMs() != 900_000 || got[0].Show == nil || got[0].Show.ID != "pod" {
+		t.Errorf("b is %+v, want its place and its podcast", got[0])
+	}
+	a.lockedEpisodes.Store("b", true)
+	if got, _ := a.EpisodesInProgress(); len(got) != 1 || got[0].ID != "a" {
+		t.Errorf("with b for subscribers = %+v, want a alone", got)
+	}
+}

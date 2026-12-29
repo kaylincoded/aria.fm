@@ -12,8 +12,10 @@ import (
 // doesn't reliably say which are for its paying subscribers, so the query the
 // web player's own page asks is asked. The rule for reading it is the web
 // player's; keeping such an episode from starting or being queued follows
-// Spotifast (MIT, © 2026 Carmine Paolino). It is a read: nothing here can
-// join, buy or ask for anything.
+// Spotifast's src/app.rs (is_subscriber_only and where it is asked; MIT,
+// © 2026 Carmine Paolino), which learns which they are another way, in its
+// src/session_reads.rs. It is a read: nothing here can join, buy or ask for
+// anything.
 const showEpisodesHash = "3539d746cf882f3909660de40b4ef472b3f5893a0761d617c282541de5d412c5"
 
 // GetLockedEpisodes returns the ids of the episodes on one page of a podcast

@@ -25,7 +25,9 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 
 ## Checklist
 
-- Library with Songs / Albums / Artists / Playlists tabs, plus Search, Album, Artist, Playlist and Station pages with stack-style navigation
+- Library with Songs / Albums / Artists / Playlists tabs, and Podcasts once one is followed, any of which Preferences ▸ Library can hide, plus Search, Album, Artist, Playlist, Podcast, Episode and Station pages with stack-style navigation
+- Podcasts: search, follow, save episodes, and resume each where it was left, with how far that is shown wherever an episode is listed; 15-second skips in the bar; an episode for a podcast's subscribers is marked and not played
+- A Spotify link pasted into Search or the palette opens its page
 - Command palette (Ctrl/⌘+K) to play a track in place, jump to an album or artist, or run app commands without leaving the screen
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume, all FFI-first
 - Right-click context menus across every surface: Save and Follow toggles, Add to queue, Add to playlist, Start radio, View credits, Go to artist · album, Copy link

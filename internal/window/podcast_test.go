@@ -34,16 +34,16 @@ func TestPodcastPage(t *testing.T) {
 	s, tt, _ := spokenShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
 	shot(t, tt, "show-1280")
 	wantTexts(t, tt, "PODCAST", "Lamplight Radio", "Harbor & Pine", "124 episodes", "Following", "EPISODES", "ABOUT", "Subscribers")
-	tt.Click("About")
+	tap(t, tt, "About")
 	settle(tt)
 	shot(t, tt, "show-about-1280")
 	wantTexts(t, tt, "Published by Harbor & Pine")
 	if tt.HasText("Newest first") {
 		t.Error("the About tab still has the episodes' tools")
 	}
-	tt.Click("Episodes")
+	tap(t, tt, "Episodes")
 	settle(tt)
-	tt.Click("Newest first")
+	tap(t, tt, "Newest first")
 	settle(tt)
 	shot(t, tt, "show-oldest")
 	st := pageState(s, s.nav.current(), newShowState)
@@ -116,7 +116,7 @@ func TestLibraryPodcasts(t *testing.T) {
 	if got := s.libTabs(); strings.Join(got, " ") != "songs albums artists playlists podcasts" {
 		t.Errorf("tabs %v", got)
 	}
-	tt.Click("Podcasts")
+	tap(t, tt, "Podcasts")
 	settle(tt)
 	shot(t, tt, "library-podcasts")
 	wantTexts(t, tt, "Continue listening", "Following", "Lamplight Radio", "Saved episodes")
@@ -156,11 +156,11 @@ func TestLibraryPreferences(t *testing.T) {
 	shot(t, tt, "prefs-library")
 	wantTexts(t, tt, "Library tabs", "Appears once you follow a podcast.")
 	for _, l := range []string{"Songs", "Albums", "Artists", "Playlists"} {
-		tt.Click("Show " + l)
+		tap(t, tt, "Show "+l)
 		settle(tt)
 	}
 	wantTexts(t, tt, "At least one tab stays on.")
-	tt.Click("Show Podcasts")
+	tap(t, tt, "Show Podcasts")
 	settle(tt)
 	if got := s.libTabs(); len(got) != 1 || got[0] != "podcasts" {
 		t.Errorf("tabs %v, want podcasts alone", got)
@@ -183,7 +183,7 @@ func TestAnEpisodePlaying(t *testing.T) {
 	for len(calls) > 0 {
 		<-calls
 	}
-	tt.Click("Forward 15 seconds")
+	tap(t, tt, "Forward 15 seconds")
 	settle(tt)
 	if ms := s.st.positionMs(testNow(tt)); ms < 614_000 || ms > 620_000 {
 		t.Errorf("at %s after 15 seconds forward from 10:00", time.Duration(ms)*time.Millisecond)
@@ -202,7 +202,7 @@ func TestSearchFindsPodcasts(t *testing.T) {
 	shot(t, tt, "search-all")
 	wantTexts(t, tt, "PODCASTS", "EPISODES", "Lamplight Radio")
 	for _, tab := range []string{"Podcasts", "Episodes"} {
-		tt.Click(tab)
+		tap(t, tt, tab)
 		settle(tt)
 		shot(t, tt, "search-"+strings.ToLower(tab))
 	}
@@ -238,4 +238,59 @@ func TestNoPodcastAtAnAddress(t *testing.T) {
 	_, tt, _ := spokenShell(t, 1280, 800, route{kind: "show", id: "no-podcast"})
 	shot(t, tt, "show-gone")
 	wantTexts(t, tt, "No podcast here.", showMissing, "Open in Spotify")
+}
+
+func TestParseNotes(t *testing.T) {
+	n := parseNotes("Two friends talk.\nNew on Mondays.\n\nMara Quill:\nhttps://www.instagram.com/mara\n\nhttps://patreon.com/lamp.\nA series. https://pine.example/x\n")
+	if len(n.paras) != 2 || n.paras[0] != "Two friends talk.\nNew on Mondays." || n.paras[1] != "A series." {
+		t.Errorf("paragraphs %q", n.paras)
+	}
+	if len(n.links) != 2 || n.links[0].name != "" || n.links[1].name != "Mara Quill" {
+		t.Fatalf("links %+v, want the unnamed ones first", n.links)
+	}
+	if l := n.links[0].links; len(l) != 2 || l[0] != (types.ArtistLink{Name: "Patreon", URL: "https://patreon.com/lamp"}) || l[1].Name != "pine.example" {
+		t.Errorf("the unnamed links are %+v", l)
+	}
+	if !parseNotes(" \n\n").empty() {
+		t.Error("blank notes say something")
+	}
+}
+
+func TestNoteRunsFindTimesWithinTheEpisode(t *testing.T) {
+	var got []string
+	for _, r := range noteRuns("12:40 The horn, 1:02:03 end, 9:59:59 no, see www.pine.example.", 3_800_000) {
+		if r.ms >= 0 || r.url != "" {
+			got = append(got, r.text+"="+itoa(r.ms)+r.url)
+		}
+	}
+	if want := "12:40=760000|1:02:03=3723000|www.pine.example=-1https://www.pine.example"; strings.Join(got, "|") != want {
+		t.Errorf("pressed: %q, want %s", got, want)
+	}
+}
+
+// How far the listener is stands under the hero's words, on the podcast's
+// page and the episode's.
+func TestTheHeroShowsHowFar(t *testing.T) {
+	for _, r := range []route{{kind: "show", id: "sh-lamp"}, {kind: "episode", id: "ep-lamp-123"}} {
+		s, tt, _ := spokenShell(t, 1280, 900, r)
+		at, primary := place(t, tt, "Resume"), s.k.Primary
+		img, found := tt.Image(), 0
+		for y := int(at.Y) - 45; y < int(at.Y+at.H); y++ {
+			run := 0
+			for x := int(at.X); x < 1240; x++ {
+				if x < int(at.X+at.W) && y >= int(at.Y) {
+					continue
+				}
+				if r, g, b, _ := img.At(x, y).RGBA(); uint8(r>>8) == primary.R && uint8(g>>8) == primary.G && uint8(b>>8) == primary.B {
+					run++
+				}
+			}
+			if run >= 20 {
+				found++
+			}
+		}
+		if found < 2 || found > 4 {
+			t.Errorf("%s: %d lines of the bar by the hero's button, want its 3", r.kind, found)
+		}
+	}
 }
