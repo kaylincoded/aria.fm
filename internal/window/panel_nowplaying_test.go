@@ -470,8 +470,10 @@ func TestNowPlayingLinks(t *testing.T) {
 			}
 		}
 	})
+	// The artist's card is taller for its biography, and the last card is in
+	// view in a window 1300 high, not 1100 (aria.fm-9ry6).
 	t.Run("Open queue shows the queue panel", func(t *testing.T) {
-		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		s, tt, _ := newTestShell(t, 1280, 1300, false)
 		openNowPlaying(t, s, tt)
 		tap(t, tt, "Open queue")
 		if !s.queueOpen || s.nowPlayingOpen || !tt.HasText("NEXT IN QUEUE (2)") {
@@ -479,7 +481,7 @@ func TestNowPlayingLinks(t *testing.T) {
 		}
 	})
 	t.Run("the next song's row plays the queue from there", func(t *testing.T) {
-		s, tt, calls := newTestShell(t, 1280, 1100, false)
+		s, tt, calls := newTestShell(t, 1280, 1300, false)
 		openNowPlaying(t, s, tt)
 		drain(calls)
 		// On its artwork: the name is a link to the album.
@@ -637,7 +639,7 @@ func TestNowPlayingSurvivesARestart(t *testing.T) {
 	settle(tt)
 	openNowPlaying(t, s, tt)
 
-	again, tt2, _ := newTestShell(t, 1280, 1100, false)
+	again, tt2, _ := newTestShell(t, 1280, 1300, false)
 	again.uiPrefs = loadUIPrefs(path)
 	again.applyUIPrefs()
 	arrive(tt2)

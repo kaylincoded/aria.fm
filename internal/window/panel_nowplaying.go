@@ -62,6 +62,9 @@ type nowPanel struct {
 	// times a line can be followed by.
 	startMs []int
 	synced  bool
+	// aboutH is the height the artist card's second part had when it last
+	// showed an answer (nowAbout), kept from song to song.
+	aboutH float32
 }
 
 func nowPanelState(s *Shell) *nowPanel {
@@ -164,7 +167,7 @@ func (s *Shell) nowRead(st *nowPanel, t *types.Track) {
 		return b.GetTrackCredits(t.URI)
 	})
 	if st.uri != t.URI {
-		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom}
+		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom, aboutH: st.aboutH}
 	}
 	if lyDone {
 		if lyErr != nil {
@@ -213,7 +216,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 		// with the track, which pushed the rest about.
 		s.nowLyrics(st, t)
 		if len(t.Artists) > 0 {
-			s.nowArtist(&t.Artists[0])
+			s.nowArtist(st, &t.Artists[0])
 		}
 		s.nowCredits(st, t)
 		never := func() bool { return false }
@@ -488,8 +491,9 @@ func nowLyricWindow(all []types.LyricsLine, active int) (lines []string, sung bo
 
 // nowArtist is the card about the song's first artist: the picture, the
 // name, and how many listen in a month once that is known. The line for
-// the number keeps its room while it is not.
-func (s *Shell) nowArtist(a *types.Artist) {
+// the number keeps its room while it is not. Under them is what is said of
+// the artist (nowAbout).
+func (s *Shell) nowArtist(st *nowPanel, a *types.Artist) {
 	k := &s.k
 	if a.ID == "" {
 		return
@@ -538,6 +542,7 @@ func (s *Shell) nowArtist(a *types.Artist) {
 					style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0), style.Height(16))
 			})
 		})
+		s.nowAbout(st, a)
 	})
 }
 

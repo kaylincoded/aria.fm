@@ -165,6 +165,13 @@ func (b *flaky) GetArtistMonthlyListeners(id string) (int64, error) {
 	return b.fixture.GetArtistMonthlyListeners(id)
 }
 
+func (b *flaky) GetArtistAbout(id string) (*types.ArtistAbout, error) {
+	if err := b.hit("GetArtistAbout"); err != nil {
+		return nil, err
+	}
+	return b.fixture.GetArtistAbout(id)
+}
+
 func (b *flaky) GetPlaylist(id string) (*types.Playlist, error) {
 	if err := b.hit("GetPlaylist"); err != nil {
 		return nil, err

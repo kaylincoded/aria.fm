@@ -29,8 +29,9 @@ func stripOf(t *testing.T, tt *ui.Tester) ui.Rect {
 }
 
 // weekStats are the texts statsWeek puts in Dayseeker's strip, in order.
+// The followers joined the monthly listeners by design (aria.fm-9ry6).
 func weekStats(now time.Time) []string {
-	out := []string{"1.3M", "monthly listeners", "3", "your plays", "5 min", "listened"}
+	out := []string{"1.3M", "monthly listeners", "486.2K", "followers", "3", "your plays", "5 min", "listened"}
 	if now.AddDate(0, 0, -1).Year() == now.Year() {
 		out = append(out, "#1", "this year")
 	}
@@ -226,7 +227,7 @@ func headerHeights(t *testing.T, w int, listeners int64, own *history.Own) (head
 	}
 	// The header reads the window's width from the Shell, which s's own
 	// window, w wide, keeps (aria.fm-gt8g).
-	header = height(func() { s.artistHeader(a, listeners, own) })
+	header = height(func() { s.artistHeader(a, listeners, 486_213, own) })
 	skeleton = height(func() { s.artistHeaderSkeleton() })
 	return header, skeleton
 }

@@ -6,7 +6,7 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 - **Soloist, if you need it.** Spotify blocks some Premium accounts from playing music in apps like aria.fm. Those accounts can use Soloist, Spotify's own player, and control it from aria.fm. Volume normalization works with it everywhere, and the equalizer and mono audio on Linux and macOS. It's a separate download from Spotify.
 - **A remote for your other devices.** The devices panel lists every Spotify Connect device on the account and moves the sound between them. While another device is playing, aria.fm is its remote, as Spotify's own apps are: a play, the transport, the queue and the volume slider act on that device, and the bar shows what it is playing.
 - **Your own listening stats.** aria.fm keeps a record of what you play, on your computer only, and Stats reads it: an Overview of totals and your top artists, tracks, albums and genres for any period, a Recents feed, a Recap, a calendar of your days, and a page for each artist and genre. Preferences ▸ History pauses the recording, exports it as JSON Lines or CSV, and deletes a range of dates or all of it.
-- **A Now playing panel.** Lyrics, the artist, the credits and what plays next for the current song, and what autoplay is basing its picks on. Side panels sit beside the page when the window has room and over it when it doesn't.
+- **A Now playing panel.** Lyrics, the artist and their biography, the credits and what plays next for the current song, and what autoplay is basing its picks on. Side panels sit beside the page when the window has room and over it when it doesn't.
 - **Instant volume.** Local gain is applied *post-buffer*, so a slider drag is audible inside one frame. Left to librespot's SoftMixer, ~500ms of pre-buffered PCM would keep playing at the old level.
 - **Ten themes.** Catppuccin Mocha, Dracula, Everforest, Gruvbox Dark, Kanagawa, Nord, One Dark, Rosé Pine, Solarized Dark and Tokyo Night, alongside aria.fm's own. Each supplies its ground, text and accent; the ramp between them is derived, so a theme keeps aria.fm's proportions rather than an editor's. None ships until every piece of text clears WCAG AA against it.
 - **Synced lyrics.** Pulled from Spotify's `color-lyrics` endpoint, the same source the official client uses, and auto-scrolled in time with playback.
@@ -32,7 +32,7 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 - Playlist edit details / delete / add-to-playlist for owned playlists
 - Radio on any track, album, artist or playlist, with a browsable station page and a now-playing RADIO badge that links to the live queue
 - Like toggle on the now-playing bar and every track row, reading one reactive cache so a toggle anywhere updates everywhere
-- Synced lyrics overlay with auto-scroll; artist pages with monthly-listener counts
+- Synced lyrics overlay with auto-scroll; artist pages with monthly listeners and followers, and an About tab: the biography, where people listen, and the artist's links
 - Ten themes under Preferences ▸ Appearance; 10-band equalizer and volume normalization under Playback
 - Offline audio cache and cover-art cache, both capped, both reported and clearable from Preferences
 - Linux MPRIS (media keys, lockscreen, desktop volume); macOS Now Playing widget and media keys
@@ -40,7 +40,7 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 - Self-update on AppImage, Windows and macOS; package-manager installs update through their package manager
 - Stats, from a play log kept on your computer: Overview, Recents, Recap, a calendar of days, artist and genre pages, full rankings; the log can be paused, exported and pruned from Preferences ▸ History
 - A devices panel, and remote control of whichever device is playing: plays, the transport, the queue and the volume go to it
-- A Now playing panel: lyrics, the artist, credits, what plays next and what autoplay is based on
+- A Now playing panel: lyrics, the artist and their biography, credits, what plays next and what autoplay is based on
 - Side panels that dock beside the page; Back and Forward; a sidebar whose edge drags
 - A queue in three parts, with whole albums and playlists queueable; removing from the library offers Undo
 - Playback: a volume level, mono output, an explicit-song switch, saved equalizer curves; mute on the speaker icon; time left on the duration
