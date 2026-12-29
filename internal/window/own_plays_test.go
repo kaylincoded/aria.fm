@@ -229,11 +229,12 @@ func TestSeeInStatsOpensYourPlaysOfIt(t *testing.T) {
 	}
 }
 
-// A page come back to reads the plays again.
+// A page come back to reads the plays again. The listener's figures follow
+// the followers in the strip (aria.fm-9ry6).
 func TestPlaysAreReadAgainWhenAPageIsComeBackTo(t *testing.T) {
 	s, tt := ownShell(t, 1280, dayseeker)
 	now := time.Now()
-	if got := after(t, tt, "monthly listeners", 1); got[0] != "3" {
+	if got := after(t, tt, "followers", 1); got[0] != "3" {
 		t.Fatalf("no three plays to begin with: %q", got)
 	}
 	// Pale Moonlight is played once more, and the listener goes to its
@@ -257,7 +258,7 @@ func TestPlaysAreReadAgainWhenAPageIsComeBackTo(t *testing.T) {
 	}
 	s.nav.back()
 	restPage(tt)
-	if got := after(t, tt, "monthly listeners", 4); got[0] != "4" || got[2] != "6 min" {
+	if got := after(t, tt, "followers", 4); got[0] != "4" || got[2] != "6 min" {
 		t.Errorf("back on the artist the strip reads %q, want four plays of six minutes", got)
 	}
 }

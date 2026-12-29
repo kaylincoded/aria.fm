@@ -27,6 +27,7 @@ func (a *App) resolveAriaDeviceID() {
 	)
 	if id := a.pollAriaDevice(a.ctx, a.api, attempts, delay, nil); id != "" {
 		playbackLog.Info("resolveAriaDeviceID: cached", "device", connectDeviceName(), "id", id)
+		a.reconcilePlayback()
 		return
 	}
 	playbackLog.Warn("resolveAriaDeviceID: device not found", "device", connectDeviceName(), "attempts", attempts)
@@ -116,7 +117,11 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 	a.setPlayerStopped(false)
 	a.mu.Lock()
 	a.unplayed = &issuedPlay{opts: opts, at: a.now()}
+	a.takeResumeLocked()
 	a.mu.Unlock()
+	a.dropSoloResume()
+	a.readyStandIn()
+	a.noteSoloSeek(opts)
 	if a.loadListHere(opts) {
 		return nil
 	}
@@ -135,7 +140,8 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 // or a cdylib without lrs_load_tracks. App.Play's album replay still backs
 // that route.
 func (a *App) loadListHere(opts webapi.PlayOptions) bool {
-	if opts.ContextURI != "" || len(opts.URIs) == 0 || a.librespot == nil {
+	// Soloist takes no list of its own (soloist.go).
+	if opts.ContextURI != "" || len(opts.URIs) == 0 || a.librespot == nil || a.standIn() != nil {
 		return false
 	}
 	if id := a.deviceID(); id == "" || opts.DeviceID != id {

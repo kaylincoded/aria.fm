@@ -11,6 +11,8 @@ import (
 // history and name what existed then.
 var livingDocs = []string{
 	"README.md",
+	"docs/features.md",
+	"docs/install.md",
 	".gitlab/issue_templates/Bug.md",
 	"docs/development-guide.md",
 	"docs/theming.md",
@@ -103,9 +105,10 @@ func TestDocsSayWhatTheNativeAppDoes(t *testing.T) {
 		}
 	}
 
-	readme := read(t, "README.md")
-	if strings.Contains(readme, "self-contained AppImage") {
-		t.Errorf("README calls the AppImage self-contained; it holds the executable and needs the system's GTK 3 and ALSA")
+	for _, doc := range []string{"README.md", "docs/features.md", "docs/install.md"} {
+		if strings.Contains(read(t, doc), "self-contained AppImage") {
+			t.Errorf("%s calls the AppImage self-contained; it holds the executable and needs the system's GTK 3 and ALSA", doc)
+		}
 	}
 
 	motion := read(t, "docs/motion-and-shaders.md")
@@ -176,7 +179,9 @@ func TestDocsFollowTheFixRuns(t *testing.T) {
 			[]string{"~2.5 min", "is being rebuilt", "Launched without a terminal, the file also takes stdout/stderr, so it catches"},
 			[]string{"settings.unreadable-", "`scripts/perf-harness.sh`", "a pipe, a file or the journal"}},
 		{"AGENTS.md", []string{"2.5 minutes"}, nil},
-		{"README.md", []string{"MIT throughout"}, []string{"`cmd/finish-deb`", "THIRD-PARTY-NOTICES.txt"}},
+		{"README.md", []string{"MIT throughout"}, []string{"THIRD-PARTY-NOTICES.txt"}},
+		// The README's feature list, moved out of it (aria.fm-e3gq).
+		{"docs/features.md", []string{"MIT throughout"}, []string{"`cmd/finish-deb`", "THIRD-PARTY-NOTICES.txt"}},
 		{"docs/source-tree-analysis.md",
 			[]string{"openApp", "mac-sign-app"},
 			[]string{"boot/", "repocheck/", "finish-deb/", "boot.Open"}},

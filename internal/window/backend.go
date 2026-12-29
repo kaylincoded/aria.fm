@@ -48,6 +48,7 @@ type Backend interface {
 	GetArtist(id string) (*types.Artist, error)
 	GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error)
 	GetArtistMonthlyListeners(id string) (int64, error)
+	GetArtistAbout(id string) (*types.ArtistAbout, error)
 	GetArtistRelated(id string) []types.Artist
 	GetArtistTopTracks(id string) ([]types.Track, error)
 	GetArtists(ids []string) ([]types.Artist, error)
@@ -79,6 +80,13 @@ type Backend interface {
 	HasMediaControls() bool
 	IsManagedInstall() bool
 	IsSignedIn() bool
+	// Soloist is how far along Soloist is, and the rest its setup
+	// (aria.fm-hlxw.1).
+	Soloist() app.SoloistState
+	SetUpSoloist(key string) error
+	RetrySoloist()
+	SkipSoloist() error
+	RemoveSoloist()
 	Next() error
 	Pause() error
 	PendingWhatsNew() *whatsnew.Notes
@@ -121,6 +129,12 @@ type Backend interface {
 	SettingsPath() string
 	ShuffleLibrary() error
 	SignIn() error
+	// The sign-in with the listener's own Client ID, and giving up on one
+	// that is waiting for the browser (aria.fm-gq6v).
+	OwnClientID() string
+	CheckClientID(id string) (bool, error)
+	SignInWithClientID(id string) error
+	CancelSignIn()
 	SignOut() error
 	StartRadio(seedURI string) error
 	StatsOverview(q history.OverviewQuery) (*history.Overview, error)

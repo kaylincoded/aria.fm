@@ -24,14 +24,23 @@ type player interface {
 	LoadTracks(uris []string, start, positionMs int) error
 	SetVolume(percent int) error
 	SetAutoplay(mode librespot.AutoplayMode) error
+	// SetHidden keeps the engine's device out of other apps' device lists.
+	SetHidden(hidden bool)
 	// SetNormalisation applies a loudness change to the running player
 	// (aria.fm-oy56). Returns librespot.ErrSetNormalisationUnsupported
 	// against a cdylib older than 0.1.8, where the caller restarts instead.
 	SetNormalisation(norm librespot.Normalisation) error
 
+	// CheckPlayback says whether the account is refused all playback here
+	// (refused.go). An error is no answer.
+	CheckPlayback() (refused bool, err error)
+
 	RegisterEventHandler(fn librespot.EventHandler)
 	RegisterPCMCallback(fn librespot.PCMHandler)
 
+	// SendCommand sends a player command to a device of the account,
+	// itself with "" (player_command.go).
+	SendCommand(device string, command map[string]any) error
 	AuthedGet(url string) ([]byte, error)
 	GetLyricsJSON(trackIDB62 string) ([]byte, error)
 	// GetTrackCreditsJSON fetches the spclient credits view for a track

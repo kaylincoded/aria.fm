@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
@@ -27,6 +28,8 @@ func formatError(err error, prefix string) string {
 			switch st := api.Status; {
 			case st >= 500 && st < 600:
 				return "Spotify is having a moment — try again in a sec."
+			case st == 429 && !api.RetryAt.IsZero():
+				return quotaSpent(api.RetryAt, time.Now())
 			case st == 429:
 				return "Spotify rate-limited us. Wait a moment, then retry."
 			case st == 403 && strings.Contains(api.Message, "Restriction violated"):

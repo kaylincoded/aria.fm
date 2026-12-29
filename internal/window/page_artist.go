@@ -3,6 +3,7 @@ package window
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,12 @@ type artistState struct {
 	// showAllTop and showAllRelated are the Show all toggles.
 	showAllTop     bool
 	showAllRelated bool
+	// about is whether the About tab is in front, and bioOpen whether a
+	// biography shortened there was opened (page_artist_about.go).
+	about, bioOpen bool
+	// tabsRoom is whether the sections drew under the tabs' room before it
+	// was known whether there are any.
+	tabsRoom bool
 	// own is the page's hold on the listener's plays of the artist.
 	own        ownPlays
 	toldTop    bool
@@ -70,6 +77,8 @@ type artistData struct {
 	albums            []types.Album
 	related           []types.Artist
 	listeners         int64
+	about             *types.ArtistAbout
+	aboutDone         bool
 	own               *history.Own
 	plays             map[string]int
 	heroURL           string
@@ -127,7 +136,13 @@ func (s *Shell) artistPage(r route) {
 		d := data()
 		var out []artistRow
 		out = append(out, s.artistHeadRow(d, id))
-		if d.sections {
+		if tabs, ok := s.artistTabsRow(st, d); ok {
+			out = append(out, tabs)
+		}
+		switch {
+		case st.about && d.artist != nil && !d.about.Empty():
+			out = append(out, s.artistAboutRow(st, d))
+		case d.sections:
 			out = s.artistSections(st, out, d)
 		}
 		items := make([]detailRow, len(out))
@@ -186,6 +201,7 @@ func (s *Shell) artistData(r route, st *artistState) *artistData {
 	// which needs a live librespot session; on failure the genres stand
 	// alone, and the count stays hidden until a real value arrives.
 	d.listeners, _, _ = load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
+	d.about, d.aboutDone = s.loadArtistAbout(id)
 	// The listener's own plays of the artist and of each top track
 	// (aria.fm-wl67.8), read once the artist is known by its ref.
 	if d.artist != nil {
@@ -246,6 +262,7 @@ type artistHeadVer struct {
 	done      bool
 	err       error
 	listeners int64
+	followers int64
 	own       *history.Own
 	sm        bool
 	room      int
@@ -256,7 +273,11 @@ type artistHeadVer struct {
 func (s *Shell) artistHeadRow(d *artistData, id string) artistRow {
 	artist, done, err := d.artist, d.artistDone, d.artistErr
 	listeners, own := d.listeners, d.own
-	ver := artistHeadVer{artist: artist, done: done, listeners: listeners, own: own, sm: s.winW >= bpSM, room: int(s.pageWidth())}
+	followers := int64(0)
+	if d.about != nil {
+		followers = d.about.Followers
+	}
+	ver := artistHeadVer{artist: artist, done: done, listeners: listeners, followers: followers, own: own, sm: s.winW >= bpSM, room: int(s.pageWidth())}
 	if artist == nil && done {
 		ver.err = err
 	}
@@ -268,14 +289,14 @@ func (s *Shell) artistHeadRow(d *artistData, id string) artistRow {
 			}
 			ui.Column().Style(style.Padding(24, 24, 24, 24)).Children(func() {
 				s.pageFault(err, s.act(func() {
-					for _, part := range []string{"", "top:", "albums:", "related:", "listeners:"} {
+					for _, part := range []string{"", "top:", "albums:", "related:", "listeners:", "about:"} {
 						s.forget("artist:" + part + id)
 					}
 				}))
 			})
 			return
 		}
-		s.artistHeader(artist, listeners, own)
+		s.artistHeader(artist, listeners, followers, own)
 	}}
 }
 
@@ -393,10 +414,11 @@ func (s *Shell) artistSections(st *artistState, rows []artistRow, d *artistData)
 // artistHeader is ArtistPage's <header>: content-sized with matching
 // top/bottom padding, so the gap above the title equals the gap below it
 // and a two-line name stays balanced. Under the name is the strip of
-// figures (aria.fm-0hrx.30): the monthly listeners and the listener's own.
+// figures (aria.fm-0hrx.30): the monthly listeners, the followers
+// (aria.fm-9ry6) and the listener's own.
 // It is made for the window's width and the values as they stand; the list
 // makes it again when they change.
-func (s *Shell) artistHeader(a *types.Artist, listeners int64, own *history.Own) {
+func (s *Shell) artistHeader(a *types.Artist, listeners, followers int64, own *history.Own) {
 	hdr := ui.Column().Key("header").Style(style.Padding(44, 24, 20, 24))
 	s.onRightClick(hdr, func(at ui.Point) { s.openArtistMenu(at, a) })
 	// The header's padding either side, and the gutter the list keeps for
@@ -410,9 +432,12 @@ func (s *Shell) artistHeader(a *types.Artist, listeners int64, own *history.Own)
 			size = text6XL
 		}
 		size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.LetterSpacing(artistNameTight*size.px), style.Margin(4, 0, 0, 0))
-		var lead *stat
+		var lead []stat
 		if listeners > 0 {
-			lead = &stat{fmtFollowers(listeners), "monthly listeners"}
+			lead = append(lead, stat{fmtFollowers(listeners), "monthly listeners"})
+		}
+		if followers > 0 {
+			lead = append(lead, stat{fmtFollowers(followers), "followers"})
 		}
 		s.artistStrip(lead, ownStats(own, s.now.Location()), a.URI, room, sm)
 	})
@@ -499,15 +524,15 @@ const (
 // stripFormFor is the strip's form for its figures in room, from their
 // measured words rather than the window's width, so long numbers fold the
 // strip sooner instead of being cut.
-func stripFormFor(lead *stat, own []stat, room float32) stripForm {
+func stripFormFor(lead []stat, own []stat, room float32) stripForm {
 	if len(own) == 0 {
 		return stripOneRow
 	}
 	row := float32(4) // the strip's padding after its last figure
-	if lead != nil {
-		row += statWide(*lead) + 2*statPadX + 1
+	if len(lead) > 0 {
+		row++ // the divider
 	}
-	for _, st := range own {
+	for _, st := range slices.Concat(lead, own) {
 		row += statWide(st) + 2*statPadX
 	}
 	switch {
@@ -522,21 +547,21 @@ func stripFormFor(lead *stat, own []stat, room float32) stripForm {
 // pillWide is the See in Stats pill's width.
 func pillWide() float32 { return stripWide(seeInStats, text13.px, 0) + 2*pillPadX }
 
-// artistStrip is the band of figures under the artist's name: the monthly
-// listeners, a divider, and the listener's own, then the way to Stats. It
+// artistStrip is the band of figures under the artist's name: the
+// provider's (lead), a divider, and the listener's own, then the way to Stats. It
 // is statStripH tall whatever it holds, nothing at all included, so the header
 // stays as tall as its skeleton while the figures are read
 // (aria.fm-2ew3). ref is the artist's, whose page in Stats the way opens
 // (aria.fm-zb1b); sm is whether the window is past the sm breakpoint. The
 // header it is in is made again when its figures or the room change.
-func (s *Shell) artistStrip(lead *stat, own []stat, ref string, room float32, sm bool) {
+func (s *Shell) artistStrip(lead []stat, own []stat, ref string, room float32, sm bool) {
 	k := &s.k
 	gap := stripGap(bpSM - 1)
 	if sm {
 		gap = stripGap(bpSM)
 	}
 	ui.Column().Key("strip-room").Style(style.Margin(gap, 0, 0, 0)).Children(func() {
-		if lead == nil && len(own) == 0 {
+		if len(lead) == 0 && len(own) == 0 {
 			ui.Box().Style(style.Height(statStripH))
 			return
 		}
@@ -547,11 +572,11 @@ func (s *Shell) artistStrip(lead *stat, own []stat, ref string, room float32, sm
 		}
 		ui.Row().Key("strip").Style(style.AlignSelf(style.Start), style.Align(style.Center), style.Padding(statStripPadY, 4, statStripPadY, 0), style.Radius(statStripRadius),
 			style.Background(s.color(func() style.Color { return k.StatStrip }))).Role(ui.RoleGroup).Label("Artist stats").Children(func() {
-			if lead != nil {
-				s.statColumn(*lead, 0)
-				if len(own) > 0 {
-					s.stripDivider()
-				}
+			for _, st := range lead {
+				s.statColumn(st, 0)
+			}
+			if len(lead) > 0 && len(own) > 0 {
+				s.stripDivider()
 			}
 			for _, st := range own {
 				s.statColumn(st, 0)
@@ -576,7 +601,7 @@ func (s *Shell) statColumn(st stat, padY float32) ui.Element {
 	})
 }
 
-// stripDivider parts the provider's figure from the listener's own.
+// stripDivider parts the provider's figures from the listener's own.
 func (s *Shell) stripDivider() {
 	k := &s.k
 	ui.Box().Style(style.Width(1), style.Height(30), style.NoShrink(true), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.12) })))
@@ -597,13 +622,13 @@ func (s *Shell) seeInStatsPill(ref string) ui.Element {
 }
 
 // foldedStrip is the strip where the figures do not fit one row: the
-// listeners and Your listening, one button the strip's full height, which
+// provider's and Your listening, under them where it does not fit beside, one button the strip's full height, which
 // opens the listener's figures two by two under a rule, and the way to
 // Stats under them. Open or shut is the listener's to keep, for every
 // artist and the next launch.
-func (s *Shell) foldedStrip(lead *stat, own []stat, ref string, room float32) {
+func (s *Shell) foldedStrip(lead []stat, own []stat, ref string, room float32) {
 	k := &s.k
-	const label, gap, chevron = "Your listening", 20, 16
+	const label, gap, chevron, padL, padR = "Your listening", 20, 16, 16, 14
 	open := s.when(func() bool { return s.artistOwnOpen })
 	// The figures' cells are as wide as the widest of them, and two of
 	// them as wide as the button at least; one to a row where two would
@@ -612,9 +637,23 @@ func (s *Shell) foldedStrip(lead *stat, own []stat, ref string, room float32) {
 	for _, st := range own {
 		cell = max(cell, statWide(st)+2*statPadX)
 	}
-	button := float32(16+14) + stripWide(label, text13.px, 0) + 6 + chevron
-	if lead != nil {
-		button += statWide(*lead) + 2*gap + 1
+	mine := stripWide(label, text13.px, 0) + 6 + chevron
+	leads := float32(0)
+	for i, st := range lead {
+		if i > 0 {
+			leads += gap
+		}
+		leads += statWide(st)
+	}
+	button := padL + padR + mine
+	under := false
+	if len(lead) > 0 {
+		beside := button + leads + 2*gap + 1
+		if under = beside > room; under {
+			button = padL + padR + max(leads, mine)
+		} else {
+			button = beside
+		}
 	}
 	cols := 2
 	if 2*cell > room {
@@ -623,7 +662,7 @@ func (s *Shell) foldedStrip(lead *stat, own []stat, ref string, room float32) {
 	cell = max(cell, float32(math.Ceil(float64(button)/float64(cols))))
 	ui.Column().Key("strip").Style(style.AlignSelf(style.Start), style.Radius(statStripRadius), style.Background(s.color(func() style.Color { return k.StatStrip }))).
 		Role(ui.RoleGroup).Label("Artist stats").Children(func() {
-		b := ui.ButtonBase().Key("your-listening").Group().Style(style.Padding(statStripPadY, 14, statStripPadY, 16), style.Align(style.Center), style.Justify(style.Start), style.Radius(statStripRadius), style.Cursor(style.CursorPointer)).Label(label).Expanded(open)
+		b := ui.ButtonBase().Key("your-listening").Group().Style(style.Padding(statStripPadY, padR, statStripPadY, padL), style.Align(style.Center), style.Justify(style.Start), style.Radius(statStripRadius), style.Cursor(style.CursorPointer)).Label(label).Expanded(open)
 		b.OnClick(s.act(func() {
 			s.artistOwnOpen = !s.artistOwnOpen
 			s.saveUIPrefs()
@@ -634,10 +673,20 @@ func (s *Shell) foldedStrip(lead *stat, own []stat, ref string, room float32) {
 			return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.8)), style.GroupHover(style.TextColor(k.Foreground)))
 		}))
 		b.Children(func() {
-			ui.Row().Style(style.Gap(gap), style.Align(style.Center)).Children(func() {
-				if lead != nil {
-					s.statColumn(*lead, 0).Style(style.Padding(0, 0, 0, 0))
-					s.stripDivider()
+			row := ui.Row().Style(style.Gap(gap), style.Align(style.Center))
+			if under {
+				row.Style(style.Direction(style.Vertical), style.Gap(8), style.Align(style.Start))
+			}
+			row.Children(func() {
+				if len(lead) > 0 {
+					ui.Row().Style(style.Gap(gap), style.Align(style.Center)).Children(func() {
+						for _, st := range lead {
+							s.statColumn(st, 0).Style(style.Padding(0, 0, 0, 0))
+						}
+						if !under {
+							s.stripDivider()
+						}
+					})
 				}
 				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 					text13.on(ui.Text(label)).Style(ink, style.NoWrap(true))

@@ -1,7 +1,7 @@
 aead.dev/minisign v0.3.0 h1:8Xafzy5PEVZqYDNP60yJHARlW1eOQtsKNp/Ph2c0vRA=
 aead.dev/minisign v0.3.0/go.mod h1:NLvG3Uoq3skkRMDuc3YHpWUTMTrSExqm+Ij73W13F6Y=
-aria.fm/provider/spotify v0.0.0-20261002232101-c7435717d9a6 h1:kmNNz/zWvEaYHeIMBeJtB2rAwy5Qtk4LKWOG8R8A+0I=
-aria.fm/provider/spotify v0.0.0-20261002232101-c7435717d9a6/go.mod h1:6IpcWbwAh4qtAe5J4O3rK0nk37DYHamV9IzbNGk5IJw=
+aria.fm/provider/spotify v0.0.0-20261227212336-1740067f582f h1:8pIhD/lN6cswGiVf7XKE3HjnClr82xlAqP4W69/4orY=
+aria.fm/provider/spotify v0.0.0-20261227212336-1740067f582f/go.mod h1:6IpcWbwAh4qtAe5J4O3rK0nk37DYHamV9IzbNGk5IJw=
 aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783 h1:/rcN9hNMaKQHnhrYvKtctL5c2kCb/I/osRYxsHZ+GdM=
 aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783/go.mod h1:NC0A5m3tlKtrn6H+Os4GZ0sPv6QX8bX5VkyWDz6uNk0=
 github.com/ProtonMail/go-crypto v1.4.1 h1:9RfcZHqEQUvP8RzecWEUafnZVtEvrBVL9BiF67IQOfM=
@@ -19,8 +19,8 @@ github.com/ebitengine/oto/v3 v3.4.0 h1:br0PgASsEWaoWn38b2Goe7m1GKFYfNgnsjSd5Gg+/
 github.com/ebitengine/oto/v3 v3.4.0/go.mod h1:IOleLVD0m+CMak3mRVwsYY8vTctQgOM0iiL6S7Ar7eI=
 github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6XeQ/0=
 github.com/ebitengine/purego v0.11.1/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/egoist/mygo v1.0.0-beta.15 h1:td46pVP1Sg49AETthIay9Dy0QLgZqptZaue7WibU0Dc=
-github.com/egoist/mygo v1.0.0-beta.15/go.mod h1:n36WkzLCQcZyfVJ2I5oIN55EilQSkf0urk0t20nQZoY=
+github.com/egoist/mygo v1.0.0-beta.16 h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM=
+github.com/egoist/mygo v1.0.0-beta.16/go.mod h1:n36WkzLCQcZyfVJ2I5oIN55EilQSkf0urk0t20nQZoY=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=
 github.com/go-text/typesetting v0.3.5/go.mod h1:XZO1hD+nQVyvVa5IicQk7FsCa4PFQaJ2soWAP1f//68=
 github.com/go-text/typesetting-utils v0.0.0-20260419141703-4ffe8874dabc h1:8FGo2It5K75XkavhTiCKExUfVaVDS1feBnLCru5qeoY=

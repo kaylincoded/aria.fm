@@ -5,7 +5,7 @@
 ## Executive summary
 
 aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI, `internal/window`,
-is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.15): no webview, no
+is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v1.0.0-beta.16): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
 directly and receives App's events, typed (`app/events.go`), through an
 `app.Emitter` that hands each one to its listener on the window's main
@@ -24,6 +24,37 @@ React/TypeScript frontend talking to a loopback sidecar (`cmd/aria-server`).
 The UI was ported from that TSX 1:1, and the release asset names still follow
 the ones electron-builder gave them so installs in the field keep updating.
 
+## At a glance
+
+```mermaid
+flowchart TB
+    subgraph proc["aria.fm · one Go process"]
+        ui["Native UI<br/>internal/window (MyGo ui)"]
+        core["app.App<br/>transport · library · playlists<br/>lyrics · radio · settings"]
+    end
+
+    lib["librespot 0.8<br/>Rust cdylib, in-process"]
+    ap["Spotify access point<br/>audio + Spirc"]
+    api["Spotify Web API"]
+
+    ui -->|"method calls"| core
+    core -.->|"events, on the UI thread"| ui
+    core -->|"purego FFI"| lib
+    core -->|"HTTPS"| api
+    lib <-->|"TLS"| ap
+```
+
+Which path a transport command takes is one decision:
+
+```mermaid
+flowchart LR
+    cmd(["play · pause · seek<br/>next · prev · volume"]) --> gate{"app.localActive"}
+    gate -->|"aria.fm owns playback"| spirc["Spirc command channel<br/>through the FFI shim"]
+    gate -->|"a phone or another<br/>client owns it"| web["Spotify Web API<br/>/v1/me/player/*"]
+    spirc --> fast(["tens of milliseconds"])
+    web --> slow(["a network round-trip"])
+```
+
 ## Component map
 
 ```
@@ -41,7 +72,7 @@ the ones electron-builder gave them so installs in the field keep updating.
 │         │                                                ▼ s.run, s.do)    │
 │ ┌───────┴──────────────────────────────────────────────────────────────┐ │
 │ │ app.App (app/) — the service                                          │ │
-│ │  • UI-callable methods  • emitLoop (2s poll)  • reachLoop             │ │
+│ │  • UI-callable methods  • emitLoop (2s beat)  • reachLoop             │ │
 │ │  • session FSM, reconnect backoff / fastRestart  • radio + stations   │ │
 │ │  • MPRIS / Now Playing bridge  • volume + settings persistence        │ │
 │ └──┬────────┬─────────┬──────────────┬────────────┬───────┬──────────┬──┘ │
@@ -74,7 +105,7 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    afterwards whether one is held, so the app cannot log it
    (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
    devices, these are the ways it happens.
-   Read from MyGo v1.0.0-beta.15's `single_instance.go` (with
+   Read from MyGo v1.0.0-beta.16's `single_instance.go` (with
    `single_instance_unix.go` and `single_instance_windows.go`), which since
    v0.9.2 locks a file rather than a socket (aria.fm-c8do) and since the
    1.0 betas keeps both in a folder only the user can reach (aria.fm-gt8g):
@@ -264,7 +295,11 @@ playback to wall-clock. Volume is applied as post-buffer sink gain for instant
 audibility; the cloud-side volume is pinned to 100%.
 
 ### Playback state → UI
-`emitLoop` polls `/v1/me/player` every 2s, diffs against the last snapshot,
+`emitLoop` runs every 2s. Between polls it moves the last snapshot on to where
+the player on this computer says it is, which costs no request. It polls
+`/v1/me/player` when the player reports a change, and otherwise every 30s (15s
+while another device plays), because a listener's own Client ID has a quota
+(aria.fm-bgo2, `app/poll_pace.go`). It diffs against the last snapshot,
 emits `playback:state` and pushes MPRIS / Now Playing state. Track changes
 additionally refresh the queue out of band. Local FFI events
 (`player:playing` / `player:paused` / `player:stopped`) reach the bar at
@@ -417,6 +452,23 @@ gates listed in `AGENTS.md` and cross-compiles darwin amd64/arm64 and windows
 amd64.
 
 ## Build & packaging
+
+```mermaid
+flowchart LR
+    ffi["librespot-ffi cdylib<br/>pinned in librespot-ffi.version"] --> build
+    src["cmd/aria.fm + app + internal"] --> build["mygo build<br/>(scripts/package-native.sh)"]
+
+    build --> tar["tar.gz"]
+    build --> appimage["AppImage"]
+    build --> deb[".deb"]
+    build --> nsis["NSIS .exe"]
+    build --> dmg["dmg + zip<br/>(signed, notarized)"]
+
+    tar --> aur["AUR"]
+    tar --> copr["RPM · COPR"]
+    tar --> flatpak["Flatpak"]
+    deb --> apt["aria.fm/apt"]
+```
 
 `task dev` stages the cdylib, builds `build/bin/aria.fm` from `./cmd/aria.fm`
 and runs it (`task dev VERSION=v0.7.4` links a version in). Releases are

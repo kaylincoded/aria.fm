@@ -89,7 +89,8 @@ func TestAReportIsSentAndItsReferenceShown(t *testing.T) {
 		t.Error("no system with the report")
 	}
 	shot(t, tt, "report-sent-1280")
-	tap(t, tt, "Copy reference")
+	clickOn(t, tt, "Copy reference") // tap would run the clock on
+	saysCopied(t, tt)
 	if got := tt.Clipboard(); got != "R-7KQ2M" {
 		t.Errorf("clipboard %q", got)
 	}

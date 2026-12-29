@@ -44,8 +44,8 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 	band.Children(func() {
 		if !rail {
 			ui.Row().Children(func() {
-				textXL.on(ui.Text("aria").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5))
-				textXL.on(ui.Text(".fm").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
+				textXL.on(ui.Text("aria")).Style(style.Font(fontWordmark), style.LetterSpacing(-0.5))
+				textXL.on(ui.Text(".fm")).Style(style.Font(fontWordmark), style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
 			})
 		}
 		switch {
@@ -459,7 +459,7 @@ func sessionLabel(state string) string {
 		return "off"
 	case "connected":
 		return "ready"
-	case "premium-required":
+	case "premium-required", "owner-not-premium":
 		return "premium req'd"
 	case "not-registered":
 		return "not registered"

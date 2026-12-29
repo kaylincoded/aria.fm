@@ -2,6 +2,7 @@ package app
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"aria.fm/internal/librespot"
@@ -37,10 +38,17 @@ func TestNewKeepsANonNilSession(t *testing.T) {
 // the starts are recorded under mu, and a test that waits for one reads
 // started, or the fields with mu held (aria.fm-i24e.26).
 type fakePlayer struct {
-	mu         sync.Mutex
-	startErr   error
-	startCalls int
-	stopCalls  int
+	sent    []sentCommand
+	sendErr error
+
+	hidden       atomic.Bool
+	checkRefused bool
+	checkErr     error
+	checkCalls   int
+	mu           sync.Mutex
+	startErr     error
+	startCalls   int
+	stopCalls    int
 	// stopErr makes the teardown fail, which is the path where a restart is
 	// requested and never happens (aria.fm-hk2b).
 	stopErr error
@@ -140,6 +148,7 @@ func (f *fakePlayer) Prev() error                              { return nil }
 func (f *fakePlayer) Seek(int) error                           { return nil }
 func (f *fakePlayer) SetVolume(int) error                      { return nil }
 func (f *fakePlayer) SetAutoplay(librespot.AutoplayMode) error { return nil }
+func (f *fakePlayer) SetHidden(hidden bool)                    { f.hidden.Store(hidden) }
 
 // lastNormSet records what a live normalisation change was handed, and
 // normSetErr drives the unsupported-cdylib path (aria.fm-oy56).
@@ -149,9 +158,27 @@ func (f *fakePlayer) SetNormalisation(norm librespot.Normalisation) error {
 	return f.normSetErr
 }
 
+// CheckPlayback answers checkRefused and checkErr, and counts the asking.
+func (f *fakePlayer) CheckPlayback() (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checkCalls++
+	return f.checkRefused, f.checkErr
+}
+
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
 
+// SendCommand keeps what it is given, or answers sendErr.
+func (f *fakePlayer) SendCommand(device string, command map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sendErr != nil {
+		return f.sendErr
+	}
+	f.sent = append(f.sent, sentCommand{device, command})
+	return nil
+}
 func (f *fakePlayer) AuthedGet(string) ([]byte, error) { return nil, nil }
 
 // creditsJSON is the raw spclient body a test wants returned; creditsErr
@@ -169,4 +196,10 @@ func (f *fakePlayer) GetAutoplayContext(string) ([]byte, error) { return nil, ni
 // the FFI session's full type.
 func TestPlayerInterfaceStaysNarrow(t *testing.T) {
 	var _ player = &fakePlayer{}
+}
+
+// sentCommand is one command a fakePlayer was to send to device.
+type sentCommand struct {
+	device  string
+	command map[string]any
 }

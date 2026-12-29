@@ -209,10 +209,13 @@ func (a *App) pollAriaDevice(ctx context.Context, api devicesLister, attempts in
 		devices, err := api.GetDevices(ctx)
 		if err != nil {
 			playbackLog.Warn("resolveAriaDeviceID: GetDevices", "err", err)
+			if _, spent := webapi.QuotaUntil(err); spent {
+				return a.useUnlistedDevice()
+			}
 			continue
 		}
 		for _, d := range devices {
-			if d.Name == connectDeviceName() {
+			if a.isHere(d) {
 				a.mu.Lock()
 				a.ariaDeviceID = d.ID
 				a.mu.Unlock()

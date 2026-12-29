@@ -319,7 +319,13 @@ type windowFocusEvents interface {
 // field's repaint) sees the change. The listeners run on the main thread.
 func watchWindowFocus(w windowFocusEvents, s *Shell, update func(func())) {
 	w.OnBlur(func() { update(func() { s.windowBlurred = true }) })
-	w.OnFocus(func() { update(func() { s.windowBlurred = false }) })
+	w.OnFocus(func() {
+		update(func() { s.windowBlurred = false })
+		// The service is asked seldom while nobody looks (aria.fm-bgo2).
+		if b, ok := s.b.(interface{ LookAgain() }); ok {
+			b.LookAgain()
+		}
+	})
 }
 
 // lerp walks each color channel k of the way to its target, and reports

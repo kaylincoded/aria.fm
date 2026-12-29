@@ -11,7 +11,7 @@ import (
 // set — never pass user input as kind without going through validKind.
 var entityTables = map[string]bool{
 	"artists": true, "albums": true, "tracks": true, "playlists": true,
-	"artist_related": true, "artist_listeners": true,
+	"artist_related": true, "artist_listeners": true, "artist_about": true,
 }
 
 func validKind(kind string) error {

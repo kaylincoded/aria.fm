@@ -12,7 +12,7 @@
 # package.
 #
 #   scripts/go-test-shards.sh            # SHARDS=4
-#   SHARDS=8 scripts/go-test-shards.sh
+#   SHARDS=16 JOBS=4 scripts/go-test-shards.sh   # 16 processes, 4 at a time
 #   scripts/go-test-shards.sh -cover     # and -race, -count=1: go test's own
 #   scripts/go-test-shards.sh --plan N   # names on stdin: "shard name" lines
 #
@@ -22,6 +22,11 @@
 #
 # Measured on a 16-core desktop: one process 472s, 4 processes 128s, 8
 # processes 101s. Results are not cached as go test's are.
+#
+# A process's memory grows with the tests it has run (aria.fm-pq56), 2.6 GB
+# at 8 shards, and 8 of those at once ran a desktop out of memory
+# (aria.fm-s5bz). So JOBS, 4 unless said, is how many run at a time, and more
+# SHARDS makes each of them smaller.
 
 set -uo pipefail
 
@@ -48,6 +53,8 @@ done
 
 shards=${SHARDS:-4}
 [[ $shards =~ ^[1-9][0-9]*$ ]] || { echo "go-test-shards: SHARDS must be a positive number, not '$shards'" >&2; exit 2; }
+jobs=${JOBS:-4}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo "go-test-shards: JOBS must be a positive number, not '$jobs'" >&2; exit 2; }
 timeout=${TEST_TIMEOUT:-40m}
 
 cd "$(dirname "$0")/.." || exit 1
@@ -80,23 +87,31 @@ else
       mkdir "$tmp/cover"
       run=(-test.gocoverdir="$tmp/cover")
     fi
+    # Each of the jobs runs its own shards one after another, and leaves a
+    # shard's exit status beside its log. A shard without one failed.
     pids=()
-    for ((k = 0; k < shards; k++)); do
-      names=$(awk -v k="$k" '$1 == k { print $2 }' "$tmp/plan" | paste -sd'|')
-      [[ -n $names ]] || continue
-      "$tmp/aria.fm.test" "${run[@]}" -test.run "^($names)\$" -test.timeout "$timeout" > "$tmp/shard-$k.log" 2>&1 &
-      pids+=("$k:$!")
+    for ((j = 0; j < jobs && j < shards; j++)); do
+      for ((k = j; k < shards; k += jobs)); do
+        names=$(awk -v k="$k" '$1 == k { print $2 }' "$tmp/plan" | paste -sd'|')
+        if [[ -z $names ]]; then echo empty > "$tmp/shard-$k.rc"; continue; fi
+        "$tmp/aria.fm.test" "${run[@]}" -test.run "^($names)\$" -test.timeout "$timeout" > "$tmp/shard-$k.log" 2>&1
+        echo "$?" > "$tmp/shard-$k.rc"
+      done &
+      pids+=("$!")
     done
-    for p in "${pids[@]}"; do
-      k=${p%%:*}
-      if wait "${p#*:}"; then
-        echo "passed	$pkg	(shard $((k + 1)) of $shards)"
-      else
-        echo "--- shard $((k + 1)) of $shards failed:"
-        cat "$tmp/shard-$k.log"
-        echo "FAIL	$pkg	(shard $((k + 1)) of $shards)"
-        rc=1
-      fi
+    wait "${pids[@]}"
+    for ((k = 0; k < shards; k++)); do
+      status=$(cat "$tmp/shard-$k.rc" 2>/dev/null || echo "none")
+      case $status in
+        empty) ;;
+        0) echo "passed	$pkg	(shard $((k + 1)) of $shards)" ;;
+        *)
+          echo "--- shard $((k + 1)) of $shards failed (exit $status):"
+          cat "$tmp/shard-$k.log"
+          echo "FAIL	$pkg	(shard $((k + 1)) of $shards)"
+          rc=1
+          ;;
+      esac
     done
     # The package's line, as go test prints it, once every process passed.
     if [[ $rc -eq 0 ]]; then

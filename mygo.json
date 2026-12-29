@@ -11,7 +11,10 @@
   "macos": {
     "icon": "packaging/icon/icon.icns",
     "minimumSystemVersion": "13.0",
-    "infoPlist": { "LSApplicationCategoryType": "public.app-category.music" }
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.music",
+      "NSAudioCaptureUsageDescription": "This lets the equalizer and mono audio work on music that Soloist plays. aria.fm listens to Soloist alone, and records nothing."
+    }
   },
   "linux": {
     "maintainer": "Cmdly",

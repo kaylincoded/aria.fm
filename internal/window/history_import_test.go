@@ -63,14 +63,14 @@ func TestTheWaitIsThatOfTheExtendedHistory(t *testing.T) {
 	choosing(t)
 	tt := statsAt(t, 1600, noPlays)
 	all := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"Extended streaming history", "up to 30 days", `"Account data" comes within a few days`} {
+	for _, want := range []string{"Extended streaming history", "up to 30 days", `"Account data" takes about 5 days`, "only the past year"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the empty Stats page lacks %q: %q", want, all)
 		}
-	}
-	_, tt, _, _ = historyPrefs(t, 1280, 800)
-	if all := strings.Join(tt.Texts(), "\n"); !strings.Contains(all, "Extended streaming history") || !strings.Contains(all, "up to 30 days") {
-		t.Errorf("Preferences does not say how long it takes: %q", all)
+		_, prefs, _, _ := historyPrefs(t, 1280, 800)
+		if said := strings.Join(prefs.Texts(), "\n"); !strings.Contains(said, want) {
+			t.Errorf("Preferences lacks %q: %q", want, said)
+		}
 	}
 }
 
@@ -86,7 +86,7 @@ func TestAHistoryDroppedOnTheEmptyPageFillsIt(t *testing.T) {
 	}
 }
 
-func TestTheEmptyPageLinksToTheRequest(t *testing.T) {
+func TestBothPlacesLinkToTheRequest(t *testing.T) {
 	choosing(t)
 	opened, prev := "", openLink
 	openLink = func(u string) { opened = u }
@@ -95,6 +95,12 @@ func TestTheEmptyPageLinksToTheRequest(t *testing.T) {
 	tap(t, tt, "Request it from Spotify")
 	if opened != historyRequestURL {
 		t.Errorf("opened %q", opened)
+	}
+	opened = ""
+	_, prefs, _, _ := historyPrefs(t, 1280, 800)
+	tap(t, prefs, "Request")
+	if opened != historyRequestURL {
+		t.Errorf("Preferences opened %q", opened)
 	}
 }
 

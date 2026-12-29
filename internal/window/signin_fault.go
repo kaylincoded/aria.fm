@@ -2,11 +2,14 @@ package window
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
 )
 
 // The sign-in stage says what stopped a sign-in, in one line with the one
@@ -38,9 +41,19 @@ const (
 // whether trying again is the thing to do about it.
 func signInFaultCopy(err error) (line string, again bool) {
 	var sent *url.Error
+	var port *net.OpError
 	switch {
 	case err == nil:
 		return "", false
+	case errors.Is(err, app.ErrNotRegistered):
+		return "Your browser is signed in to a Spotify account that can't use this Client ID. Sign in again with the account that made it.", false
+	case errors.Is(err, app.ErrNeedsPremium):
+		return "aria.fm needs Spotify Premium, and the account that made this Client ID doesn't have it. If you just upgraded, give Spotify a few hours and try again.", false
+	// The browser comes back to a fixed port on this computer, which another
+	// program can be holding (aria.fm-gq6v).
+	case errors.As(err, &port) && port.Op == "listen" && port.Addr != nil:
+		_, n, _ := net.SplitHostPort(port.Addr.String())
+		return "Another program on this computer is using port " + n + ", which signing in needs. Close it and try again.", true
 	case errors.As(err, &sent) && sent.Err != nil && strings.Contains(sent.Err.Error(), proxyRefusal):
 		return signInProxy, false
 	case errors.As(err, &sent):

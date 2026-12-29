@@ -26,6 +26,8 @@
 
 ## Documentation
 
+- [Features](./features.md) — everything the app does, in detail
+- [Install](./install.md) — every platform and package, and checking a download
 - [Project Overview](./project-overview.md) — purpose, stack, design decisions
 - [Architecture](./architecture.md) — component map, key flows, concurrency model
 - [Source Tree Analysis](./source-tree-analysis.md) — annotated directory tree, entry points, hot paths
@@ -44,7 +46,7 @@
 
 ## Elsewhere in the repo
 
-- [README.md](../README.md) — user-facing highlights, install, status
+- [README.md](../README.md) — the short introduction
 - [AGENTS.md](../AGENTS.md) — agent/contributor working notes (beads, session protocol)
 - [packaging/README.md](../packaging/README.md) — AUR / RPM + COPR / Flatpak invariants
 - [internal/window/PORTING.md](../internal/window/PORTING.md) — how the UI was ported to MyGo and the rules UI changes follow

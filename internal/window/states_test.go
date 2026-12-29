@@ -2,12 +2,15 @@ package window
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
+	"aria.fm/internal/webapi"
 )
 
 // quiet fails when the UI asked anything of the backend: what a parked or
@@ -28,10 +31,12 @@ func quiet(t *testing.T, calls chan string, msg string) {
 }
 
 // signedOut hands back a shell showing the signed-out stage, which the
-// fixture's loadFixture otherwise signs in.
+// fixture's loadFixture otherwise signs in, to a listener with a Client ID
+// of their own: without one the button starts at the setup (newcomer).
 func signedOut(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, true)
+	s.b.(*fixture).conn.clientID = testClientID
 	s.acct.signedIn = false
 	settle(tt)
 	return s, tt, calls
@@ -360,17 +365,23 @@ func TestCreditsEmptyAndError(t *testing.T) {
 func TestAccountBlocked(t *testing.T) {
 	for _, tc := range []struct{ state, want string }{
 		{sessionPremiumRequired, "aria.fm needs Spotify Premium"},
-		{sessionNotRegistered, "This account isn't set up for aria.fm yet"},
+		{sessionOwnerNotPremium, "Spotify is turning aria.fm away, because the account that made your Client ID doesn't have Premium. If you just upgraded, it can take Spotify a few hours to notice."},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			// Below xs the sidebar is gone, so the only "Sign out" on
 			// screen is the prompt's own.
-			s, tt, _ := newTestShell(t, 420, 760, false)
+			s, tt, calls := newTestShell(t, 420, 760, false)
 			s.acct.session = tc.state
 			settle(tt)
 			if !tt.HasText(tc.want) {
 				t.Errorf("no %q among %q", tc.want, tt.Texts())
 			}
+			shot(t, tt, "blocked-"+tc.state)
+			// For who has upgraded since (aria.fm-gwa7).
+			drain(calls)
+			clickOn(t, tt, "Try again")
+			eventually(t, tt, "another try", func() bool { return slices.Contains(called(calls), "retry-connect") })
+			settle(tt)
 			if len(s.songs.tracks) == 0 {
 				t.Error("the library unmounted under the prompt")
 			}
@@ -391,6 +402,19 @@ func TestAccountBlocked(t *testing.T) {
 	settle(tt)
 	if !tt.HasText("aria.fm needs Spotify Premium") {
 		t.Errorf("a detail page slid over the prompt: %q", tt.Texts())
+	}
+}
+
+// The setup of a player that needs Premium too doesn't stay over the news that
+// the account has none (aria.fm-gwa7).
+func TestTheSoloistSetupShutsForAnAccountWithoutPremium(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.update(func() { s.openSoloist() })
+	settle(tt)
+	s.update(func() { s.applySession(app.SessionStatePayload{State: app.SessionPremiumRequired}, time.Now()) })
+	settle(tt)
+	if soloistSetup(s).open || !tt.HasText("aria.fm needs Spotify Premium") {
+		t.Errorf("open %v: %q", soloistSetup(s).open, tt.Texts())
 	}
 }
 
@@ -543,5 +567,37 @@ func TestStateScreenshots(t *testing.T) {
 			settle(tt)
 			shot(t, tt, fmt.Sprintf("%s-%dx%d", surface.name, sz.w, sz.h))
 		}
+	}
+}
+
+// aria.fm-bgo2: the service answers and refuses, which is no outage. The
+// strip says until when, and the controls stay live.
+func TestBannerQuotaUsedUp(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	now := testNow(tt)
+	until := now.Add(12 * time.Hour)
+	s.conn.reach = app.ReachStatePayload{State: app.ReachQuota, LastOKUnixMs: now.UnixMilli() - 60_000, QuotaUntilUnixMs: until.UnixMilli()}
+	settle(tt)
+	want := "Your Client ID has used up its Spotify requests until " + clockTime(until, now) + ". Music on this computer keeps playing."
+	if !tt.HasText(want) {
+		t.Errorf("no quota strip: %q", tt.Texts())
+	}
+	if s.parked() {
+		t.Error("the controls are parked")
+	}
+	shot(t, tt, "banner-quota")
+}
+
+func TestClockTimeNamesTheDay(t *testing.T) {
+	now := time.Date(2026, 12, 26, 17, 15, 0, 0, time.Local)
+	if got := clockTime(now.Add(12*time.Hour), now); got != "5:15 AM tomorrow" {
+		t.Errorf("got %q", got)
+	}
+	if got := clockTime(now.Add(time.Hour), now); got != "6:15 PM" {
+		t.Errorf("got %q", got)
+	}
+	err := formatError(&webapi.APIError{Status: 429, RetryAt: time.Now().Add(time.Minute)}, "")
+	if !strings.HasPrefix(err, "Your Client ID has used up its Spotify requests until ") {
+		t.Errorf("a refused click says %q", err)
 	}
 }

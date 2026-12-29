@@ -59,6 +59,7 @@ const (
 	stripDisconnected = "disconnected"
 	stripConnecting   = "connecting"
 	stripUnreachable  = "unreachable"
+	stripQuota        = "quota"
 )
 
 // stripKind is which strip wins. revealedConnecting and revealedReconnecting
@@ -77,6 +78,8 @@ func stripKind(session string, reach app.ReachState, revealedConnecting, reveale
 		return stripConnecting
 	case reach == app.ReachLost:
 		return stripUnreachable
+	case reach == app.ReachQuota:
+		return stripQuota
 	}
 	return ""
 }
@@ -104,13 +107,34 @@ func reachAgeMs(reach app.ReachStatePayload, now time.Time) (ms int64, known boo
 // reachBannerLabel is the sentence on the strip, verbatim, as the 0.8.x app
 // had it: the outage harness that classified by matching it went with that
 // app (aria.fm-i24e.4), but a rebuilt one would match the same line. It
-// says "retrying" because the backend is, every two seconds; a retry button
+// says "retrying" because the backend is, every two seconds while
+// nothing answers; a retry button
 // would offer what is already happening.
 func reachBannerLabel(ageMs int64, known bool) string {
 	if !known {
 		return "Can't reach Spotify — retrying."
 	}
 	return "Can't reach Spotify — retrying. Last response " + fmtAge(ageMs) + " ago."
+}
+
+// quotaBannerLabel is the sentence for a used-up quota (aria.fm-bgo2). Not
+// "retrying": nothing is asked until it is back.
+func quotaBannerLabel(untilMs int64, now time.Time) string {
+	return quotaSpent(time.UnixMilli(untilMs), now) + " Music on this computer keeps playing."
+}
+
+// quotaSpent says a quota is used up and until when.
+func quotaSpent(until, now time.Time) string {
+	return "Your Client ID has used up its Spotify requests until " + clockTime(until, now) + "."
+}
+
+// clockTime is t as a time of day, with "tomorrow" when it is.
+func clockTime(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.YearDay() != now.YearDay() || t.Year() != now.Year() {
+		return t.Format("3:04 PM") + " tomorrow"
+	}
+	return t.Format("3:04 PM")
 }
 
 // fmtAge renders an age in whole seconds under a minute, then m/s.

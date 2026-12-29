@@ -8,7 +8,7 @@ import (
 	"aria.fm/provider/spotify/auth"
 )
 
-// pollPlayback is the 2s heartbeat that turns Spotify's view into what the
+// pollPlayback, at the pace poll_pace.go sets, turns Spotify's view into what the
 // now-playing bar shows. Its decisions live here, free of side effects, so
 // they can be asserted; several exist because of a filed bug (aria.fm-3a7s).
 
@@ -72,6 +72,9 @@ type pollInputs struct {
 	listEnded     bool
 	playerStopped bool
 	stoppedURI    string
+
+	// settling is a player on its way back after it stopped by itself.
+	settling bool
 }
 
 // decidePoll is pollPlayback's whole policy, with no side effects.
@@ -95,6 +98,11 @@ func decidePoll(in pollInputs) pollDecision {
 	}
 	if in.ps == nil {
 		return pollFreeze
+	}
+	// Not the end of the music: this device's new id is yet to be read, or
+	// its song to load.
+	if in.settling && (in.ariaDeviceID == "" || in.ps.Device.ID == in.ariaDeviceID && in.ps.Item == nil) {
+		return pollSkip
 	}
 	if in.hasLocalPlayer {
 		if in.ariaDeviceID == "" || in.ps.Device.ID != in.ariaDeviceID {

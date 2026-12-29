@@ -1,9 +1,13 @@
 package app
 
 import (
+	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"aria.fm/internal/radio"
+	"aria.fm/internal/soloist"
 	"aria.fm/pkg/types"
 )
 
@@ -51,8 +55,45 @@ type playbackTrack struct {
 	// unplayableRun is how many songs in a row the player library could
 	// not load (unplayable.go, aria.fm-onez).
 	unplayableRun int
-	lastTrackURI  string
-	ariaDeviceID  string
+	// playbackProven is that the account can play here: a song has, or the
+	// check said so (refused.go).
+	playbackProven bool
+	// soloLast is what Soloist last said, and soloStateAt when it last went
+	// from one state to another (soloist.go). Guarded by mu.
+	soloLast    soloist.Status
+	soloStateAt time.Time
+	// soloPlayed is whether this Soloist has played yet: until then what it
+	// says is what an earlier one saved. soloSeek is the play it still has to
+	// be moved to the position of, and soloResume the song an earlier one was
+	// playing when it stopped. Both nil for none (soloist_restart.go).
+	soloPlayed bool
+	soloSeek   *soloSpot
+	soloResume *issuedPlay
+	// soloSettling is until when a stopped Soloist may be coming back.
+	soloSettling time.Time
+	// When the service was last asked what plays and what it said, until when
+	// it is asked again soon, and until when its quota is used up
+	// (poll_pace.go). pollBurst numbers reconcilePlayback's runs. Guarded by
+	// mu.
+	polledAt, pollQuickUntil, quotaUntil time.Time
+	polled                               *types.PlaybackState
+	pollBurst                            atomic.Int64
+	// probe tries the service without asking it anything, nil for never, and
+	// probeAt is when it is next due. Guarded by mu.
+	probe   func(context.Context) error
+	probeAt time.Time
+	// soloState is what the window shows of it (soloist_run.go), and refused
+	// that the account gets no audio here. Guarded by mu.
+	soloState SoloistState
+	refused   bool
+	// soloStop ends the running Soloist, nil while there is none. Guarded by mu.
+	soloStop func()
+	// soloVolumeMu is held while Soloist is given a volume, and
+	// soloVolumeAgain asks whoever holds it to give one more.
+	soloVolumeMu    sync.Mutex
+	soloVolumeAgain atomic.Bool
+	lastTrackURI    string
+	ariaDeviceID    string
 	// cloudActive is whether Spotify reports a live playback session on THIS
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.
@@ -88,6 +129,11 @@ type playbackTrack struct {
 	// yet. A session that drops in between replays it after the reconnect
 	// (aria.fm-llxm.2).
 	unplayed *issuedPlay
+	// resuming is the resume whose song is yet to start, resumeNext one about
+	// to be issued, and loadedTrack and loadedName the song the player has
+	// (resume_song.go).
+	resuming, resumeNext    *resumeCheck
+	loadedTrack, loadedName string
 	// elsewhere is the device the last poll found the sound on, when that
 	// is not this one (devices.go, aria.fm-0hrx.5). Guarded by mu.
 	elsewhere *types.Device
@@ -167,7 +213,9 @@ type sessionTrack struct {
 	// it is stale and bail.
 	reconnectGen     uint64
 	reconnectAttempt int
-	signingOut       bool
+	// connectedAt is when the live session came up, zero with none.
+	connectedAt time.Time
+	signingOut  bool
 	// credentialStartUnproven is set while a session started from a stored
 	// credential has not yet been accepted by the Access Point. See
 	// noteCredentialStartUnproven for why an async rejection needs a flag.
@@ -192,6 +240,9 @@ type reachTrack struct {
 	reachState ReachState
 	// reachLastOK is when a poll last got an answer from Spotify.
 	reachLastOK time.Time
+	// reachAskedAt is when the first poll since then went out, zero while
+	// none is waiting for its answer.
+	reachAskedAt time.Time
 	// reachPollingSince is when polling last became expected, so a session
 	// that has just connected is not declared unreachable for not having
 	// replied yet.

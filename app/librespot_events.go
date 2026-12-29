@@ -44,6 +44,8 @@ func librespotEventName(eventType int) string {
 		return "player:end-of-track"
 	case librespot.EventPlayerUnavailable:
 		return "player:unavailable"
+	case librespot.EventAccountRefused:
+		return "player:refused"
 	case librespot.EventPlayerTrackChanged:
 		return "player:track-changed"
 	case librespot.EventPlayerOther:

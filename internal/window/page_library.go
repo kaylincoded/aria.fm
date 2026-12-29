@@ -249,6 +249,29 @@ func (s *Shell) tabButton(id, label string, q func() string) {
 // (aria.fm-gt8g).
 func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float32) ui.Element {
 	k := &s.k
+	return s.tabPillIn(key, label, on, tabInks{
+		ground: func() style.Color { return k.Secondary },
+		rest:   func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) },
+	}, width...)
+}
+
+// tabInks is what a tabPill is colored with: the ground behind the tab in
+// front, and the label of the others.
+type tabInks struct{ ground, rest func() style.Color }
+
+// heroTabPill is a tabPill over an artist's picture, which shows through
+// it: the Library's ground is solid, and over a picture it was a black
+// lozenge (aria.fm-9ry6, reported in-app).
+func (s *Shell) heroTabPill(key, label string, on func() bool) ui.Element {
+	k := &s.k
+	return s.tabPillIn(key, label, on, tabInks{
+		ground: func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) },
+		rest:   func() style.Color { return theme.WithAlpha(k.Foreground, 0.6) },
+	})
+}
+
+func (s *Shell) tabPillIn(key, label string, on func() bool, inks tabInks, width ...func() float32) ui.Element {
+	k := &s.k
 	w := func() float32 { return s.winW }
 	if len(width) > 0 && width[0] != nil {
 		w = width[0]
@@ -263,7 +286,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 		}),
 		style.Background(s.color(func() style.Color {
 			if on() {
-				return k.Secondary
+				return inks.ground()
 			}
 			return style.Transparent
 		}))).Label(label)
@@ -281,7 +304,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 				if on() {
 					return style.TextColor(k.Foreground)
 				}
-				return style.Of(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
+				return style.Of(style.TextColor(inks.rest()), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
 			})))
 	})
 	return b
@@ -454,17 +477,18 @@ func (s *Shell) libraryLists() *libraryLists {
 // textEntryOpen reports whether something over the page is taking text, so
 // the filter's unchorded "/" stays out of it.
 func (s *Shell) textEntryOpen() bool {
-	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen()
+	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen() || soloistSetup(s).open || soloistSetup(s).removing
 }
 
-// songsView is what the Songs tab's empty state is made for: failed, not
-// loaded yet, or empty.
+// songsView is what the Songs tab shows: its rows, or without any, that the
+// load failed, isn't done yet, or found nothing.
 type songsView int
 
 const (
 	songsEmpty songsView = iota
 	songsFailed
 	songsLoading
+	songsRows
 )
 
 // songsTab is the Songs tab: a TrackRow for each liked track, windowed, so
@@ -487,17 +511,22 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 		}
 		return out
 	}
-	st := s.songsScroll()
-	list := s.trackList(st, rows, func() string { return "" }, func() bool { return p.loading }, func() {
-		ui.DynamicOn(bind(s, func() songsView {
-			switch {
-			case p.failed:
-				return songsFailed
-			case !p.loaded:
-				return songsLoading
-			}
-			return songsEmpty
-		}), func(v songsView) {
+	// Made anew for each thing it has to say without rows: a list doesn't
+	// lay out again what is in it besides them, and what took the skeleton's
+	// place was 0 wide (aria.fm-gq6v).
+	ui.DynamicOn(bind(s, func() songsView {
+		switch {
+		case len(p.tracks) > 0:
+			return songsRows
+		case p.failed:
+			return songsFailed
+		case !p.loaded:
+			return songsLoading
+		}
+		return songsEmpty
+	}), func(v songsView) {
+		st := s.songsScroll()
+		list := s.trackList(st, rows, func() string { return "" }, func() bool { return p.loading }, func() {
 			switch v {
 			case songsFailed:
 				ui.Column().Style(style.Padding(64, 0, 64, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
@@ -526,42 +555,47 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 					"Tap the heart on any track and it'll show up here.", nil)
 			}
 		})
+		lists.songs, lists.songsList = list.Element, list
+		ui.OnCleanup(func() {
+			// The list that takes this one's place is made first.
+			if lists.songsList == list {
+				lists.songs, lists.songsList = ui.Element{}, nil
+			}
+		})
+		// The list is asked for more when its end comes into view, as
+		// Virtuoso's endReached is: on the edge, once, and again only when the
+		// list or the cursor has moved under an end still in view (the next
+		// page landed). Asked on every frame the end showed, a page that failed
+		// was fetched again by the frame its own failure drew, without end, and
+		// so was an empty page under a total the server never fills
+		// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
+		// What is in view is read after each frame is laid out: a page that
+		// lands with the end still in view moves no scroll, and the rows it
+		// added are in view only once the frame after it has laid them out
+		// (aria.fm-gt8g). Setting the value it has asks for no frame.
+		shownTo := ui.NewSignal(0)
+		ui.AfterFrame(func() {
+			_, last := list.Visible()
+			shownTo.Set(last)
+		})
+		ui.Watch(bind(s, func() endMark {
+			n := len(p.tracks)
+			if last := shownTo.Get(); n == 0 || last < n {
+				return endMark{}
+			}
+			return endMark{rows: n, offset: p.offset, at: true}
+		}), func(m, _ endMark) {
+			if m == p.end {
+				return
+			}
+			p.end = m
+			if m.at {
+				s.loadMoreSavedTracks()
+				s.touch()
+			}
+		})
+		s.takeListFocus()
 	})
-	lists.songs, lists.songsList = list.Element, list
-	ui.OnCleanup(func() { lists.songs, lists.songsList = ui.Element{}, nil })
-	// The list is asked for more when its end comes into view, as
-	// Virtuoso's endReached is: on the edge, once, and again only when the
-	// list or the cursor has moved under an end still in view (the next
-	// page landed). Asked on every frame the end showed, a page that failed
-	// was fetched again by the frame its own failure drew, without end, and
-	// so was an empty page under a total the server never fills
-	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
-	// What is in view is read after each frame is laid out: a page that
-	// lands with the end still in view moves no scroll, and the rows it
-	// added are in view only once the frame after it has laid them out
-	// (aria.fm-gt8g). Setting the value it has asks for no frame.
-	shownTo := ui.NewSignal(0)
-	ui.AfterFrame(func() {
-		_, last := list.Visible()
-		shownTo.Set(last)
-	})
-	ui.Watch(bind(s, func() endMark {
-		n := len(p.tracks)
-		if last := shownTo.Get(); n == 0 || last < n {
-			return endMark{}
-		}
-		return endMark{rows: n, offset: p.offset, at: true}
-	}), func(m, _ endMark) {
-		if m == p.end {
-			return
-		}
-		p.end = m
-		if m.at {
-			s.loadMoreSavedTracks()
-			s.touch()
-		}
-	})
-	s.takeListFocus()
 }
 
 // songsScroll and filteredScroll are the ScrollStates the Songs list and

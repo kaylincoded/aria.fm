@@ -3,6 +3,8 @@
 // import this package, so there is no second copy to keep in sync.
 package types
 
+import "encoding/json"
+
 // Artist is the cross-boundary artist projection. The lightweight fields
 // (ID/Name/URI) are always set; the detail fields are populated when the
 // payload came from /v1/artists/* or /v1/search?type=artist and absent
@@ -113,6 +115,24 @@ type Playlist struct {
 	Tracks      *PlaylistTracksPage `json:"tracks,omitempty"`
 }
 
+// UnmarshalJSON reads the track page from either name it comes under:
+// items, or the older tracks, which client ids on the Personal tier no
+// longer get (aria.fm-gq6v).
+func (p *Playlist) UnmarshalJSON(b []byte) error {
+	type plain Playlist
+	v := struct {
+		*plain
+		Items *PlaylistTracksPage `json:"items"`
+	}{plain: (*plain)(p)}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if v.Items != nil {
+		p.Tracks = v.Items
+	}
+	return nil
+}
+
 // PlaylistTrack wraps a Track with the playlist-specific metadata
 // (when it was added and by whom). is_local marks tracks the owner
 // uploaded from their own machine — Spotify can't stream those, so
@@ -127,9 +147,26 @@ type PlaylistTrack struct {
 	Track *Track `json:"track"`
 }
 
+// UnmarshalJSON reads the track from item, or from the older track, as
+// Playlist does its page.
+func (t *PlaylistTrack) UnmarshalJSON(b []byte) error {
+	type plain PlaylistTrack
+	v := struct {
+		*plain
+		Item *Track `json:"item"`
+	}{plain: (*plain)(t)}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if v.Item != nil {
+		t.Track = v.Item
+	}
+	return nil
+}
+
 // PlaylistTracksPage is the paginated track list of a playlist
-// (GET /v1/playlists/{id}/tracks). Also the shape of the inline
-// `tracks` field on a detail Playlist response.
+// (GET /v1/playlists/{id}/items). Also the shape of the inline
+// `items` field on a detail Playlist response.
 type PlaylistTracksPage struct {
 	Items    []PlaylistTrack `json:"items"`
 	Limit    int             `json:"limit"`

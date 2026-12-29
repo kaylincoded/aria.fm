@@ -20,7 +20,7 @@ Contents
   github.com/dustin/go-humanize v1.0.1
   github.com/ebitengine/oto/v3 v3.4.0
   github.com/ebitengine/purego v0.11.1
-  github.com/egoist/mygo v1.0.0-beta.15
+  github.com/egoist/mygo v1.0.0-beta.16
   github.com/go-text/typesetting v0.3.5
   github.com/godbus/dbus/v5 v5.2.2
   github.com/google/uuid v1.6.0
@@ -110,11 +110,11 @@ THE SOFTWARE.
 ================================================================================
 Rust crates in librespot-ffi
 Compiled into the librespot-ffi library the app loads. The list and the license
-texts are generated from the Cargo.lock of librespot-ffi v0.1.15.
+texts are generated from the Cargo.lock of librespot-ffi v0.1.19.
 https://gitlab.com/cmdly/librespot-ffi
 ================================================================================
 
-librespot-ffi v0.1.15: third-party Rust crates
+librespot-ffi v0.1.19: third-party Rust crates
 
 The 287 Rust crates the librespot-ffi library is built from, over every
 target it is published for (Linux x86_64 and aarch64, Windows x86_64, macOS
@@ -125,8 +125,8 @@ every license follows, with the crates it is used under.
 Where a crate offers a choice, it is used under the first it allows of:
 MIT, Apache-2.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0.
 
-Generated from librespot-ffi v0.1.15's Cargo.lock (sha256
-c6b252263aca16c4d8e97de303e77241832a818776c82133fa3e4cd62b911818) by
+Generated from librespot-ffi v0.1.19's Cargo.lock (sha256
+6d248f84be9b4bcd0cafbea85365995a09698e5d9cbf76bb91cb046becb54877) by
 cargo-about 0.9.3.
 
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
@@ -7657,7 +7657,7 @@ A Go module compiled into the executable.
    limitations under the License.
 
 ================================================================================
-github.com/egoist/mygo v1.0.0-beta.15
+github.com/egoist/mygo v1.0.0-beta.16
 A Go module compiled into the executable.
 ================================================================================
 

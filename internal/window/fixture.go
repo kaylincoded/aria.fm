@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/theme"
 	"aria.fm/internal/updater"
@@ -33,6 +34,8 @@ type fixture struct {
 	// settings is the file the Preferences panes read and write
 	// (fixture_prefs.go), nil until something asks for it.
 	settings *settings.Settings
+	// solo is Soloist's stage, which a test moves (fixture_soloist.go).
+	solo app.SoloistState
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
 	// noMediaControls stands for a platform with no bridge to the system's
@@ -50,6 +53,9 @@ type fixture struct {
 	transportErr  error
 	// failSave fails SaveTracks and RemoveSavedTracks.
 	failSave error
+	// likable is a song that is not in Liked Songs until it is saved, and
+	// then is first there.
+	likable *types.Track
 	// savedFetches counts GetSavedTracks pages asked for, which a library
 	// that remounts asks for again (e2e/degraded.spec.ts).
 	savedFetches atomic.Int32
@@ -163,7 +169,14 @@ func (f *fixture) CheckFollowingArtists(ids []string) ([]bool, error) {
 func (f *fixture) CheckSavedPlaylist(string) (bool, error) { return false, nil }
 func (f *fixture) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
 	f.savedFetches.Add(1)
-	return fixtureSavedTracks(limit, offset), nil
+	page := fixtureSavedTracks(limit, offset)
+	if t := f.likable; t != nil && f.saved[t.ID] {
+		page.Total++
+		if offset == 0 {
+			page.Items = append([]types.SavedTrack{{Track: *t}}, page.Items...)
+		}
+	}
+	return page, nil
 }
 
 // fixtureSongs are the named tracks the fixture's Liked Songs opens with;

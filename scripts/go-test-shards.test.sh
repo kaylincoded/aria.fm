@@ -31,6 +31,8 @@ check "blank lines are no tests" "$(printf 'TestA\n\nTestB\n' | "$SCRIPT" --plan
 check "0 shards refused" "$?" 2
 SHARDS=x "$SCRIPT" > /dev/null 2>&1
 check "SHARDS=x refused" "$?" 2
+JOBS=0 "$SCRIPT" > /dev/null 2>&1
+check "JOBS=0 refused" "$?" 2
 "$SCRIPT" -v > /dev/null 2>&1
 check "an unknown flag refused" "$?" 2
 

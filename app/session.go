@@ -33,6 +33,11 @@ func (a *App) SignIn() error {
 	if a.signIn == nil {
 		return errors.New("no sign-in provider")
 	}
+	ctx, done := a.beginSignIn()
+	defer done()
+	if own, ok := a.auth.(clientIDSetter); ok {
+		own.SetClientID(a.OwnClientID())
+	}
 	begin, err := a.signIn.BeginSignIn(a.ctx, &sdk.BeginSignInRequest{Method: sdk.AuthMethod_AUTH_METHOD_OAUTH_BROWSER})
 	if err != nil {
 		sessionLog.Warn("SignIn failed", "err", err)
@@ -41,11 +46,16 @@ func (a *App) SignIn() error {
 	if err := a.openConsent(begin.GetOpenUrl()); err != nil {
 		return err
 	}
+	// The first consent's grant is what being signed in is read from, so it
+	// says when the first of the two is done. Over a grant already held it
+	// can't, and the steps stay at the first.
+	step := !a.auth.IsSignedIn()
+	a.emitEvent(SignInStepped{0})
 poll:
 	for {
 		select {
-		case <-a.ctx.Done():
-			return a.ctx.Err()
+		case <-ctx.Done():
+			return a.signInStopped()
 		case <-time.After(signInPoll):
 		}
 		resp, err := a.signIn.CompleteSignIn(a.ctx, &sdk.CompleteSignInRequest{
@@ -54,12 +64,31 @@ poll:
 		})
 		if err != nil {
 			sessionLog.Warn("SignIn failed", "err", err)
+			var away interface{ NotRegistered() bool }
+			var unpaid interface{ NeedsPremium() bool }
+			switch {
+			case errors.As(err, &away) && away.NotRegistered():
+				err = ErrNotRegistered
+			case errors.As(err, &unpaid) && unpaid.NeedsPremium():
+				err = ErrNeedsPremium
+			default:
+				return err
+			}
+			// Its first grant is in, and good for nothing.
+			if _, err := a.signIn.SignOut(a.ctx, &sdk.SignOutRequest{}); err != nil {
+				sessionLog.Warn("turned-away sign-in: clearing its grant", "err", err)
+			}
 			return err
 		}
 		if resp.GetAccount() != nil {
 			break poll
 		}
+		if step && a.auth.IsSignedIn() {
+			step = false
+			a.emitEvent(SignInStepped{1})
+		}
 		if next := resp.GetOpenUrl(); next != "" {
+			// The browser goes on to it by itself unless its tab was closed.
 			sessionLog.Info("SignIn: first consent done, opening the next")
 			if err := a.openConsent(next); err != nil {
 				return err
@@ -137,6 +166,9 @@ func (a *App) startSessionAsync() {
 	// Before connecting: librespot reads autoplay only when it builds the
 	// Session (aria.fm-bq4w). A nil settings store is supported (aria.fm-ymmw).
 	a.applyAutoplay(a.autoplayPreference())
+	if a.soloistWanted() && a.Soloist().Stage != SoloistFailed {
+		a.hideEngine(true) // or it is listed until Soloist starts
+	}
 
 	if credentials != "" {
 		switch a.startFromCredentials(credentials) {
@@ -283,23 +315,32 @@ func (a *App) librespotGrantToken() (string, bool) {
 	return token, true
 }
 
-// preflightAccount checks the account can use aria.fm before librespot
+// preflightAccount checks the account can use aria.fm before the engine
 // starts. Returns (Connecting, true) to proceed, or a terminal state and
 // false. Transient errors proceed: a flaky /v1/me shouldn't lock out a valid
 // user, and a real 403 recurs on the next reconnect's check.
 func (a *App) preflightAccount() (SessionLifecycle, bool) {
-	me, err := a.api.GetCurrentUser(a.ctx)
+	me, err := a.currentUser()
 	if err != nil {
 		var apiErr *webapi.APIError
-		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
-			strings.Contains(strings.ToLower(apiErr.Message), "not registered") {
-			sessionLog.Warn("preflight: account not registered for this Spotify app")
-			return SessionNotRegistered, false
+		if errors.As(err, &apiErr) && apiErr.Status == 403 {
+			switch said := strings.ToLower(apiErr.Message); {
+			case strings.Contains(said, "not registered"):
+				sessionLog.Warn("preflight: account not registered for this Spotify app")
+				return SessionNotRegistered, false
+			case strings.Contains(said, "premium subscription required"):
+				sessionLog.Warn("preflight: the owner of the Client ID has no Premium")
+				return SessionOwnerNotPremium, false
+			}
 		}
 		sessionLog.Warn("preflight: /v1/me check inconclusive, proceeding", "err", err)
 		return SessionConnecting, true
 	}
 	a.cacheUserProfile(me)
+	if me.Product == "" {
+		sessionLog.Warn("preflight: the account's plan is unknown, proceeding")
+		return SessionConnecting, true
+	}
 	if !strings.EqualFold(me.Product, "premium") {
 		sessionLog.Warn("preflight: aria.fm requires premium", "product", me.Product)
 		return SessionPremiumRequired, false
@@ -318,6 +359,7 @@ func (a *App) SignOut() error {
 	// Stop the live session so the next SignIn starts fresh; otherwise its
 	// StartWithToken gets ErrAlreadyRunning and the banner sticks at
 	// "connecting".
+	a.forgetSoloist()
 	if a.librespot != nil {
 		if err := a.librespot.Stop(); err != nil {
 			sessionLog.Warn("SignOut: librespot.Stop", "err", err)
@@ -346,7 +388,11 @@ func (a *App) SignOut() error {
 	a.spotifyUserID = ""      // forget the cached ID so a different user signing in re-fetches
 	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
+	a.quotaUntil = time.Time{}
 	a.mu.Unlock()
+	if c, ok := a.api.(interface{ ForgetQuota() }); ok {
+		c.ForgetQuota()
+	}
 	// Whoever signs in next is listening nowhere yet (aria.fm-0hrx.5).
 	a.setElsewhere(nil)
 	return err
@@ -445,7 +491,9 @@ func (a *App) requestSessionRestart(withClear bool) error {
 //
 // Callers must hold a.mu.
 func (a *App) captureResumeLocked() bool {
-	if a.resumeOnReconnect != nil {
+	// Soloist plays on whatever becomes of the engine's session
+	// (aria.fm-hlxw.8).
+	if a.resumeOnReconnect != nil || a.standIn() != nil {
 		return false
 	}
 	// A play issued moments ago that never started is what the listener is
@@ -467,7 +515,7 @@ func (a *App) captureResumeLocked() bool {
 		trackURI:   a.lastState.Item.URI,
 		positionMs: a.lastState.ProgressMs,
 		wasPlaying: a.lastState.IsPlaying,
-		context:    a.lastState.Context,
+		context:    resumeContext(a.lastState),
 	}
 	return true
 }
@@ -518,6 +566,22 @@ func (a *App) notePlaybackStarted() {
 // 17:42:09, session gone 17:42:10.
 const lostPlayWindow = 20 * time.Second
 
+// resumeContext is the list to resume what plays in. The service goes on
+// naming an album as the context of the similar songs it adds after it, and
+// a play that asks the album for one of those starts the album over, so such
+// a song is resumed in its own album (aria.fm-hlxw.6). Playlists have the
+// same trouble, but the state does not say what is on one; see resumeSong.
+func resumeContext(st *types.PlaybackState) *types.PlaybackContext {
+	pc := st.Context
+	if pc == nil || pc.Type != "album" || st.Item == nil {
+		return pc
+	}
+	if own := st.Item.Album.URI; own != "" && own != pc.URI {
+		return &types.PlaybackContext{Type: "album", URI: own}
+	}
+	return pc
+}
+
 // resumeOptions builds the Play body that restarts a track after an
 // interruption (session reconnect, frozen stop). With an offsettable
 // context we restart IN context so next/previous keep walking the
@@ -544,7 +608,7 @@ func (a *App) resumeAfterReconnect() {
 	snap := a.resumeOnReconnect
 	a.resumeOnReconnect = nil
 	a.mu.Unlock()
-	if snap == nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
+	if snap == nil || a.standIn() != nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
 		return
 	}
 	if id := a.waitForDevice(3 * time.Second); id == "" {
@@ -562,7 +626,11 @@ func (a *App) resumeAfterReconnect() {
 	// deregistration (aria.fm-siet), so a resume can target a device that
 	// isn't registered yet, which playWithRecovery waits out. It also clears
 	// playerStopped before the request (aria.fm-bq4w).
-	if err := a.playWithRetry(opts); err != nil {
+	play := a.resumeSong
+	if snap.replay != nil {
+		play = a.playWithRetry
+	}
+	if err := play(opts); err != nil {
 		sessionLog.Warn("resume after reconnect", "err", err)
 		return
 	}
@@ -613,12 +681,26 @@ func (a *App) fastRestart(clearAudio bool) {
 	a.startSessionAsync()
 }
 
+// steadyAfter is how long a session has to last for the next drop to start
+// the reconnect schedule over.
+const steadyAfter = 30 * time.Second
+
+// noteConnected stops a retry still waiting, and leaves it to how long this
+// session lasts whether the schedule starts over (scheduleReconnect).
+func (a *App) noteConnected() {
+	a.mu.Lock()
+	a.reconnectGen++
+	a.connectedAt = a.now()
+	a.mu.Unlock()
+}
+
 // resetReconnect bumps the reconnect generation (so any in-flight backoff
 // goroutine no-ops) and clears the attempt counter.
 func (a *App) resetReconnect() {
 	a.mu.Lock()
 	a.reconnectGen++
 	a.reconnectAttempt = 0
+	a.connectedAt = time.Time{}
 	a.mu.Unlock()
 }
 
@@ -635,12 +717,25 @@ func (a *App) scheduleReconnect() {
 		a.mu.Unlock()
 		return
 	}
+	// A session that ended as soon as it was up is one more failed attempt:
+	// the service can take an account's sign-in and then refuse it, and
+	// starting the schedule over each time would never stop (aria.fm-gwa7).
+	// What was found out about the account may be why, so it is asked again.
+	wasUp := !a.connectedAt.IsZero()
+	if wasUp {
+		if a.now().Sub(a.connectedAt) >= steadyAfter {
+			a.reconnectAttempt = 0
+		} else {
+			a.accountVerified = false
+		}
+		a.connectedAt = time.Time{}
+	}
 	attempt := a.reconnectAttempt
 	a.reconnectAttempt++
 	gen := a.reconnectGen
-	// First drop only: later retries in the same disconnect would capture a
-	// stale position.
-	if attempt == 0 {
+	// The drop itself only: later retries in the same disconnect would
+	// capture a stale position.
+	if attempt == 0 || wasUp {
 		a.captureResumeLocked()
 	}
 	a.mu.Unlock()

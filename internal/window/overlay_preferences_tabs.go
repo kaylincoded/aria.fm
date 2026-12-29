@@ -8,6 +8,7 @@ import (
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/theme"
 	"aria.fm/internal/updater"
@@ -371,7 +372,18 @@ func (s *Shell) accountProfile(p *prefs, profile *webapi.CurrentUser) {
 			s.definitionRow("plan", "Plan", planLabel(profile.Product), "")
 			s.definitionRow("country", "Country", theme.OrDefault(profile.Country, "—"), "tnum")
 			s.definitionRow("user-id", "User ID", profile.ID, "mono")
+			own := clientIDSetup(s)
+			s.loadClientID()
+			ui.DynamicOn(bind(s, func() string { return own.saved }), func(id string) {
+				if id == "" {
+					s.definitionRow("client-id", "Client ID", "aria.fm's", "")
+					return
+				}
+				s.definitionRow("client-id", "Client ID", id, "mono")
+			})
 		})
+
+		s.prefsButton("client-id-change", "log-in", "Change Client ID", func() bool { return p.signingOut }).Style(mygostyle.AlignSelf(mygostyle.Start)).OnClick(s.act(s.openClientID))
 
 		signingOut := s.when(func() bool { return p.signingOut })
 		label := s.text(func() string {
@@ -696,6 +708,7 @@ func (s *Shell) playbackTab(p *prefs) {
 	enabled := s.when(func() bool { return p.settings.Audio.EQ.Enabled })
 
 	ui.Column().Style(mygostyle.Gap(16)).Children(func() {
+		s.soloistRow()
 		s.prefsRow("autoplay", "Autoplay similar songs",
 			"When an album, playlist or queue runs out, playback goes on with songs like them.",
 			func() {
@@ -742,6 +755,26 @@ func (s *Shell) playbackTab(p *prefs) {
 			s.prefsRow("volume-level", "Volume level",
 				"Loud for a noisy room, Quiet for a still one. Normal is what most music is mastered for.",
 				func() { s.volumeLevels(p, normalization) })
+		})
+
+		unshaped := s.when(func() bool {
+			st := soloistSetup(s).st
+			return st.Stage == app.SoloistReady && !st.Shaped
+		})
+		ui.Show(unshaped, func() {
+			textXS.on(ui.Text("Mono audio and the equalizer don't work with Soloist on this computer.")).Key("soloist-unshaped").
+				Style(mygostyle.TextColor(s.tokenAlpha(&s.k.MutedForeground, 0.9)))
+		})
+
+		// macOS asks before one app may have another's audio, and this is
+		// the only place a no would show (aria.fm-hlxw.9).
+		ui.Show(s.when(func() bool { return soloistSetup(s).st.Blocked }), func() {
+			ui.Column().Key("soloist-blocked").Style(mygostyle.Gap(8)).Children(func() {
+				textXS.on(ui.Text("macOS isn't letting aria.fm shape Soloist's sound, so mono audio and the equalizer do nothing. To allow it, turn on aria.fm under System Audio Recording Only.")).
+					Style(mygostyle.LineHeight(1.5), mygostyle.TextColor(s.tokenAlpha(&s.k.MutedForeground, 0.9)))
+				s.prefsButton("soloist-blocked-open", "external-link", "Open System Settings", func() bool { return false }).
+					Style(mygostyle.AlignSelf(mygostyle.Start)).OnClick(s.act(func() { openLink(audioCaptureSettings) }))
+			})
 		})
 
 		s.prefsRow("mono", "Mono audio", "Plays the same sound in both ears.", func() {
@@ -1173,3 +1206,7 @@ func firstImage(imgs []types.Image) string {
 	}
 	return imgs[0].URL
 }
+
+// audioCaptureSettings opens the list macOS keeps of who may have other
+// apps' audio.
+const audioCaptureSettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"

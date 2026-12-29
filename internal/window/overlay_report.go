@@ -44,15 +44,15 @@ type reportForm struct {
 	open  bool
 	draft report.Draft
 	// att is what the report can carry, once GatherReport has answered.
-	att      *app.ReportAttachments
-	view     string // "", "system", "log" or "playing": the attachment shown in full
-	sending  bool
-	receipt  *report.Receipt
-	failure  string // the last failure, in a sentence for the listener
-	failed   bool   // a send failed: the button offers Retry
-	contact  bool   // "You can email me about this report"
-	copied   bool
-	draftSet bool // the draft file has been read for this opening
+	att         *app.ReportAttachments
+	view        string // "", "system", "log" or "playing": the attachment shown in full
+	sending     bool
+	receipt     *report.Receipt
+	failure     string // the last failure, in a sentence for the listener
+	failed      bool   // a send failed: the button offers Retry
+	contact     bool   // "You can email me about this report"
+	copiedUntil time.Time
+	draftSet    bool // the draft file has been read for this opening
 	// shot is the window as it was when the form was asked for, fitted to
 	// the service's limit, and shotBmp its preview; shotErr says why there
 	// is none (aria.fm-gxdu.6).
@@ -309,7 +309,7 @@ func (s *Shell) reportOverlay() {
 					}
 				}))
 				s.body(ui.Row()).Key("report-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-					ui.Column().Key("report").Label("Report a problem").Style(
+					keepsPresses(ui.Column().Key("report")).Label("Report a problem").Style(
 						style.Width(bind(s, func() float32 { return min(560, s.winW*0.9) })),
 						style.MaxHeight(func() float32 { return c.Size().Get().Height * 0.9 }),
 						style.Radius(rounded), style.Background(s.color(func() style.Color { return k.Card })),
@@ -643,6 +643,7 @@ func (s *Shell) reportFooter(f *reportForm) {
 // It is made once the report is filed, from its receipt.
 func (s *Shell) reportSent(f *reportForm) {
 	k := &s.k
+	c := ui.Current()
 	receipt := f.receipt
 	ui.Column().Key("report-sent").Style(style.Padding(24), style.Gap(16)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -661,11 +662,11 @@ func (s *Shell) reportSent(f *reportForm) {
 					style.Hover(style.TextColor(k.Foreground), style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.Background(theme.WithAlpha(k.Foreground, 0.05))))
 			}))
 			b.OnClick(s.act(func() {
-				s.pendingClipboard, f.copied = receipt.Reference, true
+				s.copyFor(c, receipt.Reference, &f.copiedUntil)
 			}))
 			b.Children(func() {
 				textXS.on(ui.Text(s.text(func() string {
-					if f.copied {
+					if f.copiedUntil.After(s.now) {
 						return "Copied"
 					}
 					return "Copy"

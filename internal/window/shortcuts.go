@@ -506,3 +506,10 @@ func (s *Shell) keyCaps(key string, id shortcutID) ui.Element {
 		}
 	})
 }
+
+// keepsPresses has panel, a dialog over a scrim that closes it, take the
+// presses that land on nothing in it. An element that asks for no pointer
+// lets them through to what is under it, so a press just beside a switch
+// closed Preferences (aria.fm-o8hf). It asks by following the pointer and
+// not by a click, which would make it a button to assistive technology.
+func keepsPresses(panel ui.Element) ui.Element { return panel.OnHover(func(bool) {}) }

@@ -37,7 +37,11 @@ func (a *App) noteUnplayable() {
 // noteLoaded is a song playing: the count of songs in a row that would not
 // load starts again.
 func (a *App) noteLoaded() {
+	solo := a.standIn() != nil
 	a.mu.Lock()
 	a.unplayableRun = 0
+	if !solo {
+		a.playbackProven, a.refused = true, false
+	}
 	a.mu.Unlock()
 }

@@ -21,6 +21,7 @@ import (
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/soloist"
 	"aria.fm/internal/store"
 	"aria.fm/internal/tick"
 	"aria.fm/internal/webapi"
@@ -52,12 +53,15 @@ const (
 	// Terminal states from the pre-flight account check (aria.fm-i31,
 	// aria.fm-089); reconnecting can't fix either, so there is no backoff.
 	//
-	//   - premium-required: a Free account makes librespot abort the whole
-	//     process, so it is detected from /v1/me's `product` first.
+	//   - premium-required: a Free account makes the engine abort the whole
+	//     process, so it is detected from the plan (currentUser) first.
 	//   - not-registered: the account isn't on the Spotify dev-app allowlist
 	//     (development mode, 25-user cap); every Web API call 403s.
+	//   - owner-not-premium: the Client ID's owner has no Premium, and every
+	//     Web API call 403s for that (aria.fm-gwa7).
 	SessionPremiumRequired SessionLifecycle = "premium-required"
 	SessionNotRegistered   SessionLifecycle = "not-registered"
+	SessionOwnerNotPremium SessionLifecycle = "owner-not-premium"
 )
 
 // connectDeviceBaseName is the product name shown in Spotify device pickers.
@@ -122,6 +126,9 @@ type App struct {
 	// sessionAuth holds the second grant, minted by librespot's client-id
 	// and used ONLY to start the librespot session. See auth.SessionClientID.
 	sessionAuth authenticator
+	// askAccount asks for the plan and country with the session's token
+	// (currentUser). Nil doesn't ask.
+	askAccount func(ctx context.Context, token string) (*webapi.AccountState, error)
 	// sessionCreds holds the reusable librespot credential that lets later
 	// launches skip the second consent (aria.fm-xzbk.3). Nil is supported;
 	// the OAuth grant is the fallback.
@@ -131,6 +138,10 @@ type App struct {
 	// don't launch one.
 	signIn  sdk.AuthService
 	openURL func(string) error
+	// signInCancel ends the sign-in in progress and signInOver is closed once
+	// it has, both nil without one and guarded by mu (own_client.go).
+	signInCancel context.CancelFunc
+	signInOver   chan struct{}
 
 	// The player, the Web API and what they keep on disk.
 	api       spotifyAPI
@@ -139,8 +150,26 @@ type App struct {
 	// liveEQ takes the EQ in place of audio's; a field so a test can see
 	// what the player is handed without an audio device.
 	liveEQ func(gains []float64)
+	// liveOutput is told to resume and drain in audio's place, as liveEQ is.
+	liveOutput output
 	// liveMono takes mono audio in place of audio's, as liveEQ does.
-	liveMono  func(on bool)
+	liveMono func(on bool)
+	// soloRoute is where Soloist's audio is shaped (soloist_sound.go), nil
+	// when it is not; soloRouteFailed is that it could not be made.
+	soloRoute       *soloist.Route
+	soloRouteFailed bool
+	// soloBlocked is that the system keeps Soloist's audio from it.
+	soloBlocked bool
+	// soloQuiet is that Soloist is to play at soloist.QuietVolume, its audio
+	// being played by the route; soloQuietAt is when that last changed.
+	soloQuiet   bool
+	soloQuietAt time.Time
+	// soloSent is when Soloist was last given each volume.
+	soloSent map[int]time.Time
+	// soloAgain stops the running Soloist for another to start at once, and
+	// soloLoud is the loudness this one was started with.
+	soloAgain func()
+	soloLoud  string
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
@@ -150,6 +179,9 @@ type App struct {
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
 	overviewFlight singleflight.Group
+	// artistReadsRefused is set once the Web API has said this Client ID may
+	// not read an artist's songs or releases as we ask (artist_catalog.go).
+	artistReadsRefused atomic.Bool
 
 	// The desktop around the app. mpris is nil while the bridge is off or
 	// could not start; mprisMu guards it, and is held over every call on
@@ -206,7 +238,6 @@ func New(
 		cancel:       cancel,
 		auth:         authMgr,
 		sessionAuth:  sessionAuthMgr,
-		api:          api,
 		audio:        audioPlayer,
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
@@ -214,12 +245,15 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
+		probe:        dialService,
 		openURL:      browser.OpenURL,
+		askAccount:   webapi.GetAccountState,
 	}
+	a.api = directAPI{spotifyAPI: api, send: a.sendDirect}
 	// A nil *librespot.Session stored in the interface would be non-nil and
 	// defeat every `a.librespot == nil` guard.
 	if lrs != nil {
-		a.librespot = lrs
+		a.librespot = &engine{player: lrs}
 	}
 	return a
 }
@@ -342,6 +376,7 @@ func (a *App) Shutdown() {
 		_ = a.metaStore.Close()
 	}
 	a.closeHistory()
+	a.stopSoloist()
 	a.cancel()
 }
 
@@ -547,12 +582,15 @@ func (a *App) Resume() error {
 	// the pinned track at the pinned position instead.
 	frozenPlay := a.frozenResumeOptions()
 	if frozenPlay != nil {
+		if o := frozenPlay; a.carryOnSoloist((&issuedPlay{opts: *o}).track(), o.PositionMs) {
+			return nil
+		}
 		id := a.waitForDevice(2 * time.Second)
 		if id == "" {
 			return webapi.ErrNoActiveDevice
 		}
 		frozenPlay.DeviceID = id
-		return a.playWithRetry(*frozenPlay)
+		return a.resumeSong(*frozenPlay)
 	}
 
 	if a.localActive() && a.librespot != nil {
@@ -586,7 +624,7 @@ func (a *App) frozenResumeOptions() *webapi.PlayOptions {
 	if ms, ok := a.localPositionForLocked(a.lastState.Item.URI, a.lastState.Item.DurationMs); ok {
 		pos = ms
 	}
-	opts := resumeOptions(a.lastState.Item.URI, pos, a.lastState.Context)
+	opts := resumeOptions(a.lastState.Item.URI, pos, resumeContext(a.lastState))
 	return &opts
 }
 
@@ -731,6 +769,7 @@ func (a *App) Seek(positionMs int) error {
 	}
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Seek(positionMs); err == nil {
+			a.noteMoved("", positionMs)
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
 			playbackLog.Warn("local Seek failed, falling back to Web API", "err", err)
@@ -759,6 +798,9 @@ func (a *App) SetVolume(percent int) error {
 		a.audio.SetVolume(float64(percent) / 100.0)
 	}
 	a.scheduleVolumePersist(percent)
+	if a.standIn() != nil {
+		work.Go(playbackLog, "setStandInVolume", a.setStandInVolume)
+	}
 	// Echo so MPRIS and media-key changes move the slider; the slider
 	// ignores its own echo (takeVolume in cmd/aria.fm/bar.go).
 	a.emitEvent(VolumeChanged{percent})
@@ -830,23 +872,6 @@ func (a *App) pinSpotifyVolume() {
 	}
 }
 
-// reconcilePlayback runs a short poll burst after a transport command that
-// changes the track, so metadata doesn't lag the audio by a 2s tick.
-// pollPlayback emits only on change, so overlapping bursts are harmless.
-func (a *App) reconcilePlayback() {
-	work.Go(playbackLog, "reconcilePlayback", func() {
-		for _, d := range []time.Duration{
-			120 * time.Millisecond,
-			300 * time.Millisecond,
-			700 * time.Millisecond,
-			1400 * time.Millisecond,
-		} {
-			time.Sleep(d)
-			a.pollPlayback()
-		}
-	})
-}
-
 // Next skips to the next track. Local Spirc when this is the active
 // device; Web API fallback otherwise.
 func (a *App) Next() error {
@@ -890,7 +915,12 @@ func (a *App) Previous() error {
 }
 
 // SetRepeat sets the repeat mode. state is "track", "context", or "off".
-func (a *App) SetRepeat(state string) error {
+func (a *App) SetRepeat(state string) (err error) {
+	defer func() {
+		if err == nil {
+			a.noteChosen(func(ps *types.PlaybackState) { ps.RepeatState = state })
+		}
+	}()
 	if id := a.remoteID(); id != "" {
 		return a.api.SetRepeat(a.ctx, state, id)
 	}
@@ -899,7 +929,12 @@ func (a *App) SetRepeat(state string) error {
 }
 
 // SetShuffle toggles shuffle mode on this device.
-func (a *App) SetShuffle(on bool) error {
+func (a *App) SetShuffle(on bool) (err error) {
+	defer func() {
+		if err == nil {
+			a.noteChosen(func(ps *types.PlaybackState) { ps.ShuffleState = on })
+		}
+	}()
 	if id := a.remoteID(); id != "" {
 		return a.api.SetShuffle(a.ctx, on, id)
 	}
@@ -951,10 +986,9 @@ func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
 
 // === emitLoop + helpers ===
 
-// emitLoop polls Spotify's player state every 2s and emits playback:state
-// to the UI on change.
+// emitLoop keeps playback:state current: beat, in poll_pace.go.
 func (a *App) emitLoop() {
-	tick.Run(a.ctx, playbackLog, tick.Tick{Name: "emitLoop", Every: 2 * time.Second, Run: a.pollPlayback})
+	tick.Run(a.ctx, playbackLog, tick.Tick{Name: "emitLoop", Every: beatEvery, Run: a.beat})
 }
 
 // pollPlayback fetches the current playback state and emits playback:state
@@ -972,22 +1006,34 @@ func (a *App) pollPlayback() {
 		listEnded:      a.listEnded,
 		playerStopped:  a.playerStopped,
 		stoppedURI:     a.stoppedURI,
+		settling:       a.now().Before(a.soloSettling),
 	}
 	a.mu.RUnlock()
 
 	// The fetch sits between the cheap guards and the rest so a signed-out or
 	// reconnecting app makes no request at all.
 	attempted := reachPollingExpected(in.signedIn, in.sessionState)
+	if attempted && a.quotaSpent() {
+		a.publishWithoutService()
+		return
+	}
 	if attempted {
+		a.noteAsking(a.now())
 		in.ps, in.fetchErr = a.api.GetPlaybackState(a.ctx)
 		if shouldLogFetchError(in.fetchErr) {
 			playbackLog.Warn("emitLoop: GetPlaybackState", "err", in.fetchErr)
 		}
+		a.notePolled(in.ps, in.fetchErr)
 	}
 	// Recorded before decidePoll, which folds every fetch error into
 	// pollSkip and would lose the reachability signal (aria.fm-o8dt).
 	a.recordPollOutcome(attempted, in.fetchErr)
+	if a.quotaSpent() {
+		a.publishWithoutService()
+		return
+	}
 
+	in.ps = a.atStandIn(in.ps)
 	decision := decidePoll(in)
 	a.noteElsewhere(decision, in)
 	switch decision {
@@ -1113,7 +1159,7 @@ func (a *App) freezePlayback() {
 // blankPlayback clears the now-playing UI when the active player is another
 // device (see pollPlayback). Emits an empty snapshot once — the UI hides
 // the now-playing bar when there is no item — then dedups so remote playback
-// doesn't re-emit on every 2s poll. MPRIS is set to Stopped for the same reason
+// doesn't re-emit on every poll. MPRIS is set to Stopped for the same reason
 // (media keys / lockscreen shouldn't show a track that's playing elsewhere).
 func (a *App) blankPlayback() {
 	a.observeStopped()
@@ -1204,9 +1250,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// No volume pin here: this device is never active yet at
 		// SESSION_CONNECTED, so the command would be dropped. The poll pins
 		// it (aria.fm-zcpt, app/volume_pin.go).
-		a.resetReconnect()
+		a.noteConnected()
 		a.setSessionState(SessionConnected, 0, 0)
 		work.Go(sessionLog, "resumeAfterReconnect", a.resumeAfterReconnect)
+		work.Go(playbackLog, "checkPlayback", a.checkPlayback)
+		a.startSoloist()
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
 		// Lets the next launch skip the librespot consent (aria.fm-xzbk.3).
@@ -1224,27 +1272,30 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.noteLocalPosition(payload, false)
 		// Drop ~100ms of queued pre-pause PCM so resume doesn't replay it
 		// before librespot's fade-in (aria.fm-zh8).
-		if a.audio != nil {
-			a.audio.Drain()
+		if out := a.ownOutput(); out != nil {
+			out.Drain()
 		}
 		a.pushMPRISFromLocal(false)
+		a.reconcilePlayback()
 	case librespot.EventPlayerPlaying:
 		a.noteUnsounded(payload, true)
+		a.checkResumed(payload)
 		a.noteLoaded()
 		a.setPlayerStopped(false)
 		a.notePlaybackStarted()
 		// The point playback resumed from; it advances from here until the
 		// next state change, so noteLocalPosition timestamps it.
 		a.noteLocalPosition(payload, true)
-		if a.audio != nil {
-			a.audio.Resume()
+		if out := a.ownOutput(); out != nil {
+			out.Resume()
 		}
 		a.pushMPRISFromLocal(true)
+		a.reconcilePlayback()
 	case librespot.EventPlayerStopped:
 		// The "silent stop" (aria.fm-2ve): playback halted without a pause
 		// and without spirc dying. Freeze so the UI reads as paused.
-		if a.audio != nil {
-			a.audio.Drain()
+		if out := a.ownOutput(); out != nil {
+			out.Drain()
 		}
 		// player:stopped carries no position, so resolve the running
 		// reading NOW and hold it still — otherwise it would keep
@@ -1274,19 +1325,30 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		} else {
 			a.freezePlayback()
 		}
+		a.reconcilePlayback()
 	case librespot.EventPlayerEndOfTrack:
 		// Whatever happens next — another track, or nothing — was asked for.
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
 		a.noteUnsounded(payload, false)
+		if a.knownRefused() {
+			// Not passed on: the window would call the song skipped.
+			a.noteRefused(true)
+			return
+		}
 		a.noteUnplayable()
+	case librespot.EventAccountRefused:
+		a.noteRefused(true)
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.
 	case librespot.EventPlayerTrackChanged:
 		a.setPlayerStopped(false)
+		a.noteLoadedName(payload)
+		a.reconcilePlayback()
 		a.explicitOnTrackChange(payload)
 	case librespot.EventPlayerOther:
+		a.notePlayerMoved(payload)
 	case librespot.EventPlaybackEnded:
 		// A credential-started session that never connected means the
 		// credential was refused; discard it so the reconnect falls back to

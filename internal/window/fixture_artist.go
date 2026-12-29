@@ -55,6 +55,37 @@ func (f *fixture) GetArtistMonthlyListeners(id string) (int64, error) {
 	return 1_284_000, nil
 }
 
+func (f *fixture) GetArtistAbout(id string) (*types.ArtistAbout, error) {
+	if id != fixtureArtistID {
+		return &types.ArtistAbout{}, nil
+	}
+	return fixtureAbout, nil
+}
+
+// fixtureAbout is made up, in the shape the service's answers have: an
+// artist named in it, several paragraphs, five cities.
+var fixtureAbout = &types.ArtistAbout{
+	Followers: 486_213,
+	BioOwn:    true,
+	Bio: []types.BioParagraph{
+		{{Text: "Dayseeker write heavy songs about quiet things: grief, distance, and the long drive home after both. What began as a post-hardcore band in a borrowed garage has grown softer at the edges and larger in the middle, without losing the voice at its center."}},
+		{{Text: "The last two records were made at night, with the synthesizers left on. On the road they have shared stages with "}, {Text: "Spiritbox", ArtistID: "ar-spiritbox"}, {Text: " and played to rooms that knew every word before the record was out."}},
+		{{Text: "They are at work on the next one. It will be louder, they say, and it will be sadder, and they do not see a contradiction in that."}},
+	},
+	Cities: []types.ArtistCity{
+		{Name: "Los Angeles", Country: "US", Listeners: 21_480},
+		{Name: "London", Country: "GB", Listeners: 18_902},
+		{Name: "Sydney", Country: "AU", Listeners: 17_355},
+		{Name: "São Paulo", Country: "BR", Listeners: 12_071},
+		{Name: "Berlin", Country: "DE", Listeners: 9_648},
+	},
+	Links: []types.ArtistLink{
+		{Name: "Instagram", URL: "https://instagram.com/example"},
+		{Name: "Facebook", URL: "https://facebook.com/example"},
+		{Name: "X", URL: "https://twitter.com/example"},
+	},
+}
+
 func (f *fixture) GetArtistTopTracks(id string) ([]types.Track, error) {
 	if id != fixtureArtistID {
 		return nil, nil

@@ -1,6 +1,7 @@
 package librespot
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -404,6 +405,50 @@ func (s *Session) AuthedGet(url string) ([]byte, error) {
 	}
 }
 
+// SendCommand sends a player command to a device of the account as its own
+// apps do, without the Web API and its quota (aria.fm-bgo2). An empty device
+// is this session's own.
+func (s *Session) SendCommand(device string, command map[string]any) error {
+	if s.r.playerCommand == nil {
+		return errors.New("SendCommand: not in this engine build")
+	}
+	raw, err := json.Marshal(command)
+	if err != nil {
+		return err
+	}
+	switch code := s.r.playerCommand(device, string(raw)); code {
+	case ffiOK:
+		return nil
+	case ffiErrNotInitialized:
+		return ErrSessionNotReady
+	default:
+		return fmt.Errorf("SendCommand: %s", ffiErrorString(code))
+	}
+}
+
+// checkTracks are the songs CheckPlayback asks for the keys of. One refusal
+// says nothing about an account, so there are two.
+const checkTracks = "spotify:track:56Tl3UgyZTqfZtvFNS31wm,spotify:track:1IQA1li1Io3D5WY6RNekD6"
+
+// CheckPlayback asks, without a sound, whether the signed-in account is
+// refused every audio key, so that nothing will play here whatever the song
+// (aria.fm-c7r6). An error is no answer. It takes a few round trips.
+func (s *Session) CheckPlayback() (refused bool, err error) {
+	if s.r.checkPlayback == nil {
+		return false, errors.New("CheckPlayback: not in this engine build")
+	}
+	switch code := s.r.checkPlayback(checkTracks); code {
+	case ffiOK:
+		return false, nil
+	case ffiErrAccountRefused:
+		return true, nil
+	case ffiErrNotInitialized:
+		return false, ErrSessionNotReady
+	default:
+		return false, fmt.Errorf("CheckPlayback: %s", ffiErrorString(code))
+	}
+}
+
 // GetAutoplayContext resolves Spotify's autoplay/radio station for a seed
 // context and returns the raw Context JSON. seedURI is a full context URI
 // (spotify:track|artist|album|playlist:ID). This is the same engine the
@@ -439,6 +484,20 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("librespot.GetAutoplayContext(%s): %s", seedURI, ffiErrorString(code))
 	}
+}
+
+// SetHidden keeps this device out of the lists the service's apps show, or
+// puts it back, now and in later sessions (aria.fm-hlxw.5). Does nothing
+// against a cdylib older than 0.1.17.
+func (s *Session) SetHidden(hidden bool) {
+	if s.r.setHidden == nil {
+		return
+	}
+	var h int32
+	if hidden {
+		h = 1
+	}
+	s.r.setHidden(h)
 }
 
 // SetAutoplay decides whether Spotify keeps playing similar tracks once a

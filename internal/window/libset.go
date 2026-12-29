@@ -296,8 +296,13 @@ func (s *Shell) toggleSavedThen(k libKind, id, failMsg string, then func()) {
 				}
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
-		} else if then != nil {
-			s.update(then)
+		} else {
+			s.update(func() {
+				s.syncLibrary(k, id)
+				if then != nil {
+					then()
+				}
+			})
 		}
 		return err
 	})

@@ -3,7 +3,7 @@
 Epic aria.fm-epux, moved to MyGo 1.0 under aria.fm-gt8g. This package
 (`internal/window`, `cmd/aria.fm` until aria.fm-supe.8.2; in the root
 module) draws aria.fm's whole UI with MyGo's native `ui` package
-(github.com/egoist/mygo/ui, v1.0.0-beta.14): no Electron, no webview,
+(github.com/egoist/mygo/ui, v1.0.0-beta.16): no Electron, no webview,
 `app.App` in-process.
 
 The TSX this file and the comments in this package cite is the 0.8.x app's
@@ -12,7 +12,7 @@ React frontend, which is not in this tree: it is `frontend/src` at tag
 Electron shell beside it is `electron/` there.
 
 MyGo's own guide is in the module: `$(go env
-GOMODCACHE)/github.com/egoist/mygo@v1.0.0-beta.14/docs/ui/` (`views.md`,
+GOMODCACHE)/github.com/egoist/mygo@v1.0.0-beta.16/docs/ui/` (`views.md`,
 `data.md`, `testing.md`, `migration.md`). Read `views.md` before your first
 view.
 
@@ -57,7 +57,7 @@ PARITY.md row with its bead id.
     from 20 to 22 and a `text-xs` one from 16 to 18 (a browser keeps the
     line the class gives). It is one `max` in MyGo's
     `internal/text/layout.go` (`line.Height = max(m.lineHeight,
-    line.Ascent+line.Descent)`, still there in v1.0.0-beta.14) and nothing
+    line.Ascent+line.Descent)`, still there in v1.0.0-beta.16) and nothing
     an app can set lifts it (aria.fm-i24e.23).
     One known text is set around it: the sign-in headline
     (`leading-[1.04]`) goes through `textSize.setLines`, which breaks the

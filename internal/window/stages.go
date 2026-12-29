@@ -1,6 +1,7 @@
 package window
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/theme"
 )
 
@@ -28,6 +30,8 @@ const (
 	signInSub      = "You'll need a Spotify Premium account."
 	signInPrimary  = "Continue with Spotify"
 	signInFine     = "Opens in your browser."
+	// signInFirst is the fine print until there is a Client ID to use.
+	signInFirst = "There's a one-time setup first. It takes a few minutes."
 )
 
 // signInStage is one composed surface with no app chrome, since a disabled
@@ -64,7 +68,7 @@ func (s *Shell) signInStage() {
 					// taking the column's width.
 					busy := s.when(func() bool { return s.conn.busy })
 					b := ui.ButtonBase().Key("sign-in").Label(signInPrimary).Disabled(busy).DimDisabled(false)
-					b.OnClick(s.act(s.signIn))
+					b.OnClick(s.act(s.startSignIn))
 					b.Style(style.Height(bandH), style.Padding(0, 20, 0, 18), style.Radius(roundFull), style.AlignSelf(style.Start),
 						s.chromeFill(func() style.Color { return k.Primary }, func() style.Color { return k.PrimaryHover }),
 						style.Opacity(bind(s, func() float32 { return dim(s.conn.busy, 0.4) }))).Children(func() {
@@ -73,7 +77,13 @@ func (s *Shell) signInStage() {
 							textSM.on(ui.Text(signInPrimary)).Style(style.FontWeight(500), style.LetterSpacing(-0.01*textSM.px), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
 						})
 					})
-					textXS.on(ui.Text(signInFine)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
+					textXS.on(ui.Text(s.text(func() string {
+						if clientIDSetup(s).saved == "" {
+							return signInFirst
+						}
+						return signInFine
+					}))).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
+					s.clientIDLink()
 					s.signInFault(bind(s, func() float32 { return min(col, s.winW-2*stageGutter(s.winW)) }))
 				})
 			})
@@ -134,8 +144,8 @@ func (s *Shell) stageBand() {
 	k := &s.k
 	s.brandBand(ui.Row().Style(style.NoShrink(true), style.Align(style.Center)), 16, func() bool { return true }).Children(func() {
 		ui.Row().Children(func() {
-			textXL.on(ui.Text("aria").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5))
-			textXL.on(ui.Text(".fm").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
+			textXL.on(ui.Text("aria")).Style(style.Font(fontWordmark), style.LetterSpacing(-0.5))
+			textXL.on(ui.Text(".fm")).Style(style.Font(fontWordmark), style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
 		})
 	})
 }
@@ -307,26 +317,86 @@ func (s *Shell) signInMark(p *ui.Painter, r ui.Rect) {
 	}, ui.FillBox)
 }
 
-// accountBlocked is App.tsx's AccountBlockedPrompt: the full-pane terminal
-// state from the pre-flight gate, a Free account (librespot needs Premium)
-// or one missing from the Spotify app allowlist. Sign out is the only way
-// forward.
-func (s *Shell) accountBlocked(state string) {
+// The three things the root can be.
+const (
+	stageSignIn     = "sign-in"
+	stageTurnedAway = "turned-away"
+	stageApp        = "app"
+)
+
+func (s *Shell) stage() string {
+	switch {
+	case !s.acct.signedIn:
+		return stageSignIn
+	case s.acct.session == sessionNotRegistered:
+		return stageTurnedAway
+	}
+	return stageApp
+}
+
+// turnedAwayStage is for an account the Client ID in use doesn't let in
+// (aria.fm-gq6v). The service has said yes to the sign-in and then no to
+// everything else, so to the listener they aren't signed in: it is the
+// sign-in stage's ground, with the setup and another account as the ways on
+// and nothing to sign out of.
+func (s *Shell) turnedAwayStage() {
+	s.loadClientID()
+	s.stageRoot().Children(func() {
+		s.stageBand()
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			// Whose registration turned the account away decides what to do
+			// about it.
+			ui.DynamicOn(bind(s, func() bool { return clientIDSetup(s).saved != "" }), func(own bool) {
+				title, hint := "One more step before you can sign in",
+					"Spotify lets only a few accounts use aria.fm's own registration, and this isn't one of them. You can register aria.fm yourself in a few minutes. It's free with Premium."
+				if own {
+					title, hint = "This account isn't on your Client ID",
+						"Your browser was signed in to a Spotify account that can't use your Client ID. Sign in again with the account that made it."
+				}
+				s.stagePrompt(title, hint, func() {
+					no := func() bool { return false }
+					s.primaryButton("turned-away-setup", "Set it up", textSM, roundFull, no).OnClick(s.act(s.openClientID))
+					b := ui.ButtonBase().Key("turned-away-other").Style(style.Padding(6, 12, 6, 12)).Label("Use a different account").Disabled(s.when(func() bool { return s.conn.busy }))
+					b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(s.k.MutedForeground, 0.9) }, func() style.Color { return s.k.Foreground }))
+					b.OnClick(s.act(s.signOut)).Children(func() { textSM.on(ui.Text("Use a different account")) })
+				})
+			})
+		})
+	})
+}
+
+// stagePrompt is EmptyState.tsx's geometry: what stopped, why, and what to
+// do about it.
+func (s *Shell) stagePrompt(title, hint string, actions func()) {
+	k := &s.k
+	ui.Column().Style(style.Padding(64, 24, 64, 24), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Icon(thinIcon("alert-triangle", 1.25)).Style(style.FontSize(48), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
+		textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.TextAlign(style.Center))
+		textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.MaxWidth(384), style.TextAlign(style.Center))
+		actions()
+	})
+}
+
+// accountBlocked is App.tsx's AccountBlockedPrompt for a Free account, which
+// librespot can't play for, and for a Client ID whose owner has no Premium
+// (aria.fm-gwa7): the full-pane terminal state from the pre-flight gate, with
+// another try for who has since upgraded, and sign out. Its other case, an
+// account the Client ID doesn't let in, is turnedAwayStage.
+func (s *Shell) accountBlocked() {
 	k := &s.k
 	// App.tsx's hint says "so aria can't stream"; the product is aria.fm in
 	// everything a listener reads (aria.fm-i24e.19.50).
-	title, hint := "aria.fm needs Spotify Premium",
-		"This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria.fm can't stream on a Free account. Sign in with a Premium account to continue."
-	if state != string(sessionPremiumRequired) {
-		title, hint = "This account isn't set up for aria.fm yet",
-			"aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again."
+	const title = "aria.fm needs Spotify Premium"
+	const free = "This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria.fm can't stream on a Free account. Sign in with a Premium account to continue."
+	const owner = "Spotify is turning aria.fm away, because the account that made your Client ID doesn't have Premium. If you just upgraded, it can take Spotify a few hours to notice."
+	hint := free
+	if s.acct.session == sessionOwnerNotPremium {
+		hint = owner
 	}
-	// EmptyState.tsx's geometry, centered in the pane it covers.
+	// Centered in the pane it covers.
 	ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(s.color(func() style.Color { return k.Background })), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Padding(64, 24, 64, 24), style.Gap(12), style.Align(style.Center)).Children(func() {
-			ui.Icon(thinIcon("alert-triangle", 1.25)).Style(style.FontSize(48), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
-			textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.TextAlign(style.Center))
-			textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.MaxWidth(384), style.TextAlign(style.Center))
+		s.stagePrompt(title, hint, func() {
+			s.primaryButton("blocked-again", "Try again", textSM, roundMD, func() bool { return s.conn.busy }).OnClick(s.act(s.retryConnect))
 			b := ui.ButtonBase().Key("blocked-sign-out").Label("Sign out").Disabled(s.when(func() bool { return s.conn.busy })).DimDisabled(false)
 			b.OnClick(s.act(func() {
 				s.confirmSignOut = true
@@ -343,18 +413,19 @@ func (s *Shell) accountBlocked(state string) {
 	})
 }
 
-// The two terminal account states the pre-flight gate reports
-// (aria.fm-i31, aria.fm-089); reconnecting can't fix either.
+// The terminal account states the pre-flight gate reports (aria.fm-i31,
+// aria.fm-089, aria.fm-gwa7); reconnecting by itself can't fix any.
 const (
 	sessionPremiumRequired = "premium-required"
 	sessionNotRegistered   = "not-registered"
+	sessionOwnerNotPremium = "owner-not-premium"
 )
 
 // blockedState is App.tsx's: the narrowed session state the prompt covers
 // the pane for, or "" when nothing does.
 func (s *Shell) blockedState() string {
 	switch s.acct.session {
-	case sessionPremiumRequired, sessionNotRegistered:
+	case sessionPremiumRequired, sessionNotRegistered, sessionOwnerNotPremium:
 		return s.acct.session
 	}
 	return ""
@@ -365,8 +436,35 @@ func (s *Shell) blockedState() string {
 // A sign-in that fails says why on the stage it was asked from, not in a
 // toast over it (aria.fm-0hrx.23): the line stands until the next sign-in
 // starts.
+// startSignIn is Continue with Spotify. Almost no account can use aria.fm's
+// own registration, so without a Client ID it starts at the setup: signing in
+// first meant two consents to be turned away, and the same two again after
+// (aria.fm-gq6v).
+func (s *Shell) startSignIn() {
+	if clientIDSetup(s).saved != "" {
+		s.signIn()
+		return
+	}
+	// Or none that the stage has heard of yet.
+	background(func() {
+		id := s.b.OwnClientID()
+		s.update(func() {
+			clientIDSetup(s).saved = id
+			switch {
+			case s.conn.busy:
+			case id == "":
+				s.openClientID()
+			default:
+				s.signIn()
+			}
+		})
+	})
+}
+
+// signIn signs in with the Client ID in use.
 func (s *Shell) signIn() {
 	s.conn.busy, s.conn.signInFault = true, nil
+	clientIDSetup(s).done = 0
 	epoch := s.epoch
 	background(func() {
 		err := s.b.SignIn()
@@ -378,6 +476,10 @@ func (s *Shell) signIn() {
 			switch {
 			case err == nil:
 				s.acct.signedIn = true
+			case errors.Is(err, app.ErrSignInCanceled):
+			case errors.Is(err, app.ErrNotRegistered), errors.Is(err, app.ErrNeedsPremium):
+				s.openClientID()
+				clientIDSetup(s).fault = err
 			case s.epoch == epoch:
 				s.conn.signInFault = err
 			}

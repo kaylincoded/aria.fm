@@ -39,6 +39,16 @@ type Settings struct {
 	UI       UISettings       `json:"ui"`
 	Playback PlaybackSettings `json:"playback"`
 	History  HistorySettings  `json:"history"`
+	Account  AccountSettings  `json:"account"`
+}
+
+// AccountSettings is how the listener signs in (aria.fm-gq6v).
+//
+//   - ClientID: the app id they registered with the service themselves. Empty
+//     means aria.fm's own, so older files need no migration. It is no secret:
+//     it is in the address of every consent page.
+type AccountSettings struct {
+	ClientID string `json:"client_id,omitempty"`
 }
 
 // HistorySettings is the listener's say over their play log, which is
@@ -79,6 +89,11 @@ type PlaybackSettings struct {
 	Normalisation string `json:"normalisation"`
 	ExplicitOff   bool   `json:"explicit_off,omitempty"`
 	VolumeLevel   string `json:"volume_level,omitempty"`
+	// Soloist plays through the service's own player, for an account that
+	// is refused audio here (aria.fm-hlxw).
+	Soloist bool `json:"soloist,omitempty"`
+	// SoloistAsked is that the listener was offered it and said not now.
+	SoloistAsked bool `json:"soloist_asked,omitempty"`
 }
 
 // UISettings holds interface preferences.

@@ -23,7 +23,7 @@ const historyRequestURL = "https://www.spotify.com/account/privacy/"
 const (
 	historyAskFor  = `Ask for "Extended streaming history" on your Spotify privacy page.`
 	historyWait    = "It can take up to 30 days to arrive; Spotify emails you when it's ready."
-	historyNotThis = `"Account data" comes within a few days, but it covers only the last year and can't be imported.`
+	historyNotThis = `"Account data" takes about 5 days, but it covers only the past year and can't be imported.`
 )
 
 // chooseImportFiles asks the listener which files to import, and returns
@@ -32,7 +32,8 @@ const (
 var chooseImportFiles func() ([]string, error)
 
 // historyImportRow is the row in Preferences. Once something has been
-// imported it says what, and otherwise how to come by the files.
+// imported it says what, and otherwise which file it takes. Under it is the
+// way to come by that file.
 func (s *Shell) historyImportRow() {
 	if chooseImportFiles == nil {
 		return
@@ -40,7 +41,7 @@ func (s *Shell) historyImportRow() {
 	about := bind(s, func() string {
 		im, done, err := load(s, "history-imported", func(b Backend) (history.Imported, error) { return b.HistoryImported() })
 		if !done || err != nil || im.Plays == 0 {
-			return historyAskFor + " " + historyWait + " Then choose the zip, or drop it here."
+			return `Choose the "Extended streaming history" zip Spotify sent you, or drop it here.`
 		}
 		return "Last import " + time.UnixMilli(im.AtMs).Format("Jan 2, 2006") + " · " + plural(im.Plays, "play") +
 			" back to " + time.UnixMilli(im.FirstMs).Format("Jan 2006") + ". A newer download adds only what is missing."
@@ -61,6 +62,10 @@ func (s *Shell) historyImportRow() {
 					OnClick(s.act(s.chooseHistory))
 			})
 		})
+	})
+	s.prefsRow("request-history", "Request your data", historyAskFor+" "+historyWait+" "+historyNotThis, func() {
+		s.prefsButton("history-request", "external-link", "Request", func() bool { return false }).
+			OnClick(s.act(func() { openLink(historyRequestURL) }))
 	})
 }
 
