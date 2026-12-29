@@ -1,6 +1,7 @@
 package window
 
 import (
+	"image"
 	"slices"
 	"strings"
 	"testing"
@@ -291,6 +292,58 @@ func TestTheHeroShowsHowFar(t *testing.T) {
 		}
 		if found < 2 || found > 4 {
 			t.Errorf("%s: %d lines of the bar by the hero's button, want its 3", r.kind, found)
+		}
+	}
+}
+
+// A filter reads on through a podcast's episodes. What it has found stands
+// meanwhile with no placeholders under it, which are for a list with nothing
+// in it yet.
+func TestAFilterReadingOnShowsOnlyWhatItFound(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	gate := make(chan struct{})
+	s.b.(*fixture).holdPages = gate
+	poke(s, func() { s.navigate(route{kind: "show", id: "sh-lamp"}) })
+	settle(tt)
+	tap(t, tt, "In progress")
+	settle(tt)
+	shot(t, tt, "show-in-progress-reading")
+	row := place(t, tt, "Who Moved the Moon (Ep. 123)")
+	below := countColor(tt.Image(), image.Rect(int(row.X), int(row.Y)+130, 1240, 780), s.k.Secondary)
+	if below > 0 {
+		t.Errorf("%d pixels of placeholder under the episode in progress", below)
+	}
+	openGate(gate)
+	settle(tt)
+	shot(t, tt, "show-in-progress-read")
+	st := pageState(s, s.nav.current(), newShowState)
+	if n := len(st.eps); n != fixtureShowTotal {
+		t.Errorf("read %d episodes, want all %d", n, fixtureShowTotal)
+	}
+}
+
+// Scrolled to its end, the list of every episode reads the next page, until
+// it has them all, with the episodes' tab row over it and without.
+func TestScrollingReadsOlderEpisodes(t *testing.T) {
+	for _, about := range []bool{true, false} {
+		s, tt, _ := newTestShell(t, 1280, 900, false)
+		if !about {
+			was := fixtureShows[0].Description
+			fixtureShows[0].Description = ""
+			t.Cleanup(func() { fixtureShows[0].Description = was })
+		}
+		poke(s, func() { s.navigate(route{kind: "show", id: "sh-lamp"}) })
+		settle(tt)
+		st := pageState(s, s.nav.current(), newShowState)
+		if len(st.eps) >= fixtureShowTotal {
+			t.Fatal("setup: every episode was read at once")
+		}
+		for range 4 {
+			scrollToEnd(tt, st.scroll)
+			settle(tt)
+		}
+		if n := len(st.eps); n != fixtureShowTotal {
+			t.Errorf("About tab %v: %d episodes after scrolling to the end, want %d", about, n, fixtureShowTotal)
 		}
 	}
 }

@@ -80,6 +80,9 @@ func (f *fixture) GetShow(id string) (*types.Show, error) {
 
 func (f *fixture) GetShowEpisodes(id string, limit, offset int) (*types.EpisodesPage, error) {
 	f.record("show-episodes:" + itoa(offset))
+	if f.holdPages != nil && offset > 0 {
+		fixtureHold(f.holdPages)
+	}
 	p := fixtureShow(id)
 	if p == nil {
 		return nil, errFixtureMissing

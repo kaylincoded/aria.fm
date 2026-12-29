@@ -381,7 +381,13 @@ func (s *Shell) showBody(r route, st *showState, dm *ui.Memo[*showData]) {
 		tail := showTailVer{n: n}
 		switch {
 		case d.loading || d.more:
-			tail.kind = "loading"
+			// The placeholders stand for a list with nothing in it. Under
+			// episodes they would say more are coming, which a filter that
+			// reads the whole podcast can't know, and it can be reading
+			// for seconds.
+			if n == 0 {
+				tail.kind = "loading"
+			}
 		case d.epsErr != nil:
 			tail.kind = "failed"
 		case n == 0:
@@ -454,7 +460,7 @@ func (s *Shell) moreEpisodes(st *showState, d *showData) {
 func (s *Shell) showTail(r route, st *showState, v showTailVer) {
 	switch v.kind {
 	case "loading":
-		s.skeletonList(map[bool]int{true: 6, false: 2}[v.n == 0])
+		s.skeletonList(6)
 	case "failed":
 		s.emptyState("episodes-failed", nil, 0, "The episodes could not be loaded.", "", func() {
 			s.faultButton("retry", "Try again", func() { s.refreshShow(r.id) })

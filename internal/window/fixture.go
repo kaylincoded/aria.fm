@@ -43,6 +43,9 @@ type fixture struct {
 	noMediaControls bool
 	// holdEQ, when set, keeps SetEQ from answering until it is closed.
 	holdEQ chan struct{}
+	// holdPages, when set, keeps a podcast's episodes past its first page
+	// from answering until it is closed.
+	holdPages chan struct{}
 	// source is who installed this copy, for the update channel row.
 	source updater.InstallSource
 	// avatar is the account profile's images, in the provider's order.

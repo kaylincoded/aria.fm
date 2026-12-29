@@ -141,3 +141,18 @@ func TestTrackReadsAnEpisode(t *testing.T) {
 		t.Errorf("a song reads as %+v, %v", tr, err)
 	}
 }
+
+// After a podcast's newest episode the queue ends in an entry that is
+// nothing, null or without a name: no row is made of it.
+func TestTheQueueHasNoEmptyEntries(t *testing.T) {
+	c := newStubClient(rtFunc(func(*http.Request) (*http.Response, error) {
+		return jsonResp(`{"currently_playing":null,"queue":[{"id":"a","uri":"spotify:episode:a","name":"A"},null,{"uri":"","name":""}]}`), nil
+	}))
+	q, err := c.GetQueue(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Queue) != 1 || q.Queue[0].Name != "A" {
+		t.Errorf("queue = %+v, want A alone", q.Queue)
+	}
+}

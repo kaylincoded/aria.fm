@@ -1026,6 +1026,10 @@ func (c *Client) GetQueue(ctx context.Context) (*types.Queue, error) {
 	if status == http.StatusNoContent {
 		return nil, nil
 	}
+	// The list can hold an entry that is nothing: after the newest episode
+	// of a podcast it ends in one, which was a blank row of 0:00
+	// (aria.fm-4ppe.5).
+	q.Queue = slices.DeleteFunc(q.Queue, func(t types.Track) bool { return t.Name == "" })
 	return &q, nil
 }
 
