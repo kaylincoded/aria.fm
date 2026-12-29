@@ -3,9 +3,9 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
-## 0.12.1 — blur on Hyprland, and names you can read
+## 0.12.1 — names you can read, and a Linux blur fix
 
-On Hyprland with GTK 4.24, aria.fm's window gets the background blur your other windows have, instead of showing the desktop through it sharp. In the queue and Now playing panels, resting on a song's name shows all of it, and resting on an artist shows everyone on the song.
+In the queue and Now playing panels, resting on a song's name shows all of it, and resting on an artist shows everyone on the song. On Linux with the Hyprland window manager and GTK 4.24, aria.fm's window gets the background blur your other windows have, instead of showing the desktop through it sharp.
 
 ## 0.12.0 — podcasts, and the listening you did before
 
