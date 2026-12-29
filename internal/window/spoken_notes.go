@@ -15,7 +15,7 @@ import (
 )
 
 // What a podcast or an episode says of itself (aria.fm-4ppe.3).
-// The service gives it as plain text with the addresses written out. An
+// It is text in lines with the addresses written out (types.Episode). An
 // address on a line of its own is a link like an artist's and goes beside
 // the text, under the name the line above gives it; one inside a sentence
 // stays there and can be pressed, as can a time in an episode's notes.
@@ -42,8 +42,9 @@ var (
 )
 
 // parseNotes takes a description apart. A bare address begins or goes on
-// with a group of links; a short line that ends in a colon and has addresses
-// under it names them.
+// with a group of links; a short line that has addresses under it names them,
+// where it ends in a colon or begins its part of the text. In a group that
+// has a name a line that ends in a colon names the address under it.
 func parseNotes(text string) notes {
 	var out notes
 	var para []string
@@ -77,12 +78,18 @@ func parseNotes(text string) notes {
 		}
 		return strings.TrimSpace(m[1]), link
 	}
-	name := ""
+	short := func(l string) string {
+		if m := lineLabel.FindStringSubmatch(l); m != nil {
+			return strings.TrimSpace(m[1])
+		}
+		return ""
+	}
+	name, called := "", ""
 	for i := range lines {
 		l := strings.TrimSpace(lines[i])
 		if l == "" {
 			flush()
-			name = ""
+			name, called = "", ""
 			continue
 		}
 		if label, link := bare(i); link != "" {
@@ -94,19 +101,37 @@ func parseNotes(text string) notes {
 				para = append(para, label)
 			case label != "":
 				at = label
+			case called != "":
+				at = called
 			}
+			called = ""
 			g := group(name)
 			g.links = append(g.links, types.ArtistLink{Name: at, URL: to})
 			continue
 		}
-		if _, next := bare(i + 1); next != "" && strings.HasSuffix(l, ":") {
-			if m := lineLabel.FindStringSubmatch(l); m != nil {
-				flush()
-				name = strings.TrimSpace(m[1])
+		colon := strings.HasSuffix(l, ":")
+		label, next := bare(i + 1)
+		if colon && next != "" && short(l) != "" {
+			if name != "" && label == "" {
+				called = short(l)
 				continue
 			}
+			flush()
+			name = short(l)
+			continue
 		}
-		name = ""
+		if next == "" && i+1 < len(lines) && strings.HasSuffix(strings.TrimSpace(lines[i+1]), ":") {
+			label, next = bare(i + 2)
+			if label != "" {
+				next = ""
+			}
+		}
+		if begins := i == 0 || strings.TrimSpace(lines[i-1]) == ""; begins && next != "" && short(l) != "" && !strings.ContainsAny(l[len(l)-1:], ".!?,;:") {
+			flush()
+			name = short(l)
+			continue
+		}
+		name, called = "", ""
 		para = append(para, l)
 	}
 	flush()

@@ -257,6 +257,26 @@ func TestParseNotes(t *testing.T) {
 	}
 }
 
+// The way many podcasts write theirs: parts under a heading with no colon.
+func TestParseNotesReadsHeadedParts(t *testing.T) {
+	n := parseNotes(strings.Join([]string{
+		"A Pine series. https://pine.example", "", "Get MORE at our Patreon!!", "https://www.patreon.com/lamp", "",
+		"0:00 The horn", "8:10 The fog", "", "More Mara Quill", "Low Tide: https://www.youtube.com/lowtide", "Instagram: https://www.instagram.com/mara", "",
+		"More Tom Vale", "Night Bus:", "https://www.youtube.com/nightbus", "Instagram: https://www.instagram.com/tom", "", "The end"}, "\n"))
+	if got, want := strings.Join(n.paras, "|"), "A Pine series.|Get MORE at our Patreon!!|0:00 The horn\n8:10 The fog|The end"; got != want {
+		t.Errorf("paragraphs %q, want %q", got, want)
+	}
+	var got []string
+	for _, g := range n.links {
+		for _, l := range g.links {
+			got = append(got, g.name+">"+l.Name)
+		}
+	}
+	if want := ">pine.example ,>Patreon ,More Mara Quill>Low Tide ,More Mara Quill>Instagram ,More Tom Vale>Night Bus ,More Tom Vale>Instagram"; strings.Join(got, " ,") != want {
+		t.Errorf("links %q", got)
+	}
+}
+
 func TestNoteRunsFindTimesWithinTheEpisode(t *testing.T) {
 	var got []string
 	for _, r := range noteRuns("12:40 The horn, 1:02:03 end, 9:59:59 no, see www.pine.example.", 3_800_000) {
