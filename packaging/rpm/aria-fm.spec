@@ -20,7 +20,7 @@
 %global __os_install_post %{nil}
 
 Name:           aria-fm
-Version:        0.12.0
+Version:        0.12.1
 Release:        1%{?dist}
 Summary:        Native Spotify desktop client — Go, a native UI, and librespot over FFI
 
@@ -114,6 +114,9 @@ echo "copr %{name}" > %{buildroot}%{_datadir}/aria-fm/install-source
 %{_datadir}/aria-fm/install-source
 
 %changelog
+* Tue Dec 29 2026 Cmdly - 0.12.1-1
+- Update to 0.12.1.
+
 * Mon Dec 28 2026 Cmdly - 0.12.0-1
 - Update to 0.12.0.
 
