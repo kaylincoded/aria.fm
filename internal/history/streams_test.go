@@ -120,6 +120,18 @@ func TestAZipAndItsFolderReadTheSame(t *testing.T) {
 	}
 }
 
+// Both packages can be asked for at once, so both can be handed over at
+// once: the one that can't be imported doesn't keep the other out.
+func TestAccountDataBesideTheHistoryIsPassedOver(t *testing.T) {
+	account := write(t, "StreamingHistory_music_0.json", `[{"endTime":"2024-05-01 10:03","artistName":"X","trackName":"Y","msPlayed":60000}]`)
+	history := write(t, "Streaming_History_Audio_2024.json", "["+streamRow("2024-05-01T10:03:00Z", 60_000, trackA, "A", "")+"]")
+	for _, paths := range [][]string{{account, history}, {history, account}} {
+		if st, err := ReadStreams(paths, "p"); err != nil || len(st.Plays) != 1 || st.Unread != 0 {
+			t.Errorf("%v: %+v, %v", paths, st, err)
+		}
+	}
+}
+
 func TestFilesThatAreNotAStreamingHistorySaySo(t *testing.T) {
 	row := streamRow("2024-05-01T10:03:00Z", 60_000, trackA, "A", "")
 	for name, c := range map[string]struct {

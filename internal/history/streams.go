@@ -26,7 +26,7 @@ var (
 	ErrNoStreams = errors.New("no streaming history was found in it")
 	// ErrAccountData is returned for the other package the provider sends,
 	// which covers one year and does not say which track was played.
-	ErrAccountData = errors.New(`this is the "Account data" package, which has no track ids; ask for "Extended streaming history" instead`)
+	ErrAccountData = errors.New(`this is the "Account data" package, which can't be imported; the one to use is "Extended streaming history"`)
 )
 
 const (
@@ -177,7 +177,7 @@ func streamsFile(name string) bool {
 // Nothing is unpacked to disk.
 func ReadStreams(paths []string, provider string) (Streams, error) {
 	var st Streams
-	files := 0
+	files, account := 0, false
 	read := func(name string, open func() (io.ReadCloser, error)) error {
 		f, err := open()
 		if err != nil {
@@ -185,7 +185,13 @@ func ReadStreams(paths []string, provider string) (Streams, error) {
 		}
 		defer func() { _ = f.Close() }()
 		if err := st.readFile(f, provider); err != nil {
-			if errors.Is(err, ErrNoStreams) || errors.Is(err, ErrAccountData) {
+			if errors.Is(err, ErrAccountData) {
+				// Both packages can be asked for and handed over
+				// together; this one matters only if it is all there is.
+				account = true
+				return nil
+			}
+			if errors.Is(err, ErrNoStreams) {
 				return err
 			}
 			return fmt.Errorf("%s could not be read: %w", filepath.Base(filepath.FromSlash(name)), err)
@@ -228,6 +234,9 @@ func ReadStreams(paths []string, provider string) (Streams, error) {
 		if err != nil {
 			return Streams{}, err
 		}
+	}
+	if account && files == 0 {
+		return Streams{}, ErrAccountData
 	}
 	if files == 0 || len(st.Plays)+st.Short+st.Other == 0 {
 		return Streams{}, ErrNoStreams
