@@ -41,6 +41,7 @@ func (s *Shell) housekeep() {
 		s.songs.visible = false
 	}
 	s.warmAccount()
+	s.noteHeard()
 	// The steps below need the window: its clock and timers, its
 	// clipboard. win.Update runs a write with no window current when its
 	// window is not connected, as on the way out, and ui.Current panics

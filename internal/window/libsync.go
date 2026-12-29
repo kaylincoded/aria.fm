@@ -38,6 +38,12 @@ func (s *Shell) syncLibrary(k libKind, id string) {
 					p.Tracks = &types.PlaylistTracksPage{Total: p.Tracks.Total}
 				}
 			})
+	case libShow:
+		syncList(s, k, id, saved, savedShowsKey, "show:"+id,
+			func(p *types.Show) string { return p.ID }, Backend.GetShow, func(*types.Show) {})
+	case libEpisode:
+		syncList(s, k, id, saved, savedEpisodesKey, "episode:"+id,
+			func(e *types.Episode) string { return e.ID }, Backend.GetEpisode, func(*types.Episode) {})
 	}
 }
 

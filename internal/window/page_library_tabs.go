@@ -1,6 +1,7 @@
 package window
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -185,6 +186,10 @@ func (s *Shell) warmLibraryTabs() {
 	s.savedAlbums()
 	s.followedArtists()
 	s.userPlaylists()
+	// Whether the Podcasts tab shows at all.
+	if !slices.Contains(s.libTabPrefs().off, "podcasts") {
+		s.savedShows()
+	}
 }
 
 // tabList is the ScrollState a tab keeps its place in, across the remakes
@@ -247,9 +252,16 @@ func (s *Shell) matchPools(q string) {
 	artists, _ := s.followedArtists()
 	lists, _ := s.userPlaylists()
 	all, _ := peek[[]types.SavedTrack](s, "user:tracks")
+	// Read by the page, not by the filter.
+	shows, _ := peek[[]types.Show](s, savedShowsKey)
+	var episodes []types.Episode
+	if q != "" && len(shows) > 0 {
+		episodes, _ = s.savedEpisodes()
+	}
 	key := matchKey{
 		q: q, rev: p.rev, all: len(all), lib: s.lib.rev, built: true,
 		albums: len(albums), artists: len(artists), playlists: len(lists),
+		shows: len(shows), episodes: len(episodes),
 	}
 	if p.matchedAt == key {
 		return
@@ -298,6 +310,16 @@ func (s *Shell) matchPools(q string) {
 			p.picks["playlists"] = append(p.picks["playlists"], i)
 		}
 	}
+	for i := range shows {
+		if has(shows[i].Name, q) || has(shows[i].Publisher, q) {
+			p.picks["podcasts"] = append(p.picks["podcasts"], i)
+		}
+	}
+	for i := range episodes {
+		if episodeMatches(&episodes[i], q) {
+			p.picks["episodes"] = append(p.picks["episodes"], i)
+		}
+	}
 }
 
 // matchCount is the tabs' dimming cue: how many of a tab's items the
@@ -305,6 +327,9 @@ func (s *Shell) matchPools(q string) {
 func (s *Shell) matchCount(tab string) int {
 	if tab == "songs" {
 		return len(s.songs.matches)
+	}
+	if tab == "podcasts" {
+		return len(s.songs.picks[tab]) + len(s.songs.picks["episodes"])
 	}
 	return len(s.songs.picks[tab])
 }
@@ -353,7 +378,7 @@ func pick[T any](all []T, idx []int) []T {
 // first page is in, so the number doesn't climb as pages stream; until
 // then a plain label holds the line.
 func (s *Shell) tabCaption() string {
-	switch s.tab {
+	switch s.libTab() {
 	case "albums":
 		if all, loaded := s.savedAlbums(); loaded || len(all) > 0 {
 			return plural(len(all), "album")
@@ -369,6 +394,11 @@ func (s *Shell) tabCaption() string {
 			return plural(len(all), "playlist")
 		}
 		return "Playlists"
+	case "podcasts":
+		if all, loaded := s.savedShows(); loaded || len(all) > 0 {
+			return plural(len(all), "podcast")
+		}
+		return "Podcasts"
 	}
 	if s.songs.total > 0 {
 		return "Liked Songs · " + plural(s.songs.total, "track")
@@ -381,14 +411,14 @@ func (s *Shell) tabCaption() string {
 // counts anywhere else — the tabs carry the non-numeric dim instead
 // (design D3, revised 2026-07-11).
 func (s *Shell) filterCaption() string {
-	matches := s.matchCount(s.tab)
+	matches := s.matchCount(s.libTab())
 	of := func(total int, noun string) string {
 		if total > 0 {
 			return comma(matches) + " of " + comma(total) + " " + noun
 		}
 		return comma(matches) + " matches"
 	}
-	switch s.tab {
+	switch s.libTab() {
 	case "albums":
 		all, _ := s.savedAlbums()
 		return of(len(all), "albums")
@@ -398,6 +428,9 @@ func (s *Shell) filterCaption() string {
 	case "playlists":
 		all, _ := s.userPlaylists()
 		return of(len(all), "playlists")
+	case "podcasts":
+		// Podcasts and saved episodes are matched together.
+		return of(0, "")
 	}
 	return of(s.songs.total, "tracks")
 }
@@ -412,6 +445,8 @@ type entityHints struct {
 	albums    map[string]*types.Album
 	artists   map[string]*types.Artist
 	playlists map[string]*types.Playlist
+	shows     map[string]*types.Show
+	episodes  map[string]*types.Episode
 	// order is insertion order per kind, for the caps below.
 	order map[string][]string
 }
@@ -429,6 +464,8 @@ func (s *Shell) hints() *entityHints {
 			albums:    map[string]*types.Album{},
 			artists:   map[string]*types.Artist{},
 			playlists: map[string]*types.Playlist{},
+			shows:     map[string]*types.Show{},
+			episodes:  map[string]*types.Episode{},
 			order:     map[string][]string{},
 		}
 	})

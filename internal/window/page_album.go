@@ -613,6 +613,19 @@ func (s *Shell) moreByShelf(st *albumState, by *types.Artist, shown []types.Albu
 // ones between carry gap-0.5 under their row. Fills snap to whole pixels,
 // so the slices meet without a seam. stage is the list's box.
 func (s *Shell) albumPanel(st *albumState, stage func() ui.Rect, first, last bool, fn func()) {
+	// Rows arriving over the skeleton enter on the sections' beat
+	// (rowsAt): what the panel holds, not the panel, which stays as the
+	// skeleton had it, its fill and frost whole.
+	in := style.Of()
+	if entering(st.rowsAt) {
+		in = sectionIn(0)
+	}
+	s.panelSlice(st.heroURL, stage, first, last, in, fn)
+}
+
+// panelSlice is albumPanel over any page's hero; in is how what it holds
+// enters.
+func (s *Shell) panelSlice(heroURL string, stage func() ui.Rect, first, last bool, in style.Attr, fn func()) {
 	k := &s.k
 	var top, bottom, topEdge, bottomEdge, topRound, bottomRound float32
 	bottom = listGap
@@ -626,14 +639,7 @@ func (s *Shell) albumPanel(st *albumState, stage func() ui.Rect, first, last boo
 		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.4) })),
 		style.BorderColor(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.5) })),
 		style.BorderWidth(topEdge, 1, bottomEdge, 1), style.Radius(topRound, topRound, bottomRound, bottomRound))
-	s.frostSlice(panel, st.heroURL, stage, topRound, bottomRound)
-	// Rows arriving over the skeleton enter on the sections' beat
-	// (rowsAt): what the panel holds, not the panel, which stays as the
-	// skeleton had it, its fill and frost whole.
-	in := style.Of()
-	if entering(st.rowsAt) {
-		in = sectionIn(0)
-	}
+	s.frostSlice(panel, heroURL, stage, topRound, bottomRound)
 	panel.Children(func() {
 		ui.Column().Key("in").Style(in).Children(fn)
 	})

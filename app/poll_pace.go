@@ -208,7 +208,7 @@ func (a *App) publishWithoutService() {
 	if !ok || uri == "" || here == "" || shown || a.remoteID() != "" && !playing {
 		return
 	}
-	t, err := a.api.GetTrack(a.ctx, trackID(uri))
+	t, err := a.trackOf(uri)
 	if err != nil || t == nil {
 		t = &types.Track{ID: trackID(uri), URI: uri, Name: name}
 	}

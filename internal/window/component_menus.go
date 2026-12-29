@@ -1,6 +1,8 @@
 package window
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -20,21 +22,26 @@ func (s *Shell) openTrackMenu(at ui.Point, t *types.Track) {
 }
 
 func (s *Shell) openAlbumMenu(at ui.Point, a *types.Album) {
+	if strings.HasPrefix(a.URI, types.ShowURI) {
+		s.openShowMenu(at, &types.Show{ID: a.ID, Name: a.Name, URI: a.URI, Images: a.Images})
+		return
+	}
 	ac := *a
 	s.openMenu(at, func() []menuItem { return s.albumMenu(&ac) })
 }
 
 func (s *Shell) openArtistMenu(at ui.Point, a *types.Artist) {
+	if id, ok := strings.CutPrefix(a.URI, types.ShowURI); ok {
+		s.openShowMenu(at, &types.Show{ID: id, Name: a.Name, URI: a.URI})
+		return
+	}
 	ac := *a
 	s.openMenu(at, func() []menuItem { return s.artistMenu(&ac) })
 }
 
-func (s *Shell) trackMenu(t *types.Track) []menuItem {
-	// A menu asks under its own name: each open is an ensure, so a list
-	// that failed for the last one is fetched again (load.go).
-	defer s.asking("menu")()
-	id, uri := t.ID, t.URI
-	saved, known := s.isSaved(libTrack, id)
+// addToPlaylistItem is Add to playlist: a new one, or one of the listener's
+// own.
+func (s *Shell) addToPlaylistItem(uri string) menuItem {
 	uid, _ := peek[string](s, "user:id")
 	own := []menuItem{{label: "+ New playlist", onSelect: func() { s.requestNewPlaylist([]string{uri}) }}}
 	lists, _, _ := load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
@@ -51,14 +58,26 @@ func (s *Shell) trackMenu(t *types.Track) []menuItem {
 		p := p
 		own = append(own, menuItem{label: p.Name, onSelect: func() { s.addURIsToPlaylist(p.ID, p.Name, []string{uri}) }})
 	}
+	return menuItem{label: "Add to playlist", trailing: "submenu", submenu: own}
+}
 
+func (s *Shell) trackMenu(t *types.Track) []menuItem {
+	if t.IsEpisode() {
+		e := types.EpisodeOf(t)
+		return s.episodeMenu(&e)
+	}
+	// A menu asks under its own name: each open is an ensure, so a list
+	// that failed for the last one is fetched again (load.go).
+	defer s.asking("menu")()
+	id, uri := t.ID, t.URI
+	saved, known := s.isSaved(libTrack, id)
 	label := "Save to Liked Songs"
 	if saved {
 		label = "Remove from Liked Songs"
 	}
 	items := []menuItem{
 		{label: label, check: saved, onSelect: func() { s.toggleSaved(libTrack, id, "Could not update Liked Songs") }},
-		{label: "Add to playlist", trailing: "submenu", submenu: own},
+		s.addToPlaylistItem(uri),
 		{label: "Add to queue", onSelect: func() { s.menuAddToQueue(uri) }},
 		s.startRadioItem(uri),
 		s.goToRadioItem(uri),

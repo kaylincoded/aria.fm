@@ -209,18 +209,24 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 				s.artistLinks("now-artists", t.Artists, s.tokenOf(&k.MutedForeground), "", s.openArtistMenu)
 				s.nowAutoplay()
 			})
-			s.likeButton("now-like", t.ID, 16, 4)
+			s.trackHeart("now-like", t, 16, 4)
 		})
 		// Each card stands from the start, in its place and at its height,
 		// and fills in as what it says is read: none of them comes and goes
 		// with the track, which pushed the rest about.
-		s.nowLyrics(st, t)
-		if len(t.Artists) > 0 {
-			s.nowArtist(st, &t.Artists[0])
+		next, none := "Next in queue", "Nothing is queued after this song."
+		if t.IsEpisode() {
+			s.nowEpisode(t)
+			next, none = "Next", "Nothing is queued after this episode."
+		} else {
+			s.nowLyrics(st, t)
+			if len(t.Artists) > 0 {
+				s.nowArtist(st, &t.Artists[0])
+			}
+			s.nowCredits(st, t)
 		}
-		s.nowCredits(st, t)
 		never := func() bool { return false }
-		s.nowCard("now-next", "Next in queue", "Open queue", "Open queue", never, func() { s.showPanel(panelQueue) }, func() {
+		s.nowCard("now-next", next, "Open queue", "Open queue", never, func() { s.showPanel(panelQueue) }, func() {
 			ui.DynamicOn(s.text(func() string {
 				if q := queueState(s).q; q != nil && len(q.Queue) > 0 {
 					return q.Queue[0].URI
@@ -229,7 +235,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 			}), func(uri string) {
 				q := queueState(s).q
 				if uri == "" || q == nil || len(q.Queue) == 0 {
-					textSM.on(ui.Text("Nothing is queued after this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					textSM.on(ui.Text(none)).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 					return
 				}
 				textSM.on(ui.Column()).Children(func() {

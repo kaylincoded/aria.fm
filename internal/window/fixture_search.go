@@ -77,6 +77,14 @@ func (f *fixture) Search(query string, kinds []string, limit, offset int) (*sdk.
 	}, func(i int) {
 		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Playlist{Playlist: fixtureCatalogPlaylists[i]}})
 	})
+	list("show", len(fixtureShows), func(i int) bool { return catalogHit(q, fixtureShows[i].Name, "", nil) }, func(i int) {
+		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Show{Show: catalogShow(&fixtureShows[i])}})
+	})
+	eps := &fixtureShows[0]
+	list("episode", eps.TotalEpisodes, func(i int) bool { return catalogHit(q, fixtureEpisode(eps, i).Name, eps.Name, nil) }, func(i int) {
+		e := fixtureEpisode(eps, i)
+		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Episode{Episode: catalogEpisode(&e)}})
+	})
 	if len(kinds) == 1 {
 		n := uint32(total)
 		r.Page = &sdk.PageInfo{Total: &n}

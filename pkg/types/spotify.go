@@ -347,6 +347,8 @@ type SearchResults struct {
 	Albums    *AlbumsPage    `json:"albums,omitempty"`
 	Artists   *ArtistsPage   `json:"artists,omitempty"`
 	Playlists *PlaylistsPage `json:"playlists,omitempty"`
+	Shows     *ShowsPage     `json:"shows,omitempty"`
+	Episodes  *EpisodesPage  `json:"episodes,omitempty"`
 }
 
 // PlayRequest is the input DTO the UI builds for app.App.Play.

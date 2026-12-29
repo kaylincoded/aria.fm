@@ -61,12 +61,35 @@ func fmtTime(ms int) string {
 	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
 }
 
+// fmtClock is fmtTime with the hours counted, for what runs past one:
+// 1:17:09.
+func fmtClock(ms int) string {
+	sec := max(ms, 0) / 1000
+	if sec < 3600 {
+		return fmtTime(ms)
+	}
+	return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+}
+
+// fmtSpan is a length of listening in words: "36 min", "1 h 17 min".
+func fmtSpan(ms int) string {
+	m := (max(ms, 0) + 30_000) / 60_000
+	switch h := m / 60; {
+	case h == 0:
+		return itoa(max(m, 1)) + " min"
+	case m%60 == 0:
+		return itoa(h) + " h"
+	default:
+		return itoa(h) + " h " + itoa(m%60) + " min"
+	}
+}
+
 // fmtTimeLeft is what is left of a track durationMs long at ms, counted in
 // the whole seconds fmtTime shows, so the elapsed time beside it and this
 // add up to the duration. Its sign is a minus, not a hyphen.
 func fmtTimeLeft(ms, durationMs int) string {
 	left := max(durationMs, 0)/1000 - max(ms, 0)/1000
-	return "−" + fmtTime(max(left, 0)*1000)
+	return "−" + fmtClock(max(left, 0)*1000)
 }
 
 // plural is lib/plural.ts: the count and the noun agreeing in number,
@@ -119,6 +142,9 @@ func trackURL(id string) string    { return "https://open.spotify.com/track/" + 
 func albumURL(id string) string    { return "https://open.spotify.com/album/" + id }
 func artistURL(id string) string   { return "https://open.spotify.com/artist/" + id }
 func playlistURL(id string) string { return "https://open.spotify.com/playlist/" + id }
+
+func showURL(id string) string    { return "https://open.spotify.com/show/" + id }
+func episodeURL(id string) string { return "https://open.spotify.com/episode/" + id }
 
 func artistNames(as []types.Artist) string {
 	names := make([]string, 0, len(as))

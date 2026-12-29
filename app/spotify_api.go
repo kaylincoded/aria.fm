@@ -55,6 +55,9 @@ type catalogAPI interface {
 	GetArtistAlbums(ctx context.Context, id, includeGroups string, limit, offset int, market string) (*types.AlbumsPage, error)
 	Search(ctx context.Context, query string, kinds []string, limit, offset int) (*types.SearchResults, error)
 	GetCurrentUser(ctx context.Context) (*webapi.CurrentUser, error)
+	GetShow(ctx context.Context, id string) (*types.Show, error)
+	GetShowEpisodes(ctx context.Context, id string, limit, offset int) (*types.EpisodesPage, error)
+	GetEpisode(ctx context.Context, id string) (*types.Episode, error)
 }
 
 // libraryAPI is the signed-in user's own collection and its mutations.
@@ -72,6 +75,12 @@ type libraryAPI interface {
 	CheckFollowingArtists(ctx context.Context, ids []string) ([]bool, error)
 	FollowArtists(ctx context.Context, ids []string) error
 	UnfollowArtists(ctx context.Context, ids []string) error
+	GetSavedShowsAll(ctx context.Context) ([]types.Show, error)
+	GetSavedEpisodesAll(ctx context.Context) ([]types.Episode, error)
+	GetSavedAudiobookIDs(ctx context.Context) ([]string, error)
+	CheckSpoken(ctx context.Context, kind string, ids []string) ([]bool, error)
+	SaveSpoken(ctx context.Context, kind string, ids []string) error
+	RemoveSpoken(ctx context.Context, kind string, ids []string) error
 }
 
 // playlistAPI is playlist read, create, edit and follow.

@@ -9,9 +9,10 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// trackGetter is the one Web API call refusedTracksInAlbum needs.
+// trackGetter is the Web API calls refusedTracksInAlbum needs.
 type trackGetter interface {
 	GetTrack(ctx context.Context, id string) (*types.Track, error)
+	GetEpisode(ctx context.Context, id string) (*types.Episode, error)
 }
 
 // refusedTracksInAlbum turns a play of tracks the player refused into the
@@ -47,8 +48,16 @@ func refusedTracksInAlbum(ctx context.Context, api trackGetter, opts webapi.Play
 	}
 	// <scheme>:track:<id>; the album is <scheme>:album:<id>.
 	parts := strings.Split(uri, ":")
-	if len(parts) != 3 || parts[1] != "track" || parts[2] == "" {
+	if len(parts) != 3 || parts[1] != "track" && parts[1] != "episode" || parts[2] == "" {
 		return opts, false
+	}
+	if parts[1] == "episode" {
+		// An episode's list is its podcast.
+		e, err := api.GetEpisode(ctx, parts[2])
+		if err != nil || e == nil || e.Show == nil || e.Show.URI == "" {
+			return opts, false
+		}
+		return webapi.PlayOptions{ContextURI: e.Show.URI, Offset: &webapi.PlayOffset{URI: uri}, PositionMs: opts.PositionMs, DeviceID: opts.DeviceID}, true
 	}
 	id := parts[2]
 	t, gerr := api.GetTrack(ctx, id)

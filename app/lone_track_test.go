@@ -26,6 +26,10 @@ type fakeTrackAPI struct {
 	asked  []string
 }
 
+func (f *fakeTrackAPI) GetEpisode(context.Context, string) (*types.Episode, error) {
+	return nil, errors.New("no episode")
+}
+
 func (f *fakeTrackAPI) GetTrack(_ context.Context, id string) (*types.Track, error) {
 	f.asked = append(f.asked, id)
 	if f.err != nil {

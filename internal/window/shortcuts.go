@@ -370,7 +370,7 @@ func (s *Shell) overlayChords(on shortcutBinder) {
 	onChord(on, scLikeCurrent, s.act(func() {
 		// Liked Songs membership for the PLAYING track.
 		if t := s.st.track; t != nil && t.ID != "" {
-			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as v0.8.2's
+			s.toggleSaved(likeKind(t), t.ID, "") // runQuiet, as v0.8.2's
 		}
 	}))
 }

@@ -6,7 +6,7 @@ import (
 )
 
 // libKind is what a saved or followed id is: a track, album, artist or
-// playlist (librarySet.ts's LibraryKind).
+// playlist (librarySet.ts's LibraryKind), or one of the spoken kinds.
 type libKind string
 
 const (
@@ -14,6 +14,10 @@ const (
 	libAlbum    libKind = "album"
 	libArtist   libKind = "artist"
 	libPlaylist libKind = "playlist"
+	// Podcasts and their episodes (aria.fm-4ppe), by the names
+	// the backend's calls for the three take.
+	libShow    libKind = "show"
+	libEpisode libKind = "episode"
 )
 
 // librarySet is lib/librarySet.ts: whether each track, album, artist and
@@ -45,7 +49,7 @@ func newLibrarySet() librarySet {
 		inflight: map[libKind]map[string]bool{},
 		asked:    map[libKind]map[string]map[string]uint64{},
 	}
-	for _, k := range []libKind{libTrack, libAlbum, libArtist, libPlaylist} {
+	for _, k := range []libKind{libTrack, libAlbum, libArtist, libPlaylist, libShow, libEpisode} {
 		l.saved[k], l.inflight[k] = map[string]bool{}, map[string]bool{}
 		l.asked[k] = map[string]map[string]uint64{}
 	}
@@ -147,6 +151,11 @@ func (s *Shell) ensureKnown(k libKind, id string) {
 			}
 		case libPlaylist:
 			v, err = b.CheckSavedPlaylist(id)
+		default:
+			var out []bool
+			if out, err = b.CheckSpoken(string(k), []string{id}); err == nil && len(out) == 1 {
+				v = out[0]
+			}
 		}
 		if err != nil {
 			logQuiet(string(k)+" saved check", err)
@@ -212,7 +221,7 @@ func (s *Shell) flushTrackChecks() {
 // toast calls it.
 func (s *Shell) saveOrRemove(k libKind, id, name string) {
 	failMsg := "Could not update library"
-	if k == libArtist {
+	if k == libArtist || k == libShow {
 		failMsg = "Could not update follow"
 	}
 	if saved, _ := s.isSaved(k, id); !saved {
@@ -234,9 +243,9 @@ func (s *Shell) saveOrRemove(k libKind, id, name string) {
 func removedWords(k libKind, name string) string {
 	name = strings.TrimSpace(name)
 	switch {
-	case k == libArtist && name == "":
+	case (k == libArtist || k == libShow) && name == "":
 		return "Unfollowed."
-	case k == libArtist:
+	case k == libArtist || k == libShow:
 		return "Unfollowed " + name + "."
 	case name == "":
 		return "Removed from your library."
@@ -283,6 +292,12 @@ func (s *Shell) toggleSavedThen(k libKind, id, failMsg string, then func()) {
 				err = b.UnfollowPlaylist(id)
 			} else {
 				err = b.FollowPlaylist(id)
+			}
+		default:
+			if cur {
+				err = b.RemoveSpoken(string(k), []string{id})
+			} else {
+				err = b.SaveSpoken(string(k), []string{id})
 			}
 		}
 		if err != nil {

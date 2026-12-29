@@ -359,13 +359,12 @@ func TestArtistNamesAreSpaced(t *testing.T) {
 	}
 }
 
-// show and episode have no page yet: App.tsx's DetailPlaceholder, word for
-// word.
+// A route no page draws is App.tsx's DetailPlaceholder, word for word.
 func TestDetailPlaceholder(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "show", id: "sh-1"})
+	s.navigate(route{kind: "chapter", id: "ch-1"})
 	settle(tt)
-	for _, want := range []string{"SHOW", "Coming soon", "id: sh-1", "This show page lands in a follow-up. Press Esc or Alt+← to go back."} {
+	for _, want := range []string{"CHAPTER", "Coming soon", "id: ch-1", "This chapter page lands in a follow-up. Press Esc or Alt+← to go back."} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q: %q", want, tt.Texts())
 		}

@@ -55,7 +55,8 @@ func TestQueueNamesItsContext(t *testing.T) {
 		{"a playlist", &types.PlaybackContext{Type: "playlist", URI: "fixture:playlist:pl"}, &on, "Sad heavy", "GetPlaylist(pl)"},
 		{"an artist", &types.PlaybackContext{Type: "artist", URI: "fixture:artist:ar"}, &on, "Dayseeker", "GetArtist(ar)"},
 		{"the saved tracks", &types.PlaybackContext{Type: "collection", URI: "fixture:user:me:collection"}, &on, "Liked Songs", ""},
-		{"a kind with no name", &types.PlaybackContext{Type: "show", URI: "fixture:show:sh"}, &on, "", ""},
+		{"a podcast", &types.PlaybackContext{Type: "show", URI: "fixture:show:sh"}, &on, "Bad Friends", "GetShow(sh)"},
+		{"a kind with no name", &types.PlaybackContext{Type: "station", URI: "fixture:station:st"}, &on, "", ""},
 		{"no context", nil, &on, "", ""},
 	} {
 		a, f := queueApp(t)
@@ -63,6 +64,7 @@ func TestQueueNamesItsContext(t *testing.T) {
 		f.returns("GetAlbum", &types.Album{ID: "other", Name: "Replica"})
 		f.returns("GetPlaylist", &types.Playlist{ID: "pl", Name: "Sad heavy"})
 		f.returns("GetArtist", &types.Artist{ID: "ar", Name: "Dayseeker"})
+		f.returns("GetShow", &types.Show{ID: "sh", Name: "Bad Friends"})
 		a.lastState = &types.PlaybackState{Item: c.playing, Context: c.ctx}
 		for range 2 {
 			q, err := a.GetQueue()

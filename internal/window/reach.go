@@ -227,7 +227,7 @@ func (s *Shell) positionReadout(t *types.Track) {
 		if s.timeLeft {
 			return fmtTimeLeft(ms, t.DurationMs), "Show total time"
 		}
-		return fmtTime(t.DurationMs), "Show time left"
+		return fmtClock(t.DurationMs), "Show time left"
 	}
 	mono := func(text func() string, ink style.Attr) ui.Element {
 		return text10.on(ui.Text(text)).Style(style.Font(fontMono)).Style(style.FontFeatures("tnum"), ink, style.SingleLine(true))
@@ -235,14 +235,14 @@ func (s *Shell) positionReadout(t *types.Track) {
 	ui.Watch(bind(s, func() string {
 		ms, _, vouched := reading()
 		if !vouched {
-			return unvouchedTime + " / " + fmtTime(t.DurationMs)
+			return unvouchedTime + " / " + fmtClock(t.DurationMs)
 		}
 		e, _ := end(ms)
-		return fmtTime(ms) + " / " + e
+		return fmtClock(ms) + " / " + e
 	}), func(readout, _ string) { s.rig.readout(readout) })
 	ui.Show(s.when(func() bool { _, _, v := reading(); return v }), func() {
 		ink := func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }
-		mono(s.text(func() string { ms, _, _ := reading(); return fmtTime(ms) + " /" }), style.TextColor(s.color(ink)))
+		mono(s.text(func() string { ms, _, _ := reading(); return fmtClock(ms) + " /" }), style.TextColor(s.color(ink)))
 		// The space after the stroke is the button's, so the pointer has no
 		// gap to fall into between the two.
 		label := s.text(func() string { ms, _, _ := reading(); _, l := end(ms); return l })
@@ -257,10 +257,10 @@ func (s *Shell) positionReadout(t *types.Track) {
 	}, func() {
 		// App.tsx passes no age here, so the tooltip names the position
 		// alone rather than how long it has gone unconfirmed.
-		mono(func() string { return unvouchedTime + " / " + fmtTime(t.DurationMs) },
+		mono(func() string { return unvouchedTime + " / " + fmtClock(t.DurationMs) },
 			style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.45) }))).
 			Style(style.Italic(true)).
-			Tooltip(s.text(func() string { _, last, _ := reading(); return progressTitle(last, 0, false, fmtTime) }))
+			Tooltip(s.text(func() string { _, last, _ := reading(); return progressTitle(last, 0, false, fmtClock) }))
 	})
 }
 

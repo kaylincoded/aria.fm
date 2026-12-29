@@ -24,6 +24,7 @@ func init() { registerOverlay("preferences", (*Shell).preferences) }
 var prefsTabs = []struct{ id, glyph, label string }{
 	{"general", "sliders", "General"},
 	{"appearance", "palette", "Appearance"},
+	{"library", "library", "Library"},
 	{"playback", "music", "Playback"},
 	{"history", "database", "History"},
 	{"account", "user", "Account"},
@@ -240,6 +241,8 @@ func (s *Shell) preferences() {
 											s.generalTab(p)
 										case "appearance":
 											s.appearanceTab(p)
+										case "library":
+											s.libraryPrefsTab(p)
 										case "playback":
 											s.playbackTab(p)
 										case "history":

@@ -49,6 +49,7 @@ const (
 	blockedAccount  = "account"  // marked explicit, and the account's own filter is on
 	blockedCountry  = "country"
 	blockedPlan     = "plan"
+	blockedPaywall  = "subscribers" // an episode for a podcast's paying subscribers (aria.fm-4ppe)
 	blockedOther    = "other"
 )
 
@@ -67,6 +68,8 @@ func (s *Shell) blocked(t *types.Track) string {
 			return blockedAccount
 		case "product":
 			return blockedPlan
+		case types.PaymentRequired:
+			return blockedPaywall
 		}
 		return blockedOther
 	}
@@ -79,6 +82,9 @@ func (s *Shell) blocked(t *types.Track) string {
 // blockedLine is what a song that will not play says. Each reason is one
 // the service or the switch gave; with none, the line claims none.
 func blockedLine(name, why string) string {
+	if why == blockedPaywall {
+		return subscribersOnly
+	}
 	song := "This song"
 	if name != "" {
 		song = "“" + name + "”"
