@@ -260,7 +260,7 @@ func (s *Shell) positionReadout(t *types.Track) {
 		mono(func() string { return unvouchedTime + " / " + fmtClock(t.DurationMs) },
 			style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.45) }))).
 			Style(style.Italic(true)).
-			Tooltip(s.text(func() string { _, last, _ := reading(); return progressTitle(last, 0, false, fmtTime) }))
+			Tooltip(s.text(func() string { _, last, _ := reading(); return progressTitle(last, 0, false, fmtClock) }))
 	})
 }
 

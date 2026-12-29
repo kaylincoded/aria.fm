@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"time"
 	"unicode"
 
@@ -54,6 +55,17 @@ func (o trackRowOpts) pointerOnly(el ui.Element) ui.Element {
 
 // is reads an optional condition: nil is false.
 func is(f func() bool) bool { return f != nil && f() }
+
+// durationRoom is the width of t's duration: dw, which holds the minutes of
+// any song, or more for one past an hour, which counts the hours as the bar
+// does (aria.fm-4ppe.5).
+func durationRoom(t *types.Track, dw float32) float32 {
+	if t.DurationMs < 3_600_000 {
+		return dw
+	}
+	w := ui.ShapeText(fmtClock(t.DurationMs), style.Of(style.Font(fontMono), style.FontSize(textXS.px), style.FontFeatures("tnum")), 0).Width
+	return max(dw, float32(math.Ceil(float64(w))))
+}
 
 // rowLayout is what a row is laid out by: the window's breakpoints, and
 // the cells its width has room for.
@@ -160,6 +172,7 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 	layout := bind(s, func() rowLayout {
 		sm, md := s.winW >= bpSM, s.winW >= bpMD
 		px, gap, size, dw, trail := rowMetrics(o, sm)
+		dw = durationRoom(t, dw)
 		return rowLayout{sm, md, rowFit(row.Size().Get().Width-2*px, o, md, gap, size, dw+trail, trail)}
 	})
 	row.Children(func() {
@@ -174,6 +187,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 	k := &s.k
 	const padY = 6
 	padX, gap, size, dw, trail := rowMetrics(o, l.sm)
+	dw = durationRoom(t, dw)
 	fit := l.fit
 	o.wrapTitle = fit.wrap
 	muted := s.color(func() style.Color { return k.MutedForeground })
@@ -302,7 +316,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				})
 			})
 		}
-		textXS.on(ui.Text(fmtTime(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
+		textXS.on(ui.Text(fmtClock(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
 			Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true))
 	})
 }

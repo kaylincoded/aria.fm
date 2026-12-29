@@ -367,3 +367,32 @@ func TestScrollingReadsOlderEpisodes(t *testing.T) {
 		}
 	}
 }
+
+type hoursQueue struct {
+	Backend
+	q *types.Queue
+}
+
+func (b hoursQueue) GetQueue() (*types.Queue, error) { return b.q, nil }
+
+// A row past an hour long counts the hours, as the bar does, on one line and
+// inside the row, in the queue's dense rows too.
+func TestALongRowCountsTheHours(t *testing.T) {
+	for _, w := range []int{420, 1280} {
+		s, tt, _ := newTestShell(t, w, 800, false)
+		long := fixtureSongs[0]
+		long.DurationMs = 4_539_000
+		short := fixtureSongs[1]
+		s.b = hoursQueue{s.b, &types.Queue{CurrentlyPlaying: &long, Queue: []types.Track{short, long}}}
+		poke(s, func() { s.togglePanel(panelQueue) })
+		settle(tt)
+		shot(t, tt, "queue-hours-"+itoa(w))
+		r := place(t, tt, "1:15:39")
+		if r.H > 1.5*textXS.line || r.X+r.W > float32(w) {
+			t.Errorf("at %d, the duration is at %+v", w, r)
+		}
+		if tt.HasText("75:39") {
+			t.Errorf("at %d, a row still counts only minutes", w)
+		}
+	}
+}
