@@ -255,6 +255,10 @@ func (s *Shell) podcastsTab(q func() string) {
 			})
 		}
 	}).EstimatedRowHeight(64)
+	// Continue listening can come in over the rest: the episodes under way
+	// land after the podcasts, or the first one starts. At its top the list
+	// shows it, not the row that was there (aria.fm-0noz).
+	list.KeepOffset(listAtTop(st))
 	list.Style(style.Grow(1), style.Gap(listGap), style.Padding(bind(s, func() style.Edges {
 		px := libraryPadX(s.winW)
 		return style.Pad(4, px+scrollGutter, 24, px)

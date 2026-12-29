@@ -1665,12 +1665,12 @@ func statsReadOn[T any, K comparable](s *Shell, l *ui.ListElement[T, K], scroll 
 	})
 }
 
-// statsAtTop is whether a list shows its top, for KeepOffset: a list of
+// listAtTop is whether a list shows its top, for KeepOffset: a list of
 // the newest first, or one whose rows come in under the tail it showed
 // while they were on their way, stays at its top as they come. A 1.0 list
 // otherwise keeps the item at its top where it is, and the tail, at the
 // top of an empty list, kept its place as the rows came above it: the
 // list opened at its end (aria.fm-gt8g).
-func statsAtTop(scroll *ui.ScrollState) func() bool {
+func listAtTop(scroll *ui.ScrollState) func() bool {
 	return func() bool { return scroll.Y() <= 0 }
 }

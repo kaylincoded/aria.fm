@@ -334,7 +334,7 @@ func (s *Shell) statsTopPage(r route) {
 				// both (aria.fm-gt8g).
 				return style.Pad(max(0, statsBodyTop-gap())+gap(), px+scrollGutter, 48, px)
 			})), style.Gap(gap))
-		list.KeepOffset(statsAtTop(st.scroll))
+		list.KeepOffset(listAtTop(st.scroll))
 		list.TrackScroll(st.scroll)
 	})
 }

@@ -25,6 +25,9 @@ type libraryWatch struct {
 	shown, connected bool
 	lib              int
 	loaded, failed   bool
+	// podcasts is whether the listener follows any, which the rest of that
+	// tab is read for.
+	podcasts bool
 }
 
 // libraryView is what the Library's content is made for: the tab, and
@@ -54,6 +57,7 @@ func (s *Shell) libraryPage(r route) {
 			shown:     len(s.nav.stack) > 0 && s.nav.current().kind == "library",
 			connected: s.acct.session == "connected",
 			lib:       s.lib.rev, loaded: p.loaded, failed: p.failed,
+			podcasts: s.libTabFilled("podcasts"),
 		}
 	}), func(libraryWatch, libraryWatch) {
 		defer s.asking(r.slot())()
@@ -705,6 +709,8 @@ func (s *Shell) trackList(st *ui.ScrollState, rows func() []*types.Track, highli
 		})))
 	// A list takes the keyboard focus, as v0.11's did: Escape from an
 	// empty filter hands it there (takeListFocus).
+	// A song just liked comes in at the top (aria.fm-0noz).
+	list.KeepOffset(listAtTop(st))
 	list.TrackScroll(st).Focusable().Children(func() {
 		if empty != nil {
 			empty()

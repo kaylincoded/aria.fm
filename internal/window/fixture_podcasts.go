@@ -119,6 +119,9 @@ func (f *fixture) GetEpisode(id string) (*types.Episode, error) {
 }
 
 func (f *fixture) EpisodesInProgress() ([]types.Episode, error) {
+	if f.holdUnderWay != nil {
+		fixtureHold(f.holdUnderWay)
+	}
 	if f.noPodcasts {
 		return nil, nil
 	}
