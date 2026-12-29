@@ -204,10 +204,12 @@ func (s *Shell) historyDelete(p *prefs) {
 		ui.Show(func() bool { return !wide() && !q().empty && q().ranged }, func() {
 			ui.Row().Key("delete-history-dates").Style(style.Align(style.Center)).Children(dates)
 		})
-		// Two lines high whether the question takes one or two, so its
-		// buttons are where they were when the days change.
-		ui.Row().Key("delete-history-ask").Style(style.MinHeight(2*textXS.line), style.Gap(8), style.Align(style.Center)).Children(func() {
-			textXS.on(ui.Text(func() string { return q().ask })).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.Grow(1), style.Basis(0), style.MinWidth(0))
+		// The buttons stand by the question's first line, so they are where
+		// they were when the days change, however many lines it takes: how
+		// long it is depends on the dates and the count (aria.fm-tk76). The
+		// 4 above it is the buttons' own padding.
+		ui.Row().Key("delete-history-ask").Style(style.MinHeight(4+2*textXS.line), style.Gap(8), style.Align(style.Start)).Children(func() {
+			textXS.on(ui.Text(func() string { return q().ask })).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.Grow(1), style.Basis(0), style.MinWidth(0), style.Margin(4, 0, 0, 0))
 			do := func() string { return q().do }
 			ui.Show(func() bool { return do() != "" }, func() {
 				confirm := ui.ButtonBase().Key("history-delete-confirm").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(rounded)).
