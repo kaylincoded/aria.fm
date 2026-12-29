@@ -295,3 +295,14 @@ func TestTheCardsHoldWhileTheNextArtistIsRead(t *testing.T) {
 		t.Errorf("the credits are at %v under an artist with nothing said, %v before", got, before)
 	}
 }
+
+// Where the provider's figures and Your listening do not fit one row,
+// Your listening goes under them, inside the band, and nothing is cut.
+func TestYourListeningGoesUnderTheFiguresWhereItDoesNotFit(t *testing.T) {
+	_, tt := aboutShell(t, 360, 900, nil)
+	strip, lead, button := stripOf(t, tt), place(t, tt, "followers"), place(t, tt, "Your listening")
+	// One row is 63 high; the second is a label's line and the gap over it.
+	if strip.H < statStripH+18 || !within(button, strip) || !within(lead, strip) || strip.X+strip.W > 360-24 {
+		t.Errorf("the band %+v, its button %+v, the followers %+v", strip, button, lead)
+	}
+}

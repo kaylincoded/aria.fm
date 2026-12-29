@@ -19,7 +19,7 @@ func aboutAnswer(t *testing.T, bio, kind string) string {
 	}
 	return `{"data":{"artistUnion":{"profile":{"name":"Ninth Key","biography":{"text":` + string(text) + `,"type":"` + kind + `"},
 "externalLinks":{"items":[{"name":"FACEBOOK","url":"https://facebook.com/NinthKeyOfficial/"},{"name":"TWITTER","url":"http://twitter.com/x"},
-{"name":"HOMEPAGE","url":"https://www.ninthkey.example/a"},{"name":"INSTAGRAM","url":"javascript:alert(1)"},{"name":"TIKTOK","url":"file:///etc/passwd"},
+{"name":"HOMEPAGE","url":"https://www.ninthkey.example/a"},{"name":"INSTAGRAM","url":"javascript:alert(1)"},{"name":"TIKTOK","url":"file:///etc/passwd"},{"name":"TIKTOK","url":"steam://run/1"},
 {"name":"WIKIPEDIA","url":"https://en.wikipedia.org@evil.example/"},{"name":"YOUTUBE","url":"https://"}]}},
 "stats":{"followers":85746,"monthlyListeners":912976,"topCities":{"items":[{"city":"Chicago","country":"US","numberOfListeners":12125},{"city":"","country":"AU","numberOfListeners":3}]}}}}}`
 }
