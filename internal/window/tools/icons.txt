@@ -53,6 +53,7 @@ smartphone
 speaker
 trash-2
 tv
+upload
 user
 volume-2
 volume-x
