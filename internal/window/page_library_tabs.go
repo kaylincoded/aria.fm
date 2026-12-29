@@ -189,6 +189,12 @@ func (s *Shell) warmLibraryTabs() {
 	// Whether the Podcasts tab shows at all.
 	if !slices.Contains(s.libTabPrefs().off, "podcasts") {
 		s.savedShows()
+		if s.libTabFilled("podcasts") {
+			// What else that tab shows, so that it opens whole
+			// (aria.fm-0noz).
+			s.episodesUnderWay()
+			s.savedEpisodes()
+		}
 	}
 }
 
