@@ -251,6 +251,12 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 					b.Children(func() {
 						s.rowTitle(t.Name, o, titleInk, true)
 					})
+				} else if o.dense {
+					// A side panel is too narrow for most names, so resting
+					// on one shows it whole (aria.fm-g6ba).
+					ui.Row().Key("title").Style(style.MinWidth(0), style.Shrink(1)).Tooltip(t.Name).Children(func() {
+						s.rowTitle(t.Name, o, titleInk, false)
+					})
 				} else {
 					s.rowTitle(t.Name, o, titleInk, false)
 				}
@@ -260,7 +266,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			})
 			if !o.hideArtists {
 				// The row's menu, as a right-click on a link bubbles to the row.
-				s.artistLinks("artists", t.Artists, muted, o.highlight,
+				s.artistLinks("artists", t.Artists, muted, o.highlight, o.dense,
 					func(at ui.Point, _ *types.Artist) { menu(at) }, o.pointerOnly)
 			}
 		})
@@ -607,9 +613,13 @@ func (s *Shell) eqGlyph(playing func() bool) {
 // (aria.fm-i24e.19.48). The line's width is a reader, and the names are
 // made anew as how many fit, or the ink, changes (aria.fm-gt8g).
 //
+// tip has the names show every artist, comma separated, as the pointer
+// rests on any of them or on the ellipsis: the side panels', which are
+// narrow enough to drop most of a line (aria.fm-g6ba).
+//
 // own, given, is applied to each name's button: a track list's row makes
 // them the pointer's (aria.fm-q8sq).
-func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Color, highlight string, menu func(at ui.Point, a *types.Artist), own ...func(ui.Element) ui.Element) {
+func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Color, highlight string, tip bool, menu func(at ui.Point, a *types.Artist), own ...func(ui.Element) ui.Element) {
 	k := &s.k
 	// One line of text in the TSX — names and ", " inline. Here each name
 	// is its own button, so the row lines them up on their baselines (a
@@ -640,7 +650,13 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 		ui.Box().Key("room").Style(style.Width(full), style.Height(0))
 		ui.DynamicOn(shape, func(lk linksKey) {
 			f, c := lk.fit, lk.ink
-			ui.Row().Key("names").Style(style.Align(style.Baseline)).Children(func() {
+			names := ui.Row().Key("names").Style(style.Align(style.Baseline))
+			if tip {
+				// As wide as the names, no wider: the space beside a short
+				// line is the row's.
+				names.Style(style.AlignSelf(style.Start), style.MaxWidth(style.Percent(100))).Tooltip(artistNames(as))
+			}
+			names.Children(func() {
 				for i := range as[:f.shown] {
 					a := &as[i]
 					if i > 0 {

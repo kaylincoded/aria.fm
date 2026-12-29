@@ -541,7 +541,7 @@ func (s *Shell) episodeRow(key string, e *types.Episode, o episodeRowOpts) {
 					})
 					switch {
 					case o.podcast && e.Show != nil && e.Show.Name != "":
-						s.artistLinks("podcast", []types.Artist{{Name: e.Show.Name, URI: types.ShowURI + e.Show.ID}}, muted, o.q, func(at ui.Point, _ *types.Artist) { s.openShowMenu(at, e.Show) })
+						s.artistLinks("podcast", []types.Artist{{Name: e.Show.Name, URI: types.ShowURI + e.Show.ID}}, muted, o.q, false, func(at ui.Point, _ *types.Artist) { s.openShowMenu(at, e.Show) })
 					case o.line != "":
 						textXS.on(ui.Text(o.line).Key("line")).Style(style.TextColor(muted), style.SingleLine(true), style.MinWidth(0))
 					}

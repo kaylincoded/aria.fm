@@ -575,7 +575,7 @@ func (s *Shell) paletteRowText(r *paletteRow, q string) {
 		// that don't fit give way to an ellipsis (artistLinks) where the
 		// row's edge used to cut them (aria.fm-i24e.23).
 		ui.Column().Key("by").Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
-			s.artistLinks("artists", r.artists, s.tokenOf(&k.MutedForeground), q,
+			s.artistLinks("artists", r.artists, s.tokenOf(&k.MutedForeground), q, false,
 				func(at ui.Point, _ *types.Artist) { s.openMenu(at, r.menu) })
 		})
 	})

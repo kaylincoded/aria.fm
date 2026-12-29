@@ -534,7 +534,7 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 						})
 					})
 				}
-				s.artistLinks("artists", track().Artists, s.tokenOf(&k.MutedForeground), "",
+				s.artistLinks("artists", track().Artists, s.tokenOf(&k.MutedForeground), "", false,
 					func(at ui.Point, _ *types.Artist) { menu(at) })
 			})
 			// Where it was played from ends the row, from sm.
