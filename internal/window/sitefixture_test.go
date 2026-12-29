@@ -209,6 +209,10 @@ func (f *siteFixture) GetArtistMonthlyListeners(id string) (int64, error) {
 	return 0, fmt.Errorf("artist %s: %w", id, errSiteMissing)
 }
 
+func (f *siteFixture) GetArtistAbout(id string) (*types.ArtistAbout, error) {
+	return nil, fmt.Errorf("artist %s: %w", id, errSiteMissing)
+}
+
 func (f *siteFixture) GetArtistRelated(id string) []types.Artist {
 	if p := f.snap.Pages.Artists[id]; p != nil {
 		return slices.Clone(p.Related)

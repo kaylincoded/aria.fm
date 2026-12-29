@@ -48,6 +48,7 @@ type Backend interface {
 	GetArtist(id string) (*types.Artist, error)
 	GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error)
 	GetArtistMonthlyListeners(id string) (int64, error)
+	GetArtistAbout(id string) (*types.ArtistAbout, error)
 	GetArtistRelated(id string) []types.Artist
 	GetArtistTopTracks(id string) ([]types.Track, error)
 	GetArtists(ids []string) ([]types.Artist, error)

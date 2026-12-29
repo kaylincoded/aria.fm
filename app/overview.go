@@ -17,7 +17,8 @@ import (
 // has neither monthly listeners nor related artists:
 //
 //   - queryNpvArtist (the web player's now-playing artist card) for the
-//     listener count. It does not fetch the discography.
+//     listener count, and what About says (artist_about.go). It does not
+//     fetch the discography.
 //   - queryArtistOverview for the related artists. It also fetches the
 //     discography, and when that backend fails (discography/
 //     popularReleasesAlbums: Server error, often for whole stretches) GraphQL
@@ -50,6 +51,8 @@ type artistOverview struct {
 	Top           []types.Track
 	Releases      []types.Album
 	ReleasesTotal int
+	// About is in either query's answer (artist_about.go).
+	About *types.ArtistAbout
 }
 
 // fetchArtistOverview goes through the librespot session's authed GET
@@ -166,9 +169,7 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 	var resp struct {
 		Data struct {
 			ArtistUnion struct {
-				Stats struct {
-					MonthlyListeners int64 `json:"monthlyListeners"`
-				} `json:"stats"`
+				pathfinderAbout
 				Discography    pathfinderDiscography `json:"discography"`
 				RelatedContent struct {
 					RelatedArtists struct {
@@ -220,6 +221,7 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 	}
 	return &artistOverview{
 		MonthlyListeners: resp.Data.ArtistUnion.Stats.MonthlyListeners,
+		About:            resp.Data.ArtistUnion.about(),
 		Related:          related,
 		Top:              resp.Data.ArtistUnion.Discography.top(),
 		Releases:         resp.Data.ArtistUnion.Discography.releases(),
