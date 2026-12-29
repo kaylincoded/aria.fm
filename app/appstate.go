@@ -94,6 +94,8 @@ type playbackTrack struct {
 	soloVolumeAgain atomic.Bool
 	lastTrackURI    string
 	ariaDeviceID    string
+	// resolvingDevice counts the lookups of ariaDeviceID under way.
+	resolvingDevice atomic.Int32
 	// cloudActive is whether Spotify reports a live playback session on THIS
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.

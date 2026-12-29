@@ -237,6 +237,10 @@ func modArrow(key ui.Key) []keyPress { return []keyPress{{ui.Ctrl, key}, {ui.Sup
 // the press is handled, as bare(root, ui.KeySpace) set it for the frame.
 func (s *Shell) spaceKey(root ui.Element) {
 	c := ui.Current()
+	if s.windowOpening {
+		s.windowOpening = false
+		s.spaceFrom = c.Now().Add(spaceOpenGrace)
+	}
 	press := s.act(func() {
 		s.spacePressed = true
 		s.pressSpace()
@@ -295,6 +299,11 @@ const (
 	spaceRepeatDelay = 2 * time.Second
 )
 
+// spaceOpenGrace is how long a window that has just opened ignores Space. It
+// takes the keyboard as it opens, so a space being typed in another app
+// lands here and would start the music (aria.fm-se5c).
+const spaceOpenGrace = time.Second
+
 // press takes a press of Space at now and reports whether it toggles at
 // once.
 func (l *spaceLatch) press(now time.Time) bool {
@@ -335,6 +344,13 @@ func (l *spaceLatch) wait(now time.Time) time.Duration {
 func (s *Shell) pressSpace() {
 	c := ui.Current()
 	now := c.Now()
+	if now.Before(s.spaceFrom) {
+		// Seen, so that a key held past the grace is still a repeat, and
+		// never held back to toggle once the grace is over.
+		s.space.press(now)
+		s.space.pending = time.Time{}
+		return
+	}
 	if s.space.press(now) && !s.paletteOpen {
 		s.togglePlay()
 	}

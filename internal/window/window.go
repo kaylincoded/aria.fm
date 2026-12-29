@@ -108,6 +108,7 @@ func newMainWindow(s *Shell) *mygo.Window {
 	// Each window tells the shell when it loses and regains the keyboard
 	// focus, which is what stops the hero's shader field (shader.go).
 	watchWindowFocus(w, s, s.update)
+	s.windowOpening = true
 	s.clip = systemClipboard{}
 	return w
 }
