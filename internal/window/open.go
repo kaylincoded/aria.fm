@@ -70,6 +70,7 @@ func OpenLive(ctx context.Context, front *Front) (a *app.App, s *Shell, rigEvent
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
 		s.applyUIPrefs()
+		s.openLibraryLast(filepath.Join(dir, "library.json"))
 		// The Electron releases' Chromium profile is in this directory
 		// too; the first native launch removes it (electronprofile.go).
 		logs, _ := mygo.App.Path(mygo.PathLogs)

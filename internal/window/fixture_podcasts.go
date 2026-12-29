@@ -144,6 +144,12 @@ func (f *fixture) RestoreEpisodeProgress(id string) error {
 }
 
 func (f *fixture) GetSavedShowsAll() ([]types.Show, error) {
+	if f.holdShows != nil {
+		fixtureHold(f.holdShows)
+	}
+	if f.showsErr != nil {
+		return nil, f.showsErr
+	}
 	if f.noPodcasts {
 		return nil, nil
 	}
