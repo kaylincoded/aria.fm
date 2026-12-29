@@ -88,6 +88,7 @@ func OpenLive(ctx context.Context, front *Front) (a *app.App, s *Shell, rigEvent
 // Show opens the window on s and the app-level menus and hooks that
 // raise it.
 func Show(front *Front, s *Shell) {
+	askForBackdropBlur(runtime.GOOS)
 	front.open = func() appWindow { return newMainWindow(s) }
 	front.raise()
 	mygo.App.SetMenu(platform.AppMenu(runtime.GOOS, s.b.GetVersion()))

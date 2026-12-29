@@ -36,7 +36,7 @@
 
 ## Install
 
-**v0.12.0 is the current release.** You need **Spotify Premium**.
+**v0.12.1 is the current release.** You need **Spotify Premium**.
 
 > **There's a short setup the first time.** Spotify limits how many people can use
 > aria.fm's Client ID, so you make your own. It's free, and aria.fm

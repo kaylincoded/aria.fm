@@ -3,6 +3,10 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.12.1 — blur on Hyprland, and names you can read
+
+On Hyprland with GTK 4.24, aria.fm's window gets the background blur your other windows have, instead of showing the desktop through it sharp. In the queue and Now playing panels, resting on a song's name shows all of it, and resting on an artist shows everyone on the song.
+
 ## 0.12.0 — podcasts, and the listening you did before
 
 Podcasts arrive: search, follow, save episodes, and pick each one up where you left it, with 15-second skips in the player, a page for every podcast and episode, and a Podcasts tab in the Library once one is followed. Stats can import the Extended streaming history Spotify sends you, years of it, and it stays on your computer. Artist pages gain an About tab with the biography, top cities and links, and show followers beside monthly listeners. Library tabs can be hidden in Preferences, and a Spotify link pasted into search opens its page. Playing right after opening aria.fm no longer fails while it's still connecting, a song just liked shows at the top of Liked Songs, times over an hour count the hours, and side panels no longer cover the seek handle. From MyGo, the toolkit aria.fm's window is built with: on Linux, no more crash on launch on some computers with both AMD and NVIDIA graphics, a window that always shows with Intel graphics where it might not have, and clicks that respond on scaled X11 screens; on macOS, full speed on a second display that's faster than the main one, and no freeze while resizing. Undoing a search updates its results as well as the text. Also: input methods on Linux keep working after switching windows, screen readers on Windows say where you are when you switch back and can set sliders to an exact value, and the focus outline hides while another window is in use
