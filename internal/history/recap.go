@@ -179,14 +179,3 @@ func (s *Store) Sittings(f Filter, gap time.Duration) ([]Sitting, error) {
 	}
 	return out, rows.Err()
 }
-
-// Longest is the sitting with the most listening in it, the earliest of
-// equals. ok is false when there are none.
-func Longest(sittings []Sitting) (longest Sitting, ok bool) {
-	for _, s := range sittings {
-		if !ok || s.Ms > longest.Ms {
-			longest, ok = s, true
-		}
-	}
-	return longest, ok
-}

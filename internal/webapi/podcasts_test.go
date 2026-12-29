@@ -77,27 +77,27 @@ func TestSavedListsReadEveryPageInOrder(t *testing.T) {
 	}
 }
 
-func TestSpokenLibraryWritesNameTheirKind(t *testing.T) {
+func TestPodcastLibraryWritesNameTheirKind(t *testing.T) {
 	var got []string
 	c := newStubClient(rtFunc(func(r *http.Request) (*http.Response, error) {
 		got = append(got, r.Method+" "+r.URL.Query().Get("uris"))
 		return jsonResp(`[true]`), nil
 	}))
 	ctx := context.Background()
-	if err := c.SaveSpoken(ctx, "show", []string{"a"}); err != nil {
+	if err := c.SavePodcasts(ctx, "show", []string{"a"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RemoveSpoken(ctx, "episode", []string{"b"}); err != nil {
+	if err := c.RemovePodcasts(ctx, "episode", []string{"b"}); err != nil {
 		t.Fatal(err)
 	}
-	if in, err := c.CheckSpoken(ctx, "show", []string{"c"}); err != nil || len(in) != 1 || !in[0] {
-		t.Fatalf("CheckSpoken = %v, %v", in, err)
+	if in, err := c.CheckPodcasts(ctx, "show", []string{"c"}); err != nil || len(in) != 1 || !in[0] {
+		t.Fatalf("CheckPodcasts = %v, %v", in, err)
 	}
 	want := []string{"PUT spotify:show:a", "DELETE spotify:episode:b", "GET spotify:show:c"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("asked %v, want %v", got, want)
 	}
-	if err := c.SaveSpoken(ctx, "track", []string{"a"}); err == nil {
+	if err := c.SavePodcasts(ctx, "track", []string{"a"}); err == nil {
 		t.Error("a track was taken for a podcast kind")
 	}
 	if len(got) != 3 {

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -271,72 +270,34 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 	}
 }
 
-// The list's key carries the position, so a track held twice is two rows:
-// a playlist may hold one any number of times. (Two rows under one key
-// share their state, and a click fires both.)
-func TestHeadedListKeysCarryThePosition(t *testing.T) {
-	RegisterFonts()
-	s := &Shell{art: newArtwork(func(func()) {})}
-	clicked := map[int]int{}
-	same := func(int) string { return "track:same" }
-	tt := ui.NewTester(func() {
-		s.headedList(func() int { return 5 }, same,
-			func() { ui.Text("head") },
-			func(i int) {
-				b := ui.ButtonBase().Key("row").Label(fmt.Sprintf("row %d", i))
-				b.OnClick(func() {
-					clicked[i]++
-				})
-				b.Children(func() { ui.Textf("row %d", i).Style(style.Padding(8)) })
-			},
-			func() { ui.Text("tail") }).Style(style.Grow(1))
-	}, 400, 600)
-	checksReactivity(t, tt)
-	tt.Frame()
-	for _, want := range []string{"head", "row 0", "row 4", "tail"} {
-		if !tt.HasText(want) {
-			t.Errorf("no %q among %q", want, tt.Texts())
+// twiceBackend's playlist holds one track five times.
+type twiceBackend struct{ *longBackend }
+
+func (b twiceBackend) GetPlaylist(id string) (*types.Playlist, error) {
+	p, err := b.longBackend.GetPlaylist(id)
+	for i := range p.Tracks.Items {
+		tr := longTrack(0)
+		p.Tracks.Items[i].Track = &tr
+	}
+	return p, err
+}
+
+// A playlist may hold a track any number of times, and each is a row: the
+// list's key carries the position. (Two rows under one key share their
+// state, and the Tester panics on them.)
+func TestAPlaylistKeepsATrackHeldTwiceApart(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, true)
+	s.b = twiceBackend{&longBackend{fixture: s.b.(*fixture), n: 5}}
+	onShell(s, tt, func() { s.navigate(route{kind: "playlist", id: "big"}) })
+	restPage(tt)
+	n := 0
+	for _, text := range tt.Texts() {
+		if text == "Track 0" {
+			n++
 		}
 	}
-	if err := tt.Click("row 3"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(clicked) != 1 || clicked[3] != 1 {
-		t.Errorf("a click on row 3 fired %v", clicked)
-	}
-	// The mounted list's keys, which v0.11's ListState told (st.Key). 1.0's
-	// List keeps them to itself, but a List that chooses rows holds the
-	// key of the row chosen: the same list, choosing, walked from its head
-	// to its tail with Down, tells each row's key (aria.fm-gt8g.21).
-	chosen := ui.NewSignal("")
-	kt := ui.NewTester(func() {
-		s.headedList(func() int { return 5 }, same,
-			func() { ui.Text("head") },
-			func(i int) { ui.Textf("row %d", i).Style(style.Padding(8)) },
-			func() { ui.Text("tail") }).Style(style.Grow(1)).Select(chosen)
-	}, 400, 600)
-	checksReactivity(t, kt)
-	kt.Frame()
-	if err := kt.Click("head"); err != nil {
-		t.Fatal(err)
-	}
-	kt.Frame()
-	var walked []string
-	for range 7 {
-		walked = append(walked, chosen.Get())
-		kt.Key(0, ui.KeyDown)
-		kt.Frame()
-	}
-	keys := map[string]bool{}
-	for i, k := range walked {
-		if keys[k] {
-			t.Errorf("row %d shares the key %q: the list's keys are %q", i, k, walked)
-		}
-		keys[k] = true
-	}
-	if len(keys) != 7 || walked[0] != "head" || walked[6] != "tail" {
-		t.Errorf("the list's keys are %q, want a head, five rows and a tail", walked)
+	if n < 5 {
+		t.Errorf("a track held five times is %d rows: %q", n, tt.Texts())
 	}
 }
 

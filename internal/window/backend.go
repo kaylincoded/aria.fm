@@ -85,9 +85,9 @@ type Backend interface {
 	RestoreEpisodeProgress(id string) error
 	GetSavedShowsAll() ([]types.Show, error)
 	GetSavedEpisodesAll() ([]types.Episode, error)
-	CheckSpoken(kind string, ids []string) ([]bool, error)
-	SaveSpoken(kind string, ids []string) error
-	RemoveSpoken(kind string, ids []string) error
+	CheckPodcasts(kind string, ids []string) ([]bool, error)
+	SavePodcasts(kind string, ids []string) error
+	RemovePodcasts(kind string, ids []string) error
 	// SetLibraryTabHidden takes a tab off the Library page.
 	SetLibraryTabHidden(tab string, hidden bool) error
 	GetTrack(id string) (*types.Track, error)

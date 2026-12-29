@@ -32,8 +32,8 @@ func TestUserQueuedCounterHasEffect(t *testing.T) {
 	q := &types.Queue{Queue: []types.Track{
 		track("a"), track("a"), track("b"), track("c"),
 	}}
-	if got := a.countQueued(q); got != 3 {
-		t.Fatalf("countQueued = %d, want 3 (two of a, one of b; c was not hand-queued)", got)
+	if got := len(a.userQueuedAt(q)); got != 3 {
+		t.Fatalf("%d queued by hand, want 3 (two of a, one of b; c was not hand-queued)", got)
 	}
 }
 

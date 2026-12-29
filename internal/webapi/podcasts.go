@@ -114,35 +114,35 @@ func (c *Client) GetSavedAudiobookIDs(ctx context.Context) ([]string, error) {
 	})
 }
 
-// spokenKinds are the kinds the three calls below take.
-var spokenKinds = map[string]bool{"show": true, "episode": true}
+// podcastKinds are the kinds the three calls below take.
+var podcastKinds = map[string]bool{"show": true, "episode": true}
 
-func spokenKind(kind string) error {
-	if !spokenKinds[kind] {
+func podcastKind(kind string) error {
+	if !podcastKinds[kind] {
 		return fmt.Errorf("webapi: %q is no kind of show or episode", kind)
 	}
 	return nil
 }
 
-// CheckSpoken reports whether each show or episode is in the listener's library, in the order of ids.
-func (c *Client) CheckSpoken(ctx context.Context, kind string, ids []string) ([]bool, error) {
-	if err := spokenKind(kind); err != nil {
+// CheckPodcasts reports whether each show or episode is in the listener's library, in the order of ids.
+func (c *Client) CheckPodcasts(ctx context.Context, kind string, ids []string) ([]bool, error) {
+	if err := podcastKind(kind); err != nil {
 		return nil, err
 	}
 	return c.libraryContains(ctx, kind, ids)
 }
 
-// SaveSpoken puts shows or episodes in the listener's library.
-func (c *Client) SaveSpoken(ctx context.Context, kind string, ids []string) error {
-	if err := spokenKind(kind); err != nil {
+// SavePodcasts puts shows or episodes in the listener's library.
+func (c *Client) SavePodcasts(ctx context.Context, kind string, ids []string) error {
+	if err := podcastKind(kind); err != nil {
 		return err
 	}
 	return c.libraryChange(ctx, http.MethodPut, kind, ids)
 }
 
-// RemoveSpoken takes them out of it.
-func (c *Client) RemoveSpoken(ctx context.Context, kind string, ids []string) error {
-	if err := spokenKind(kind); err != nil {
+// RemovePodcasts takes them out of it.
+func (c *Client) RemovePodcasts(ctx context.Context, kind string, ids []string) error {
+	if err := podcastKind(kind); err != nil {
 		return err
 	}
 	return c.libraryChange(ctx, http.MethodDelete, kind, ids)

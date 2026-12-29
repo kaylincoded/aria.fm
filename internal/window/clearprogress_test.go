@@ -54,7 +54,7 @@ func TestClearProgressFromTheLibrary(t *testing.T) {
 }
 
 func TestClearProgressFromTheEpisodesPage(t *testing.T) {
-	s, tt, _ := spokenShell(t, 1280, 900, route{kind: "episode", id: underWayEpisode})
+	s, tt, _ := podcastShell(t, 1280, 900, route{kind: "episode", id: underWayEpisode})
 	wantTexts(t, tt, " left")
 	tap(t, tt, "More")
 	settle(tt)
@@ -70,7 +70,7 @@ func TestClearProgressFromTheEpisodesPage(t *testing.T) {
 // Paused in the player, the episode stays cleared; playing it from its page
 // starts over, and counts from there.
 func TestClearProgressOfTheEpisodeInThePlayer(t *testing.T) {
-	s, tt, calls := spokenShell(t, 1280, 900, route{kind: "episode", id: underWayEpisode})
+	s, tt, calls := podcastShell(t, 1280, 900, route{kind: "episode", id: underWayEpisode})
 	e := s.episodeData(s.nav.current()).e
 	in := func(ms int, playing bool) {
 		tr := e.Track()

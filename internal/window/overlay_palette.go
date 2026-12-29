@@ -26,8 +26,8 @@ func init() { registerOverlay("palette", (*Shell).commandPalette) }
 const (
 	paletteDebounce = 180 * time.Millisecond
 	palettePerKind  = 5
-	// paletteSpoken is how many podcasts and how many episodes it shows.
-	paletteSpoken = 3
+	// palettePodcasts is how many podcasts and how many episodes it shows.
+	palettePodcasts = 3
 	// paletteLibCap is how many library hits the pinned group shows.
 	paletteLibCap = 3
 )
@@ -743,7 +743,7 @@ func (s *Shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 	}
 	hits := paletteLibraryHits(normQuery(q), saved, artists, albums, playlists, paletteLibCap)
 	shows, _ := s.savedShows()
-	hits = withSpokenHits(normQuery(q), hits, shows, paletteLibCap)
+	hits = withPodcastHits(normQuery(q), hits, shows, paletteLibCap)
 	rows := make([]paletteRow, 0, len(hits))
 	ids := map[string]bool{}
 	for _, h := range hits {
@@ -919,21 +919,21 @@ func (s *Shell) catalogRows(p *paletteState, q string, inLibrary map[string]bool
 			onSelect: func() { s.hintPlaylist(&pl); s.navPlaylist(pl.ID) },
 		})
 	}
-	spoken := s.spokenRows(&p.results, inLibrary)
+	podcasts := s.podcastRows(&p.results, inLibrary)
 	if top := s.searchTop(&p.results, linkQuery(p.query)); top == "show" || top == "episode" {
 		// What was typed names a podcast or an episode: those come first.
-		return append(spoken, rows...)
+		return append(podcasts, rows...)
 	}
-	return append(rows, spoken...)
+	return append(rows, podcasts...)
 }
 
-// spokenRows are the podcasts and the episodes a search found.
-func (s *Shell) spokenRows(g *groupedResults, inLibrary map[string]bool) []paletteRow {
+// podcastRows are the podcasts and the episodes a search found.
+func (s *Shell) podcastRows(g *groupedResults, inLibrary map[string]bool) []paletteRow {
 	var rows []paletteRow
 	n := 0
 	for i := range g.shows {
 		p := g.shows[i]
-		if p.ID == "" || inLibrary[p.ID] || n == paletteSpoken {
+		if p.ID == "" || inLibrary[p.ID] || n == palettePodcasts {
 			continue
 		}
 		r := paletteRow{
@@ -950,7 +950,7 @@ func (s *Shell) spokenRows(g *groupedResults, inLibrary map[string]bool) []palet
 	n = 0
 	for i := range g.episodes {
 		e := g.episodes[i]
-		if e.ID == "" || n == paletteSpoken {
+		if e.ID == "" || n == palettePodcasts {
 			continue
 		}
 		r := paletteRow{
@@ -1025,10 +1025,10 @@ type libraryHit struct {
 	show     *types.Show
 }
 
-// withSpokenHits puts followed podcasts among the
+// withPodcastHits puts followed podcasts among the
 // library's hits: one whose name is what was typed first, any other after
 // the rest, as far as there is room.
-func withSpokenHits(q string, hits []libraryHit, shows []types.Show, limit int) []libraryHit {
+func withPodcastHits(q string, hits []libraryHit, shows []types.Show, limit int) []libraryHit {
 	var first, last []libraryHit
 	put := func(name string, h libraryHit) {
 		switch {

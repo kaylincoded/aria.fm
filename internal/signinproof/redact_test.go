@@ -19,6 +19,16 @@ const (
 	fakeCode    = "AQBk9sLpQwErTyUiOpAsDfGhJkLzXcVbNm1234567890QwErTyUiOpAsDfGhJk"
 )
 
+// redactLines applies Redact to each line, preserving the line structure so
+// the result can be diffed against the raw capture line for line.
+func redactLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = Redact(l)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func signInLogFixture() string {
 	return strings.Join([]string{
 		`2026/09/18 14:02:11 aria.fm: SignIn invoked`,
@@ -62,7 +72,7 @@ func TestFixtureReallyContainsTokens(t *testing.T) {
 // RED PROOF, half two: after redaction none of it survives, by exact
 // substring AND by the independent shape detector.
 func TestRedactRemovesEveryToken(t *testing.T) {
-	out := RedactLines(signInLogFixture())
+	out := redactLines(signInLogFixture())
 	for name, secret := range map[string]string{
 		"access token":       fakeAccess,
 		"refresh token":      fakeRefresh,
@@ -87,7 +97,7 @@ func TestRedactRemovesEveryToken(t *testing.T) {
 // The lines a reviewer reads to tell grant 1 from grant 2 must come through
 // intact.
 func TestRedactKeepsWhatTheReviewerNeeds(t *testing.T) {
-	out := RedactLines(signInLogFixture())
+	out := redactLines(signInLogFixture())
 	for _, keep := range []string{
 		MarkerWebAPIGrant,
 		MarkerSessionGrant,
@@ -110,7 +120,7 @@ func TestRedactKeepsWhatTheReviewerNeeds(t *testing.T) {
 
 // The field name must survive even though its value does not.
 func TestRedactNamesTheFieldItWithheld(t *testing.T) {
-	out := RedactLines(signInLogFixture())
+	out := redactLines(signInLogFixture())
 	for _, want := range []string{"RefreshToken:", "AccessToken:", "refresh_token=", "Bearer [redacted", "code="} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected the withheld field to still be named: %q\n%s", want, out)

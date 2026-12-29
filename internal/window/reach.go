@@ -84,17 +84,6 @@ func stripKind(session string, reach app.ReachState, revealedConnecting, reveale
 	return ""
 }
 
-// stripIsUnambiguous is whether the backend can be reporting an outage at
-// the same time as a session state that also describes one. It only polls
-// while the session is connected, so a lost reading beside any other state
-// would mean both axes describe one event.
-func stripIsUnambiguous(session string, reach app.ReachState) bool {
-	if reach != app.ReachLost {
-		return true
-	}
-	return session == string(app.SessionConnected)
-}
-
 // reachAgeMs is how long ago Spotify last answered; known is false when it
 // never has.
 func reachAgeMs(reach app.ReachStatePayload, now time.Time) (ms int64, known bool) {

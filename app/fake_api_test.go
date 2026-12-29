@@ -309,14 +309,14 @@ func (f *fakeAPI) GetSavedAudiobookIDs(_ context.Context) ([]string, error) {
 	return fakeRet[[]string](f, "GetSavedAudiobookIDs")
 }
 
-func (f *fakeAPI) CheckSpoken(_ context.Context, kind string, ids []string) ([]bool, error) {
-	return fakeRet[[]bool](f, "CheckSpoken", kind, ids)
+func (f *fakeAPI) CheckPodcasts(_ context.Context, kind string, ids []string) ([]bool, error) {
+	return fakeRet[[]bool](f, "CheckPodcasts", kind, ids)
 }
 
-func (f *fakeAPI) SaveSpoken(_ context.Context, kind string, ids []string) error {
-	return fakeErr(f, "SaveSpoken", kind, ids)
+func (f *fakeAPI) SavePodcasts(_ context.Context, kind string, ids []string) error {
+	return fakeErr(f, "SavePodcasts", kind, ids)
 }
 
-func (f *fakeAPI) RemoveSpoken(_ context.Context, kind string, ids []string) error {
-	return fakeErr(f, "RemoveSpoken", kind, ids)
+func (f *fakeAPI) RemovePodcasts(_ context.Context, kind string, ids []string) error {
+	return fakeErr(f, "RemovePodcasts", kind, ids)
 }

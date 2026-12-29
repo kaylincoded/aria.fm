@@ -14,7 +14,7 @@ import (
 
 // Podcasts and episodes through the window (aria.fm-4ppe).
 
-func spokenShell(t *testing.T, w, h int, r route) (*Shell, *ui.Tester, chan string) {
+func podcastShell(t *testing.T, w, h int, r route) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
 	s, tt, calls := newTestShell(t, w, h, false)
 	poke(s, func() { s.navigate(r) })
@@ -32,7 +32,7 @@ func wantTexts(t *testing.T, tt *ui.Tester, want ...string) {
 }
 
 func TestPodcastPage(t *testing.T) {
-	s, tt, _ := spokenShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
+	s, tt, _ := podcastShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
 	shot(t, tt, "show-1280")
 	wantTexts(t, tt, "PODCAST", "Lamplight Radio", "Harbor & Pine", "124 episodes", "Following", "EPISODES", "ABOUT", "Subscribers")
 	tap(t, tt, "About")
@@ -54,13 +54,13 @@ func TestPodcastPage(t *testing.T) {
 }
 
 func TestPodcastPageNarrow(t *testing.T) {
-	_, tt, _ := spokenShell(t, 560, 900, route{kind: "show", id: "sh-lamp"})
+	_, tt, _ := podcastShell(t, 560, 900, route{kind: "show", id: "sh-lamp"})
 	shot(t, tt, "show-560")
 	wantTexts(t, tt, "Lamplight Radio", "Following")
 }
 
 func TestAPodcastWithNoNotesHasNoTabs(t *testing.T) {
-	_, tt, _ := spokenShell(t, 1280, 800, route{kind: "show", id: "sh-bare"})
+	_, tt, _ := podcastShell(t, 1280, 800, route{kind: "show", id: "sh-bare"})
 	shot(t, tt, "show-bare")
 	if tt.HasText("ABOUT") {
 		t.Error("a podcast that says nothing has an About tab")
@@ -69,7 +69,7 @@ func TestAPodcastWithNoNotesHasNoTabs(t *testing.T) {
 }
 
 func TestPodcastFilterReadsOn(t *testing.T) {
-	s, tt, _ := spokenShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
+	s, tt, _ := podcastShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
 	st := pageState(s, s.nav.current(), newShowState)
 	poke(s, func() { st.filter = "(Ep. 3)" })
 	settle(tt)
@@ -84,7 +84,7 @@ func TestPodcastFilterReadsOn(t *testing.T) {
 }
 
 func TestASubscribersEpisodeDoesNotPlay(t *testing.T) {
-	s, tt, calls := spokenShell(t, 1280, 900, route{kind: "episode", id: "ep-lamp-120"})
+	s, tt, calls := podcastShell(t, 1280, 900, route{kind: "episode", id: "ep-lamp-120"})
 	shot(t, tt, "episode-locked")
 	wantTexts(t, tt, subscribersOnly)
 	if texts := tt.Texts(); slices.Contains(texts, "Play") || tt.HasText("Join") {
@@ -104,7 +104,7 @@ func TestASubscribersEpisodeDoesNotPlay(t *testing.T) {
 }
 
 func TestEpisodePage(t *testing.T) {
-	_, tt, _ := spokenShell(t, 1280, 900, route{kind: "episode", id: "ep-lamp-123"})
+	_, tt, _ := podcastShell(t, 1280, 900, route{kind: "episode", id: "ep-lamp-123"})
 	shot(t, tt, "episode-1280")
 	wantTexts(t, tt, "PODCAST EPISODE", "Lamplight Radio", "More from Lamplight Radio")
 }
@@ -139,7 +139,7 @@ func TestLibraryPodcastsNarrow(t *testing.T) {
 func TestNoPodcastsNoTab(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	poke(s, func() {
-		s.b.(*fixture).noSpoken = true
+		s.b.(*fixture).noPodcasts = true
 		s.forget(savedShowsKey)
 		s.libTabPrefs().podcasts = false
 		s.nav.reset("library")
@@ -223,7 +223,7 @@ func TestPaletteFindsPodcasts(t *testing.T) {
 }
 
 func TestThePodcastTabsLetThePictureThrough(t *testing.T) {
-	_, tt, _ := spokenShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
+	_, tt, _ := podcastShell(t, 1280, 900, route{kind: "show", id: "sh-lamp"})
 	img, tab := tt.Image(), place(t, tt, "Episodes")
 	luma := func(x float32) int {
 		r, g, b, _ := img.At(int(x), int(tab.Y+tab.H/2)).RGBA()
@@ -236,7 +236,7 @@ func TestThePodcastTabsLetThePictureThrough(t *testing.T) {
 
 // An address with no podcast says what may be there, and the way to it.
 func TestNoPodcastAtAnAddress(t *testing.T) {
-	_, tt, _ := spokenShell(t, 1280, 800, route{kind: "show", id: "no-podcast"})
+	_, tt, _ := podcastShell(t, 1280, 800, route{kind: "show", id: "no-podcast"})
 	shot(t, tt, "show-gone")
 	wantTexts(t, tt, "No podcast here.", showMissing, "Open in Spotify")
 }
@@ -293,7 +293,7 @@ func TestNoteRunsFindTimesWithinTheEpisode(t *testing.T) {
 // page and the episode's.
 func TestTheHeroShowsHowFar(t *testing.T) {
 	for _, r := range []route{{kind: "show", id: "sh-lamp"}, {kind: "episode", id: "ep-lamp-123"}} {
-		s, tt, _ := spokenShell(t, 1280, 900, r)
+		s, tt, _ := podcastShell(t, 1280, 900, r)
 		at, primary := place(t, tt, "Resume"), s.k.Primary
 		img, found := tt.Image(), 0
 		for y := int(at.Y) - 45; y < int(at.Y+at.H); y++ {

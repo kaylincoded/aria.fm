@@ -57,7 +57,7 @@ func (s *Shell) trackVer(t *types.Track, plays string) detailTrack {
 }
 
 // detailList is the windowed list of the album, playlist and station
-// pages, as headedList (component_tracklist.go) is: the page's header is
+// pages (component_tracklist.go says why): the page's header is
 // its first row, the tracks follow, and whatever closes the page (the
 // skeletons, "Loading…", an empty line) is its last. rows is read in a
 // binding; build makes a row once, when it shows or its ver changes. The

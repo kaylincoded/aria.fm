@@ -78,9 +78,9 @@ type libraryAPI interface {
 	GetSavedShowsAll(ctx context.Context) ([]types.Show, error)
 	GetSavedEpisodesAll(ctx context.Context) ([]types.Episode, error)
 	GetSavedAudiobookIDs(ctx context.Context) ([]string, error)
-	CheckSpoken(ctx context.Context, kind string, ids []string) ([]bool, error)
-	SaveSpoken(ctx context.Context, kind string, ids []string) error
-	RemoveSpoken(ctx context.Context, kind string, ids []string) error
+	CheckPodcasts(ctx context.Context, kind string, ids []string) ([]bool, error)
+	SavePodcasts(ctx context.Context, kind string, ids []string) error
+	RemovePodcasts(ctx context.Context, kind string, ids []string) error
 }
 
 // playlistAPI is playlist read, create, edit and follow.

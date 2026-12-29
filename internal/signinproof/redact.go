@@ -11,7 +11,6 @@ package signinproof
 import (
 	"regexp"
 	"strconv"
-	"strings"
 )
 
 // keyedSecret matches "<field><sep><value>" for wire-format field names whose
@@ -85,16 +84,6 @@ func Redact(s string) string {
 		}
 		return mask(len(m))
 	})
-}
-
-// RedactLines applies Redact to each line, preserving the line structure so
-// the result can be diffed against the raw capture line for line.
-func RedactLines(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = Redact(l)
-	}
-	return strings.Join(lines, "\n")
 }
 
 // Leaks reports the credential-shaped substrings still present in s. The run

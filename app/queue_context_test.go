@@ -142,7 +142,7 @@ func TestQueueTracksAddsThemInOrder(t *testing.T) {
 	if got := f.log(); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls %v, want %v", got, want)
 	}
-	if got := a.countQueued(&types.Queue{Queue: list}); got != 3 {
+	if got := len(a.userQueuedAt(&types.Queue{Queue: list})); got != 3 {
 		t.Errorf("%d of them count as queued by hand, want 3", got)
 	}
 	if n, err := a.QueueTracks(nil); n != 0 || err != nil {
@@ -160,7 +160,7 @@ func TestQueueTracksStopsAtAFailure(t *testing.T) {
 	if n, err := a.QueueTracks([]types.Track{track("a"), track("b")}); n != 0 || !errors.Is(err, boom) || f.count("AddToQueue") != 1 {
 		t.Errorf("QueueTracks = %d, %v after %d adds; want 0, the error, one add", n, err, f.count("AddToQueue"))
 	}
-	if got := a.countQueued(&types.Queue{Queue: []types.Track{track("a")}}); got != 0 {
+	if got := len(a.userQueuedAt(&types.Queue{Queue: []types.Track{track("a")}})); got != 0 {
 		t.Errorf("a failed add counts as queued: %d", got)
 	}
 }

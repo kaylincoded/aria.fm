@@ -104,7 +104,7 @@ func (s *Shell) showPageView(r route) {
 	st := pageState(s, r, newShowState)
 	dm := ui.NewMemoFunc(bind(s, func() *showData { return s.showData(r, st) }), func(a, b *showData) bool { return false })
 	data := dm.Get
-	s.spokenBackdrop(r, func() string { return data().hero })
+	s.podcastBackdrop(r, func() string { return data().hero })
 	ui.DynamicOn(func() detailPhase {
 		d := data()
 		switch {
@@ -119,14 +119,14 @@ func (s *Shell) showPageView(r route) {
 			s.showGone(r.id)
 			return
 		}
-		if s.spokenPhase(ph, dm.Peek().err, func() { s.refreshShow(r.id) }) {
+		if s.podcastPhase(ph, dm.Peek().err, func() { s.refreshShow(r.id) }) {
 			s.showBody(r, st, dm)
 		}
 	})
 }
 
-// spokenBackdrop keeps the page's hero the picture at url.
-func (s *Shell) spokenBackdrop(r route, url func() string) {
+// podcastBackdrop keeps the page's hero the picture at url.
+func (s *Shell) podcastBackdrop(r route, url func() string) {
 	ui.Watch(url, func(u, _ string) {
 		s.art.get(u)
 		s.registerHero(r.key(), u)
@@ -134,9 +134,9 @@ func (s *Shell) spokenBackdrop(r route, url func() string) {
 	})
 }
 
-// spokenPhase draws a page that has nothing to show yet, or cannot be
+// podcastPhase draws a page that has nothing to show yet, or cannot be
 // shown, and reports whether there is a page to draw.
-func (s *Shell) spokenPhase(ph detailPhase, err error, retry func()) bool {
+func (s *Shell) podcastPhase(ph detailPhase, err error, retry func()) bool {
 	switch ph {
 	case detailLoading:
 		ui.ScrollView().Style(style.Grow(1), style.Padding(bind(s, s.detailPadX))).Children(s.detailSkeleton)
@@ -540,8 +540,8 @@ func (s *Shell) heroTabs(build func(tab func(key, label string, on func() bool, 
 	})
 }
 
-// spokenHead is the hero of the two pages.
-type spokenHead struct {
+// podcastHead is the hero of the two pages.
+type podcastHead struct {
 	art, kind, name string
 	glyph           string
 	// by is the line under the name, a link where open is set; meta the
@@ -555,7 +555,7 @@ type spokenHead struct {
 	menu    func(at ui.Point)
 }
 
-func (s *Shell) spokenHero(h spokenHead) {
+func (s *Shell) podcastHero(h podcastHead) {
 	k := &s.k
 	sm := s.winW >= bpSM
 	gap, cover := float32(16), float32(112)
@@ -622,7 +622,7 @@ func (s *Shell) spokenHero(h spokenHead) {
 func (s *Shell) playPill(words, glyph func() string, pending func() bool, press func()) {
 	k := &s.k
 	label := s.text(words)
-	ui.ButtonBase().Key("play-spoken").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.NoShrink(true),
+	ui.ButtonBase().Key("play-podcast").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.NoShrink(true),
 		s.libFill(func() style.Color { return k.Primary }, func() style.Color { return theme.WithAlpha(k.Primary, 0.9) })).
 		Label(label).OnClick(s.act(press)).Children(func() {
 		ink := s.color(func() style.Color { return k.PrimaryFg })
@@ -724,7 +724,7 @@ func (s *Shell) showHero(r route, p *types.Show, total int, data func() *showDat
 		s.openMenu(at, func() []menuItem { return s.showMenu(p, func() { s.refreshShow(r.id) }) })
 	}
 	next := func() *types.Episode { return data().next }
-	s.spokenHero(spokenHead{
+	s.podcastHero(podcastHead{
 		art: artURL(p.Images, "large"), glyph: "podcast", kind: "Podcast", name: p.Name, by: p.Publisher, menu: menu,
 		meta: func() string {
 			if total == 0 {
@@ -799,7 +799,7 @@ func (s *Shell) episodePage(r route) {
 	st := pageState(s, r, func() *episodeState { return &episodeState{scroll: ui.NewScrollState()} })
 	dm := ui.NewMemoFunc(bind(s, func() *episodeData { return s.episodeData(r) }), func(a, b *episodeData) bool { return false })
 	data := dm.Get
-	s.spokenBackdrop(r, func() string { return data().hero })
+	s.podcastBackdrop(r, func() string { return data().hero })
 	type shown struct {
 		ph     detailPhase
 		closed int
@@ -823,7 +823,7 @@ func (s *Shell) episodePage(r route) {
 		return v
 	}, func(v shown) {
 		d := dm.Peek()
-		if !s.spokenPhase(v.ph, d.err, func() { s.forget("episode:" + r.id) }) {
+		if !s.podcastPhase(v.ph, d.err, func() { s.forget("episode:" + r.id) }) {
 			return
 		}
 		scroll := ui.ScrollView()
@@ -920,7 +920,7 @@ func (s *Shell) episodeHero(e *types.Episode, locked bool) {
 	k := &s.k
 	menu := func(at ui.Point) { s.openEpisodeMenu(at, e) }
 	art := artURL(e.Images, "large")
-	h := spokenHead{art: art, glyph: "podcast", kind: "Podcast episode", name: e.Name, menu: menu,
+	h := podcastHead{art: art, glyph: "podcast", kind: "Podcast episode", name: e.Name, menu: menu,
 		meta: func() string {
 			at := s.placeOf(e)
 			state := ""
@@ -965,7 +965,7 @@ func (s *Shell) episodeHero(e *types.Episode, locked bool) {
 		}
 		s.heroMore(menu)
 	}
-	s.spokenHero(h)
+	s.podcastHero(h)
 }
 
 // lockNote is a lock and why, where a button to play would stand.
