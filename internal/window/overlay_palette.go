@@ -26,12 +26,14 @@ func init() { registerOverlay("palette", (*Shell).commandPalette) }
 const (
 	paletteDebounce = 180 * time.Millisecond
 	palettePerKind  = 5
+	// paletteSpoken is how many podcasts and how many episodes it shows.
+	paletteSpoken = 3
 	// paletteLibCap is how many library hits the pinned group shows.
 	paletteLibCap = 3
 )
 
 // paletteKinds is the order the palette asks in, which is its own.
-var paletteKinds = []string{"track", "artist", "album", "playlist"}
+var paletteKinds = []string{"track", "artist", "album", "playlist", "show", "episode"}
 
 // paletteState is the palette's own. cmdk keeps the selection by VALUE, so
 // every row carries one: library hits mounting above an early selection
@@ -246,7 +248,7 @@ func (s *Shell) paletteInput(p *paletteState, query *ui.Signal[string]) {
 	k := &s.k
 	ui.Row().Style(style.NoShrink(true), style.Padding(14, 16, 14, 16), style.Gap(8), style.Align(style.Center),
 		style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-		in := ui.TextInput(query).Placeholder("Search tracks, artists, albums — or jump to…")
+		in := ui.TextInput(query).Placeholder("Search music and podcasts, or paste a link…")
 		in.OnChange(s.act(func() {
 			p.query = query.Peek()
 			p.typedAt, p.userNav = c.Now(), false
@@ -262,7 +264,7 @@ func (s *Shell) paletteInput(p *paletteState, query *ui.Signal[string]) {
 		field := textSM.on(in.Key("palette-query").
 			Label("Command palette").
 			// The dialog's visually hidden Description (aria.fm-135s).
-			Description("Search tracks, artists, albums and playlists, or jump to a page.").
+			Description("Search tracks, artists, albums, playlists and podcasts, paste a link, or jump to a page.").
 			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0)).AutoFocus()
 		ui.Show(s.when(func() bool { return p.query != "" }), func() {
 			// right-2.5 against the field's pr-10, and absolute: its 22px
@@ -504,7 +506,7 @@ func (s *Shell) paletteRow(p *paletteState, r paletteRow, refs *paletteRefs) {
 		if !r.emph {
 			return ""
 		}
-		return normQuery(strings.TrimSpace(p.query))
+		return normQuery(linkQuery(p.query))
 	}
 	row.Children(func() {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(12), style.Align(style.Center)).Children(func() {
@@ -652,6 +654,7 @@ func (s *Shell) warmLibrary() (tracks []types.SavedTrack, artists []types.Artist
 	artists, _, _ = load(s, "user:artists", func(b Backend) ([]types.Artist, error) { return b.GetFollowedArtistsAll() })
 	albums, _, _ = load(s, "user:albums", func(b Backend) ([]types.Album, error) { return b.GetSavedAlbumsAll() })
 	playlists, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
+	s.savedShows()
 	// The playlist menu hides Save/Unsave and offers Edit/Delete for
 	// playlists the listener owns — both need the signed-in listener's id.
 	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
@@ -662,14 +665,25 @@ func (s *Shell) warmLibrary() (tracks []types.SavedTrack, artists []types.Artist
 // keyboard walks them: the library group, the commands, the catalog's four
 // groups, and the exit row last.
 func (s *Shell) paletteRows(p *paletteState) []paletteRow {
-	q := strings.ToLower(strings.TrimSpace(p.query))
+	if l, ok := s.linkOf(linkQuery(p.query)); ok {
+		// A link is opened, not searched for (aria.fm-4ppe.2).
+		p.have, p.sent, p.loading = false, "", false
+		r := paletteRow{value: "link:" + l.sig(), group: "From your link", title: l.name, thumb: l.art, round: l.round, subtitle: l.what, onSelect: l.open, onPlay: l.play}
+		if l.items != nil {
+			r.menu = l.items
+		}
+		rows := []paletteRow{r}
+		s.anchorSelection(p, rows, 0)
+		return rows
+	}
+	q := strings.ToLower(linkQuery(p.query))
 	lib, libIDs := s.libraryRows(q)
 	rows := append(lib, s.commandRows(q)...)
 	rows = append(rows, s.catalogRows(p, q, libIDs)...)
 	// The exit row is gated until it has company: alone, it would take the
 	// selection and Enter would navigate instead of play (P8).
 	if utf16Len(q) >= 2 && (len(lib) > 0 || p.have) {
-		query := strings.TrimSpace(p.query)
+		query := linkQuery(p.query)
 		rows = append(rows, paletteRow{
 			value:    "see-all-results",
 			title:    "See all results for " + quoted(query),
@@ -728,6 +742,8 @@ func (s *Shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 		}
 	}
 	hits := paletteLibraryHits(normQuery(q), saved, artists, albums, playlists, paletteLibCap)
+	shows, _ := s.savedShows()
+	hits = withSpokenHits(normQuery(q), hits, shows, paletteLibCap)
 	rows := make([]paletteRow, 0, len(hits))
 	ids := map[string]bool{}
 	for _, h := range hits {
@@ -769,6 +785,12 @@ func (s *Shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			r.menu = func() []menuItem { return s.paletteAlbumMenu(&al) }
 			r.onSelect = func() { s.hintAlbum(&al); s.navAlbum(al.ID) }
 			ids[al.ID] = true
+		case h.show != nil:
+			p := *h.show
+			r.value, r.title, r.thumb, r.subtitle = "lib-show-"+p.ID, p.Name, artURL(p.Images, "large"), searchBy("Podcast", p.Publisher)
+			r.menu = func() []menuItem { return s.showMenu(&p, nil) }
+			r.onSelect = func() { s.openShow(&p) }
+			ids[p.ID] = true
 		default:
 			pl := *h.playlist
 			r.value, r.title, r.thumb = "lib-playlist-"+pl.ID, pl.Name, artURL(pl.Images, "large")
@@ -821,7 +843,7 @@ func (s *Shell) commandRows(q string) []paletteRow {
 // already in the library group are dropped (P4), as are the blank entries
 // Spotify's search can return.
 func (s *Shell) catalogRows(p *paletteState, q string, inLibrary map[string]bool) []paletteRow {
-	s.runPaletteSearch(p, strings.TrimSpace(p.query))
+	s.runPaletteSearch(p, linkQuery(p.query))
 	if !p.have {
 		return nil
 	}
@@ -897,6 +919,53 @@ func (s *Shell) catalogRows(p *paletteState, q string, inLibrary map[string]bool
 			onSelect: func() { s.hintPlaylist(&pl); s.navPlaylist(pl.ID) },
 		})
 	}
+	spoken := s.spokenRows(&p.results, inLibrary)
+	if top := s.searchTop(&p.results, linkQuery(p.query)); top == "show" || top == "episode" {
+		// What was typed names a podcast or an episode: those come first.
+		return append(spoken, rows...)
+	}
+	return append(rows, spoken...)
+}
+
+// spokenRows are the podcasts and the episodes a search found.
+func (s *Shell) spokenRows(g *groupedResults, inLibrary map[string]bool) []paletteRow {
+	var rows []paletteRow
+	n := 0
+	for i := range g.shows {
+		p := g.shows[i]
+		if p.ID == "" || inLibrary[p.ID] || n == paletteSpoken {
+			continue
+		}
+		r := paletteRow{
+			value: "show-" + p.ID, title: p.Name, thumb: artURL(p.Images, "large"), subtitle: p.Publisher,
+			menu:     func() []menuItem { return s.showMenu(&p, nil) },
+			onSelect: func() { s.openShow(&p) },
+		}
+		if n == 0 {
+			r.group = "Podcasts"
+		}
+		rows = append(rows, r)
+		n++
+	}
+	n = 0
+	for i := range g.episodes {
+		e := g.episodes[i]
+		if e.ID == "" || n == paletteSpoken {
+			continue
+		}
+		r := paletteRow{
+			value: "episode-" + e.ID, title: e.Name, thumb: artURL(e.Images, "large"), subtitle: s.episodeDate(&e),
+			menu:     func() []menuItem { return s.episodeMenu(&e) },
+			onSelect: func() { s.openEpisode(&e) },
+			onPlay:   func() { s.playEpisode(&e) },
+			onQueue:  func() { s.queueEpisode(&e) },
+		}
+		if n == 0 {
+			r.group = "Episodes"
+		}
+		rows = append(rows, r)
+		n++
+	}
 	return rows
 }
 
@@ -953,6 +1022,27 @@ type libraryHit struct {
 	artist   *types.Artist
 	album    *types.Album
 	playlist *types.Playlist
+	show     *types.Show
+}
+
+// withSpokenHits puts followed podcasts among the
+// library's hits: one whose name is what was typed first, any other after
+// the rest, as far as there is room.
+func withSpokenHits(q string, hits []libraryHit, shows []types.Show, limit int) []libraryHit {
+	var first, last []libraryHit
+	put := func(name string, h libraryHit) {
+		switch {
+		case normQuery(name) == q:
+			first = append(first, h)
+		case has(name, q):
+			last = append(last, h)
+		}
+	}
+	for i := range shows {
+		put(shows[i].Name, libraryHit{show: &shows[i]})
+	}
+	out := append(append(first, hits...), last...)
+	return out[:min(len(out), limit)]
 }
 
 // paletteLibraryHits ranks library matches for the pinned group: kind

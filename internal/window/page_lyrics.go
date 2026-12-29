@@ -110,6 +110,9 @@ func (s *Shell) lyricsBody() {
 		if t == nil {
 			return lyricsShown{state: "no-track"}
 		}
+		if t.IsEpisode() {
+			return lyricsShown{t.URI, "episode"}
+		}
 		ly, done, err := read(t)
 		switch {
 		case !done:
@@ -127,7 +130,7 @@ func (s *Shell) lyricsBody() {
 		t := s.st.track
 		var ly *types.Lyrics
 		var err error
-		if t != nil {
+		if t != nil && !t.IsEpisode() {
 			ly, _, err = read(t)
 		}
 		s.rig.lyrics(v.state, ly, err)
@@ -161,6 +164,10 @@ func (s *Shell) lyricsBody() {
 						})
 					})
 				})
+			})
+		case "episode":
+			s.lyricsShell("episode", func() {
+				s.emptyState("empty", thinIcon("podcast", 1.25), 40, "No lyrics for podcasts", "", nil)
 			})
 		case "unavailable":
 			s.lyricsShell("unavailable", func() {

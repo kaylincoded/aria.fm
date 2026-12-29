@@ -293,4 +293,6 @@ type matchKey struct {
 	albums    int
 	artists   int
 	playlists int
+	shows     int
+	episodes  int
 }

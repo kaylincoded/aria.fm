@@ -41,6 +41,10 @@ func (g *groupedResults) count(kind string) int {
 		return len(g.artists)
 	case "playlist":
 		return len(g.playlists)
+	case "show":
+		return len(g.shows)
+	case "episode":
+		return len(g.episodes)
 	}
 	return 0
 }
@@ -56,6 +60,10 @@ func (g *groupedResults) add(o groupedResults, kind string) {
 		g.artists = append(g.artists, o.artists...)
 	case "playlist":
 		g.playlists = append(g.playlists, o.playlists...)
+	case "show":
+		g.shows = append(g.shows, o.shows...)
+	case "episode":
+		g.episodes = append(g.episodes, o.episodes...)
 	}
 }
 
@@ -70,6 +78,10 @@ func (g *groupedResults) only(kind string) groupedResults {
 		return groupedResults{artists: g.artists}
 	case "playlist":
 		return groupedResults{playlists: g.playlists}
+	case "show":
+		return groupedResults{shows: g.shows}
+	case "episode":
+		return groupedResults{episodes: g.episodes}
 	}
 	return groupedResults{}
 }
@@ -118,9 +130,7 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 	for want := max(p.pages[kind], 1); rd.pages < want && !rd.end; {
 		at := rd.next
 		key := searchListKey + kind + ":" + itoa(at) + ":" + q
-		r, done, err := load(s, key, func(b Backend) (*sdk.SearchResponse, error) {
-			return b.Search(q, []string{kind}, searchPageSize, at)
-		})
+		page, next, done, err := s.searchRead(key, q, kind, at, uid)
 		if !done {
 			// A page asked for again may fail again, and says so again.
 			if p.moreErr == key {
@@ -139,10 +149,9 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 			failed = true
 			break
 		}
-		rd.res.add(groupResults(r, uid), kind)
+		rd.res.add(page, kind)
 		rd.pages++
-		next, err := strconv.Atoi(r.GetPage().GetNextCursor())
-		if err != nil || next <= at {
+		if next <= at {
 			rd.end = true
 			break
 		}
@@ -152,6 +161,19 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 		return p.results.only(kind), loading, false
 	}
 	return rd.res, loading, !rd.end && !loading && !failed
+}
+
+// searchRead reads one page of kind's own list, from at on, and where the
+// next begins, 0 when it is the last.
+func (s *Shell) searchRead(key, q, kind string, at int, uid string) (page groupedResults, next int, done bool, err error) {
+	r, done, err := load(s, key, func(b Backend) (*sdk.SearchResponse, error) {
+		return b.Search(q, []string{kind}, searchPageSize, at)
+	})
+	if !done || err != nil {
+		return page, 0, done, err
+	}
+	next, _ = strconv.Atoi(r.GetPage().GetNextCursor())
+	return groupResults(r, uid), next, true, nil
 }
 
 // searchCardLine is one line of a grid of cards, cols wide: a line the
@@ -175,6 +197,9 @@ func (s *Shell) searchCard(g *groupedResults, kind string, i int) {
 		s.albumCard(&g.albums[i], "")
 	case "artist":
 		s.artistCard(&g.artists[i], "")
+	case "show":
+		p := &g.shows[i]
+		s.showCard(p, "", fixed(showLine(p)))
 	default:
 		// Ownership arrives with the result (ownedByListener), which the
 		// card's menu reads off the owner to offer Edit and Delete.
@@ -185,8 +210,8 @@ func (s *Shell) searchCard(g *groupedResults, kind string, i int) {
 // searchTopKind is which kind All's top result is. The provider ranks
 // each kind on its own and says nothing across them, so the choice is a
 // rule and not its ranking: of each kind's first result, the one whose
-// name is what was typed, an artist before a track before an album before
-// a playlist; with none, the one whose name begins with it, in that
+// name is what was typed, an artist before a track before a podcast before an
+// album before a playlist before an episode; with none, the one whose name begins with it, in that
 // order; with none, the first kind of those that has a result at all. ""
 // when nothing was found.
 func searchTopKind(g *groupedResults, query string) string {
@@ -199,11 +224,17 @@ func searchTopKind(g *groupedResults, query string) string {
 	if len(g.tracks) > 0 {
 		firsts = append(firsts, first{"track", g.tracks[0].Name})
 	}
+	if len(g.shows) > 0 {
+		firsts = append(firsts, first{"show", g.shows[0].Name})
+	}
 	if len(g.albums) > 0 {
 		firsts = append(firsts, first{"album", g.albums[0].Name})
 	}
 	if len(g.playlists) > 0 {
 		firsts = append(firsts, first{"playlist", g.playlists[0].Name})
+	}
+	if len(g.episodes) > 0 {
+		firsts = append(firsts, first{"episode", g.episodes[0].Name})
 	}
 	for _, f := range firsts {
 		if normQuery(strings.TrimSpace(f.name)) == q {
@@ -221,10 +252,19 @@ func searchTopKind(g *groupedResults, query string) string {
 	return ""
 }
 
+// searchTop is searchTopKind for this listener: a podcast they follow whose
+// name is what was typed comes before a song or an artist that shares it.
+func (s *Shell) searchTop(g *groupedResults, query string) string {
+	if len(g.shows) > 0 && s.followsShow(g.shows[0].ID) && normQuery(strings.TrimSpace(g.shows[0].Name)) == normQuery(strings.TrimSpace(query)) {
+		return "show"
+	}
+	return searchTopKind(g, query)
+}
+
 // openTopResult is the top result's click, and Enter's in the field: a
 // track plays, in its album; anything else opens.
 func (s *Shell) openTopResult(g *groupedResults, query string) {
-	switch searchTopKind(g, query) {
+	switch s.searchTop(g, query) {
 	case "artist":
 		a := &g.artists[0]
 		s.hintArtist(a)
@@ -237,6 +277,10 @@ func (s *Shell) openTopResult(g *groupedResults, query string) {
 		pl := &g.playlists[0]
 		s.hintPlaylist(pl)
 		s.navPlaylist(pl.ID)
+	case "show":
+		s.openShow(&g.shows[0])
+	case "episode":
+		s.openEpisode(&g.episodes[0])
 	case "track":
 		t := &g.tracks[0]
 		if s.st.track != nil && s.st.track.URI == t.URI {
@@ -275,7 +319,7 @@ func (s *Shell) searchTrackRow(key string, t *types.Track) {
 // keyed by how many cards fit and whether the tracks stand beside the
 // card, so a resize only makes it anew when one of those changes.
 func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string) {
-	if searchTopKind(g, query) == "" {
+	if s.searchTop(g, query) == "" {
 		s.noResults("results", query)
 		return
 	}
@@ -309,6 +353,14 @@ func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string) {
 			})
 		})
 	}
+	// Beside a podcast stand its newest episodes, as an artist's or a song's
+	// result has the first tracks.
+	topShow := s.searchTop(g, query) == "show"
+	side := tracks
+	if topShow {
+		side = func(beside bool) { s.searchTopEpisodes(&g.shows[0], beside) }
+	}
+	shelves := [][2]string{{"artist", "Artists"}, {"album", "Albums"}, {"playlist", "Playlists"}, {"show", "Podcasts"}}
 	ui.DynamicOn(bind(s, func() layout {
 		room := s.pageWidth() - 48 - scrollGutter
 		return layout{cols: cardsAcross(room, cardGap), beside: room >= searchBeside}
@@ -318,13 +370,16 @@ func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string) {
 			if l.beside {
 				ui.Row().Key("search-lead").Style(style.Gap(32), style.Align(style.Start)).Children(func() {
 					ui.Column().Key("search-top-col").Style(style.Width(searchTopWidth), style.NoShrink(true)).Children(top)
-					tracks(true)
+					side(true)
 				})
 			} else {
 				top()
+				side(false)
+			}
+			if topShow {
 				tracks(false)
 			}
-			for _, shelf := range [][2]string{{"artist", "Artists"}, {"album", "Albums"}, {"playlist", "Playlists"}} {
+			for _, shelf := range shelves {
 				kind := shelf[0]
 				total := g.count(kind)
 				n := min(total, cols)
@@ -336,6 +391,52 @@ func (s *Shell) searchAllView(p *searchState, g *groupedResults, query string) {
 					searchCardLine(cols, n, func(i int) { s.searchCard(g, kind, i) })
 				})
 			}
+			if n := min(len(g.episodes), searchTopTracks); n > 0 {
+				ui.Column().Key("search-shelf-episode").Style(style.Gap(12)).Children(func() {
+					s.searchHeading(p, "Episodes", "episode", len(g.episodes) > n)
+					ui.Column().Key("rows").Style(style.Gap(listGap)).Children(func() {
+						for i := range n {
+							s.searchEpisodeRow("search-all-episode-"+itoa(i), g.episodes, i)
+						}
+					})
+				})
+			}
+		})
+	})
+}
+
+// searchEpisodeRow is the i-th episode a search found. The service does not
+// say there which podcast it is of, so its notes stand under the title.
+func (s *Shell) searchEpisodeRow(key string, es []types.Episode, i int) {
+	e := &es[i]
+	o := episodeRowOpts{podcast: e.Show != nil}
+	if e.Show == nil {
+		o.line = episodePreview(e, nil)
+	}
+	s.episodeRow(key, e, o)
+}
+
+// searchTopEpisodes are a podcast's newest episodes beside its card.
+func (s *Shell) searchTopEpisodes(p *types.Show, beside bool) {
+	col := ui.Column().Key("search-episodes").Style(style.Gap(12), style.MinWidth(0))
+	if beside {
+		col.Style(style.Grow(1), style.Basis(0))
+	}
+	page := bind(s, func() *types.EpisodesPage { r, _, _ := s.showPage(p.ID, 0, showPageSize); return r })
+	col.Children(func() {
+		textLG.on(ui.Text("Latest episodes")).Style(style.SingleLine(true), style.MinWidth(0))
+		ui.DynamicOn(page, func(r *types.EpisodesPage) {
+			if r == nil {
+				s.skeletonRows(searchTopTracks)
+				return
+			}
+			ui.Column().Key("rows").Style(style.Gap(listGap)).Children(func() {
+				for i := range min(len(r.Items), searchTopTracks) {
+					e := r.Items[i]
+					e.Show = p
+					s.episodeRow("search-top-episode-"+itoa(i), &e, episodeRowOpts{lite: true, line: s.episodeDate(&e)})
+				}
+			})
 		})
 	})
 }
@@ -363,8 +464,7 @@ func (s *Shell) searchHeading(p *searchState, title, kind string, more bool) {
 // in the small capitals the page's labels are in. It opens as its own
 // card would, and has that card's menu.
 func (s *Shell) searchTopCard(g *groupedResults, query string) {
-	k := &s.k
-	kind := searchTopKind(g, query)
+	kind := s.searchTop(g, query)
 	var name, art, what string
 	round := false
 	switch kind {
@@ -384,17 +484,16 @@ func (s *Shell) searchTopCard(g *groupedResults, query string) {
 			owner = pl.Owner.ID
 		}
 		name, art, what = pl.Name, artURL(pl.Images, "large"), searchBy("Playlist", owner)
+	case "show":
+		p := &g.shows[0]
+		name, art, what = p.Name, artURL(p.Images, "large"), searchBy("Podcast", p.Publisher)
+	case "episode":
+		e := &g.episodes[0]
+		name, art, what = e.Name, artURL(e.Images, "large"), searchBy("Episode", s.episodeDate(e))
 	default:
 		return
 	}
-	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1),
-		style.BorderColor(s.color(func() style.Color { return k.Border })), style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))).Label("Top result: " + name)
-	b.OnClick(s.act(func() {
-		s.openTopResult(g, query)
-	}))
-	// A right-click opens the card's own menu.
-	s.onRightClick(b, func(at ui.Point) {
+	s.topCard("Top result: ", topHit{name: name, art: art, what: what, round: round, open: func() { s.openTopResult(g, query) }, menu: func(at ui.Point) {
 		switch kind {
 		case "artist":
 			s.openArtistMenu(at, &g.artists[0])
@@ -407,11 +506,37 @@ func (s *Shell) searchTopCard(g *groupedResults, query string) {
 			s.openMenu(at, func() []menuItem {
 				return s.playlistMenu(pl, func() { s.editPlaylist(pl) }, func() { s.deletePlaylist(pl) })
 			})
+		case "show":
+			s.openShowMenu(at, &g.shows[0])
+		case "episode":
+			s.openEpisodeMenu(at, &g.episodes[0])
 		}
-	})
+	}, current: func() bool { return kind == "track" && s.playingURI() == g.tracks[0].URI }})
+}
+
+// topHit is what a top card shows: the top result, or what a pasted link
+// leads to.
+type topHit struct {
+	name, art, what string
+	round           bool
+	open            func()
+	menu            func(at ui.Point)
+	// current is whether it is the track playing, read in a binding.
+	current func() bool
+}
+
+func (s *Shell) topCard(label string, h topHit) {
+	k := &s.k
+	name, art, what, round := h.name, h.art, h.what, h.round
+	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border })), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))).Label(label + name)
+	b.OnClick(s.act(h.open))
+	// A right-click opens the card's own menu.
+	s.onRightClick(b, h.menu)
 	// The playing color is the playing track's, here as on its row.
 	ink := s.color(func() style.Color {
-		if kind == "track" && s.st.track != nil && s.st.track.URI == g.tracks[0].URI {
+		if is(h.current) {
 			return k.Primary
 		}
 		return k.Foreground

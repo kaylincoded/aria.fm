@@ -13,8 +13,8 @@ import (
 
 func init() { registerPage("library", (*Shell).libraryPage) }
 
-// libraryTabs draw the Library's tabs past Songs: albums, artists and
-// playlists, which their track registers (aria.fm-epux.5). q is the
+// libraryTabs draw the Library's tabs past Songs, which their tracks
+// register (aria.fm-epux.5, aria.fm-4ppe.4). q is the
 // filter's query, read in a binding.
 var libraryTabs = map[string]func(s *Shell, q func() string){}
 
@@ -105,17 +105,17 @@ func (s *Shell) libraryPage(r route) {
 				}
 				return libraryTabsWide
 			})).Children(func() {
-				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					for _, t := range [][2]string{{"songs", "Songs"}, {"albums", "Albums"}, {"artists", "Artists"}, {"playlists", "Playlists"}} {
-						s.tabButton(t[0], t[1], q)
-					}
+				ui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.MinWidth(0),
+					style.When(func() bool { return !narrow() }, style.Of(style.Grow(1), style.Basis(0)))).Children(func() {
+					ui.For(bind(s, s.libTabs), func(id string) string { return id }, func(id string) {
+						s.tabButton(id, libTabLabels[id], q)
+					})
 				})
-				ui.Spacer().Hidden(narrow)
 				s.libraryFilter()
 			})
 		})
 		ui.DynamicOn(bind(s, func() libraryView {
-			return libraryView{tab: s.tab, filtering: q() != "", list: s.songsScroll()}
+			return libraryView{tab: s.libTab(), filtering: q() != "", list: s.songsScroll()}
 		}), func(v libraryView) {
 			if v.tab == "songs" {
 				s.songsTab(v.filtering, q)
@@ -156,7 +156,7 @@ func (s *Shell) shuffleButton(q func() string) {
 	k := &s.k
 	p := &s.songs
 	shown := s.when(func() bool {
-		if s.tab != "songs" {
+		if s.libTab() != "songs" {
 			return false
 		}
 		f := q()
@@ -226,11 +226,11 @@ func (s *Shell) shuffleLibrary(q string) {
 	})
 }
 
-// tabButton is one of the four tab labels. A tab the filter matches
+// tabButton is one of the tab labels. A tab the filter matches
 // nothing in dims — the non-numeric cross-section cue; the only count
 // shown is the header's, scoped to the active tab.
 func (s *Shell) tabButton(id, label string, q func() string) {
-	s.tabPill("tab-"+id, label, s.when(func() bool { return s.tab == id })).
+	s.tabPill("tab-"+id, label, s.when(func() bool { return s.libTab() == id })).
 		Style(ui.LiveOpacity(bind(s, func() float32 {
 			if q() != "" && s.matchCount(id) == 0 {
 				return 0.4
@@ -315,7 +315,8 @@ func (s *Shell) tabPillIn(key, label string, on func() bool, inks tabInks, width
 // in the new list. Done on the click, not on the tab changing, to stay out of the
 // nav's scroll restore (aria.fm-reop).
 func (s *Shell) selectTab(next string) {
-	if next == s.tab {
+	if next == s.libTab() {
+		s.tab = next
 		return
 	}
 	s.tab = next
@@ -347,6 +348,18 @@ func (s *Shell) libraryFilter() {
 // left when Escape is pressed with nothing in it; both run as handlers,
 // whose changes the field shows (aria.fm-gt8g).
 func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element, cleared, left func()) {
+	k := &s.k
+	s.filterFieldIn(id, name, hint, text, at, cleared, left, func() style.Color { return k.Card })
+}
+
+// filterFieldOver is filterField over a page's picture, which shows through
+// it as it does through the tabs there (heroTabPill, aria.fm-4ppe.3).
+func (s *Shell) filterFieldOver(id, name, hint string, text *string, at *ui.Element, cleared, left func()) {
+	k := &s.k
+	s.filterFieldIn(id, name, hint, text, at, cleared, left, func() style.Color { return theme.WithAlpha(k.Card, 0.4) })
+}
+
+func (s *Shell) filterFieldIn(id, name, hint string, text *string, at *ui.Element, cleared, left func(), ground func() style.Color) {
 	k := &s.k
 	// The input edits a signal; the text is Shell state. What the field
 	// types goes into the state, and what else writes it (a clear, a
@@ -384,7 +397,7 @@ func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element,
 	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
 	// 19.5, which with the border is the 33.5 the field stands.
 	box := ui.Row().Key(id).Style(style.Padding(6, 12, 6, 12), style.Radius(roundFull), style.BorderWidth(1), style.Gap(8), style.Align(style.Center),
-		style.Background(s.color(func() style.Color { return k.Card })),
+		style.Background(s.color(ground)),
 		// 208 from sm; below it, no width at all, so the column stretches
 		// it across: 1.0 reads Width(0) as zero wide (aria.fm-gt8g).
 		style.When(s.when(func() bool { return s.winW >= bpSM }), style.Width(208)))
@@ -448,7 +461,7 @@ func (s *Shell) takeListFocus() {
 	}
 	var el ui.Element
 	switch {
-	case s.tab != "songs":
+	case s.libTab() != "songs":
 		el = s.libraryLists().grid
 	case s.songs.filterQ != "":
 		el = s.libraryLists().filtered

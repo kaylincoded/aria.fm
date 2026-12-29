@@ -32,7 +32,14 @@ const (
 // searchAll is the tab a search lands on: the others are one kind each.
 const searchAll = "all"
 
-var searchTabs = [][2]string{{searchAll, "All"}, {"track", "Tracks"}, {"album", "Albums"}, {"artist", "Artists"}, {"playlist", "Playlists"}}
+var searchTabs = [][2]string{{searchAll, "All"}, {"track", "Tracks"}, {"album", "Albums"}, {"artist", "Artists"}, {"playlist", "Playlists"},
+	{"show", "Podcasts"}, {"episode", "Episodes"}}
+
+// searchNouns are the kinds as an empty tab names them.
+var searchNouns = map[string]string{"track": "tracks", "album": "albums", "artist": "artists", "playlist": "playlists", "show": "podcasts", "episode": "episodes"}
+
+// searchInRows is a kind whose tab lists rows and not cards.
+func searchInRows(kind string) bool { return kind == "track" || kind == "episode" }
 
 // searchState is the page's own: what is typed, which tab, and the last
 // results that landed — the previous ones stay on screen while a newer
@@ -123,6 +130,7 @@ const (
 	searchHead searchPart = iota
 	searchTrack
 	searchLine
+	searchEpisode
 	searchTail
 )
 
@@ -203,8 +211,14 @@ func (s *Shell) searchPage(r route) {
 		}
 		if v.fired != fired {
 			fired = v.fired
-			res := p.results
-			s.openTopResult(&res, p.of)
+			if l, ok := s.linkOf(linkQuery(p.query)); ok {
+				if l.open != nil {
+					l.open()
+				}
+			} else {
+				res := p.results
+				s.openTopResult(&res, p.of)
+			}
 		}
 		s.touch()
 	})
@@ -232,6 +246,10 @@ func (s *Shell) searchPage(r route) {
 				case searchTrack:
 					if it.i < len(p.listed.tracks) {
 						s.searchTrackRow("search", &p.listed.tracks[it.i])
+					}
+				case searchEpisode:
+					if it.i < len(p.listed.episodes) {
+						s.searchEpisodeRow("search", p.listed.episodes, it.i)
 					}
 				case searchLine:
 					res, kind, from := p.listed, it.key, it.i*it.cols
@@ -301,8 +319,14 @@ func (s *Shell) searchPage(r route) {
 // a binding: it starts fetches and writes the page's own state, and leaves
 // what it has to say (Enter's top result, a failure) to its caller.
 func (s *Shell) searchDrive(p *searchState) (changed bool) {
-	trimmed := strings.TrimSpace(p.query)
-	loading := s.runSearch(p, trimmed)
+	trimmed := linkQuery(p.query)
+	link, linked := s.linkOf(trimmed)
+	loading := false
+	if linked {
+		// A link is opened, not searched for.
+		trimmed = ""
+	}
+	loading = s.runSearch(p, trimmed)
 	// The skeleton is only the first wait: once results are on screen they
 	// stay while the next query loads.
 	showSkeleton := utf16Len(trimmed) >= 2 && loading && !p.have
@@ -315,6 +339,12 @@ func (s *Shell) searchDrive(p *searchState) (changed bool) {
 	// Nor does it outlive the page being left (searchPage).
 	switch {
 	case !p.enter:
+	case linked && p.focused:
+		// The page opens it (searchPage), once it is known what it is.
+		if link.done {
+			p.enter = false
+			p.fired++
+		}
 	case !p.focused || utf16Len(trimmed) < 2:
 		p.enter = false
 	case p.have && !loading && p.of == trimmed:
@@ -338,9 +368,11 @@ func (s *Shell) searchDrive(p *searchState) (changed bool) {
 		loadingMore bool
 	)
 	switch {
+	case linked:
+		tail = &searchItem{key: "link:" + link.sig()}
 	case trimmed == "":
 		tail = &searchItem{key: "empty"}
-	case showSkeleton && (p.kind == "track" || p.kind == searchAll):
+	case showSkeleton && (searchInRows(p.kind) || p.kind == searchAll):
 		tail = &searchItem{key: "skeleton"}
 	case showSkeleton:
 		tail = &searchItem{key: "skeleton-grid:" + p.kind, cols: cols}
@@ -359,6 +391,10 @@ func (s *Shell) searchDrive(p *searchState) (changed bool) {
 		case p.kind == "track":
 			for i := range res.tracks {
 				items = append(items, searchItem{part: searchTrack, key: res.tracks[i].URI, i: i})
+			}
+		case p.kind == "episode":
+			for i := range res.episodes {
+				items = append(items, searchItem{part: searchEpisode, key: res.episodes[i].URI, i: i})
 			}
 		default:
 			// The cards carry their own click, hint and menu, as
@@ -410,9 +446,11 @@ func (s *Shell) searchMore(p *searchState) {
 func (s *Shell) searchTail(p *searchState, it searchItem) {
 	kind := p.kind
 	switch {
+	case strings.HasPrefix(it.key, "link:"):
+		s.searchLink(linkQuery(p.query))
 	case it.key == "empty":
 		s.emptyState("search", thinIcon("search", 1.25), 40, "Search Spotify",
-			"Find tracks, albums, artists, or playlists. Results update as you type.", nil)
+			"Find music and podcasts, or paste a link. Results update as you type.", nil)
 	case it.key == "skeleton":
 		ui.Column().Key("skeleton").Style(style.Width(style.Fill)).Children(func() { s.skeletonRows(6) })
 	case strings.HasPrefix(it.key, "skeleton-grid:"):
@@ -421,9 +459,9 @@ func (s *Shell) searchTail(p *searchState, it searchItem) {
 		res := p.results
 		s.searchAllView(p, &res, p.of)
 	case strings.HasPrefix(it.key, "none:"):
-		s.noResults(kind+"s", p.of)
+		s.noResults(searchNouns[kind], p.of)
 	case strings.HasPrefix(it.key, "more:"):
-		if kind == "track" {
+		if searchInRows(kind) {
 			s.skeletonRows(2)
 		} else {
 			s.skeletonGrid(it.cols, it.cols, kind == "artist")
@@ -503,7 +541,7 @@ func (s *Shell) searchHead(p *searchState, query *ui.Signal[string], autoFocus b
 	ui.Column().Style(style.Dynamic(bind(s, func() style.Attr { return style.Margin(0, 0, 24-p.gap, 0) })), style.Width(style.Fill)).Children(func() {
 		text2XL.on(ui.Text("Search")).Style(style.FontWeight(300), style.Margin(0, 0, 16, 0))
 		field = s.searchField(p, query, autoFocus)
-		ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Margin(16, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.Margin(16, 0, 0, 0)).Children(func() {
 			for _, t := range searchTabs {
 				s.searchTabButton(p, t[0], t[1])
 			}
@@ -525,7 +563,7 @@ func (s *Shell) searchField(p *searchState, query *ui.Signal[string], autoFocus 
 		style.FocusWithin(style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))),
 		style.Padding(0, 12, 0, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Icon(icon("search")).Style(style.FontSize(16), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.NoShrink(true))
-		in := ui.TextInput(query).Placeholder("Artists, albums, tracks, playlists…")
+		in := ui.TextInput(query).Placeholder("Artists, albums, tracks, podcasts…")
 		in.OnChange(s.act(func() {
 			p.query = query.Peek()
 			p.typedAt = c.Now()

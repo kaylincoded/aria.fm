@@ -230,12 +230,10 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 						// centers on, as the palette's track rows do; the
 						// album column below deliberately leaves only the
 						// first (aria.fm-i24e.19.23).
-						s.hintAlbum(&t.Album)
-						s.hintFocusTrack(t.Album.ID, t.URI)
-						s.navAlbum(t.Album.ID)
+						s.openTrack(t)
 					}))
 					s.onRightClick(b, menu)
-					s.whileHovered(b, func() { s.warmAlbum(t.Album.ID) })
+					s.whileHovered(b, func() { s.warmTrack(t) })
 					b.Children(func() {
 						s.rowTitle(t.Name, o, titleInk, true)
 					})
@@ -259,14 +257,9 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				// the heart and the duration (aria.fm-i24e.19.14).
 				b := ui.ButtonBase().Key("album").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Album.Name)
 				o.pointerOnly(b)
-				b.OnClick(s.act(func() {
-					if t.Album.ID != "" {
-						s.hintAlbum(&t.Album)
-					}
-					s.navAlbum(t.Album.ID)
-				}))
+				b.OnClick(s.act(func() { s.openTrackAlbum(t) }))
 				s.onRightClick(b, menu)
-				s.whileHovered(b, func() { s.warmAlbum(t.Album.ID) })
+				s.whileHovered(b, func() { s.warmTrackAlbum(t) })
 				b.Children(func() {
 					ui.DynamicOn(muted, func(ink style.Color) {
 						textXS.on(emph(t.Album.Name, o.highlight, ink, true)).Style(style.SingleLine(true), style.MinWidth(0),
@@ -277,7 +270,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 		}
 		// A right-click on the row's own buttons is the row's, as the
 		// contextmenu event bubbles to it (aria.fm-i24e.19.48).
-		s.onRightClick(o.pointerOnly(s.likeButton("like", t.ID, 14, 6)), menu)
+		s.onRightClick(o.pointerOnly(s.trackHeart("like", t, 14, 6)), menu)
 		if fit.queue {
 			// Shown as the row is hovered, and while the keyboard is on it
 			// (aria.fm-upc2).
@@ -643,10 +636,7 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 					for _, fn := range own {
 						fn(b)
 					}
-					b.OnClick(s.act(func() {
-						s.hintArtist(a)
-						s.navArtist(a.ID)
-					}))
+					b.OnClick(s.act(func() { s.openArtist(a) }))
 					if menu != nil {
 						s.onRightClick(b, func(at ui.Point) { menu(at, a) })
 					}
@@ -745,35 +735,57 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 	return artistsFit{shown, tail}
 }
 
-// likeButton is LikeButton.tsx: the heart, filled in the brand color when
-// the track is in Liked Songs, known through the library set. The glyph,
-// its ink and the label follow the set as bindings. It returns the button,
-// for the caller whose right-click it is.
-func (s *Shell) likeButton(key, trackID string, size, pad float32) ui.Element {
+// trackHeart is t's heart: an episode is kept with the listener's episodes,
+// a song in Liked Songs.
+func (s *Shell) trackHeart(key string, t *types.Track, size, pad float32) ui.Element {
+	return s.saveHeart(key, likeKind(t), t.ID, size, pad)
+}
+
+// likeKind is where a track is kept.
+func likeKind(t *types.Track) libKind {
+	if t.IsEpisode() {
+		return libEpisode
+	}
+	return libTrack
+}
+
+// saveHeart is LikeButton.tsx: the heart, filled in the brand color when
+// what it stands by is in the listener's library, known through the library
+// set. The glyph, its ink and the label follow the set as bindings. It
+// returns the button, for the caller whose right-click it is.
+func (s *Shell) saveHeart(key string, kind libKind, id string, size, pad float32) ui.Element {
 	k := &s.k
 	// LikeButton's effect: ask whether the track is saved as the heart
 	// mounts, and again whenever its state goes unknown under it (a
 	// failed check, invalidateSaved), under the asker it mounted under
 	// (aria.fm-gt8g).
 	asker := s.asker
-	ui.Watch(s.when(func() bool { _, known := s.isSaved(libTrack, trackID); return known }), func(known, _ bool) {
+	ui.Watch(s.when(func() bool { _, known := s.isSaved(kind, id); return known }), func(known, _ bool) {
 		if known {
 			return
 		}
 		defer s.asking(asker)()
-		s.ensureKnown(libTrack, trackID)
+		s.ensureKnown(kind, id)
 	})
-	saved := s.when(func() bool { v, _ := s.isSaved(libTrack, trackID); return v })
+	saved := s.when(func() bool { v, _ := s.isSaved(kind, id); return v })
+	place, failMsg := "Liked Songs", "Could not update Liked Songs"
+	switch kind {
+	case libTrack:
+	case libEpisode:
+		place, failMsg = "your episodes", "Could not update your episodes"
+	default:
+		place, failMsg = "your library", "Could not update library"
+	}
 	label := func() string {
 		if saved() {
-			return "Remove from Liked Songs"
+			return "Remove from " + place
 		}
-		return "Save to Liked Songs"
+		return "Save to " + place
 	}
 	// A heart is a control you operate, so it springs (CONTROL_SPRING).
 	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.NoShrink(true), controlSpring()).Label(label).Tooltip(label).KeepFocus()
 	b.OnClick(s.act(func() {
-		s.toggleSaved(libTrack, trackID, "Could not update Liked Songs")
+		s.toggleSaved(kind, id, failMsg)
 	}))
 	b.Children(func() {
 		ui.Icon(func() *ui.SVG {

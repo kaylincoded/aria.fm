@@ -75,6 +75,20 @@ type Backend interface {
 	SetAllowExplicit(on bool) error
 	GetStation(seedURI string) (*types.StationView, error)
 	GetTrackCredits(trackURI string) (*types.TrackCredits, error)
+	// Podcasts and episodes (aria.fm-4ppe). kind is "show" or "episode".
+	GetShow(id string) (*types.Show, error)
+	GetShowEpisodes(id string, limit, offset int) (*types.EpisodesPage, error)
+	GetLockedEpisodes(showID string, limit, offset int) ([]string, error)
+	GetEpisode(id string) (*types.Episode, error)
+	EpisodesInProgress() ([]types.Episode, error)
+	GetSavedShowsAll() ([]types.Show, error)
+	GetSavedEpisodesAll() ([]types.Episode, error)
+	CheckSpoken(kind string, ids []string) ([]bool, error)
+	SaveSpoken(kind string, ids []string) error
+	RemoveSpoken(kind string, ids []string) error
+	// SetLibraryTabHidden takes a tab off the Library page.
+	SetLibraryTabHidden(tab string, hidden bool) error
+	GetTrack(id string) (*types.Track, error)
 	GetVersion() string
 	GetWhatsNew() *whatsnew.Notes
 	HasMediaControls() bool
