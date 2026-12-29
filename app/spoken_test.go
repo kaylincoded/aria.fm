@@ -152,3 +152,67 @@ func TestEpisodesInProgressAreTheUnfinishedOnesLastHeardFirst(t *testing.T) {
 		t.Errorf("with b for subscribers = %+v, want a alone", got)
 	}
 }
+
+// Clear progress (aria.fm-4ppe.6).
+func TestClearedProgressStaysCleared(t *testing.T) {
+	f := newFakeAPI().returns("GetEpisode", episode("a", nil))
+	a, st := catApp(t, f)
+	under := func(a *App) int { es, _ := a.EpisodesInProgress(); return len(es) }
+	placed := func(a *App, service *types.ResumePoint) *types.Episode {
+		e := episode("a", service)
+		a.placeEpisode(e)
+		return e
+	}
+	placed(a, &types.ResumePoint{PositionMs: 100_000})
+	a.observePlayback(heard(episode("a", nil), 600_000))
+	if under(a) != 1 {
+		t.Fatal("setup: the episode is not under way")
+	}
+	if err := a.ClearEpisodeProgress("a", 600_000); err != nil {
+		t.Fatal(err)
+	}
+	if e := placed(a, &types.ResumePoint{PositionMs: 100_000}); under(a) != 0 || e.PositionMs() != 0 || e.Played() {
+		t.Errorf("cleared, it is at %+v with %d under way", e.ResumePoint, under(a))
+	}
+	paused := heard(episode("a", nil), 600_400)
+	paused.IsPlaying = false
+	a.observePlayback(paused)
+	if under(a) != 0 {
+		t.Error("the player paused where it was cleared brought it back")
+	}
+	if e := placed(a, &types.ResumePoint{PositionMs: 598_000}); under(a) != 0 || e.PositionMs() != 0 {
+		t.Errorf("the service hearing late of what was cleared brought it back at %d", e.PositionMs())
+	}
+	again := &App{ctx: context.Background(), api: f, metaStore: st}
+	again.noteEpisode(paused)
+	if e, _ := again.GetEpisode("a"); under(again) != 0 || e.PositionMs() != 0 {
+		t.Errorf("a restart brought it back at %d", e.PositionMs())
+	}
+	if e := placed(a, &types.ResumePoint{PositionMs: 900_000}); e.PositionMs() != 900_000 {
+		t.Errorf("played on in another app: %d, want its 900000", e.PositionMs())
+	}
+}
+
+func TestClearedProgressCountsAnewAndComesBack(t *testing.T) {
+	a, _ := catApp(t, newFakeAPI())
+	at := func() int {
+		e := episode("a", nil)
+		a.placeEpisode(e)
+		return e.PositionMs()
+	}
+	a.observePlayback(heard(episode("a", nil), 600_000))
+	if err := a.ClearEpisodeProgress("a", 600_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RestoreEpisodeProgress("a"); err != nil || at() != 600_000 {
+		t.Errorf("put back, it is at %d (%v), want 600000", at(), err)
+	}
+	if es, _ := a.EpisodesInProgress(); len(es) != 1 {
+		t.Errorf("put back, %d are under way, want 1", len(es))
+	}
+	_ = a.ClearEpisodeProgress("a", 600_000)
+	a.observePlayback(heard(episode("a", nil), 20_000))
+	if at() != 20_000 {
+		t.Errorf("played again from the start, it is at %d, want 20000", at())
+	}
+}

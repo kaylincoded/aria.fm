@@ -81,6 +81,8 @@ type Backend interface {
 	GetLockedEpisodes(showID string, limit, offset int) ([]string, error)
 	GetEpisode(id string) (*types.Episode, error)
 	EpisodesInProgress() ([]types.Episode, error)
+	ClearEpisodeProgress(id string, at int) error
+	RestoreEpisodeProgress(id string) error
 	GetSavedShowsAll() ([]types.Show, error)
 	GetSavedEpisodesAll() ([]types.Episode, error)
 	CheckSpoken(kind string, ids []string) ([]bool, error)

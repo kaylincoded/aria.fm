@@ -127,6 +127,19 @@ func (f *fixture) EpisodesInProgress() ([]types.Episode, error) {
 	return []types.Episode{e}, nil
 }
 
+func (f *fixture) ClearEpisodeProgress(id string, at int) error {
+	f.record(fmt.Sprintf("clear-progress:%s:%d", id, at))
+	if f.failSet {
+		return errFixtureSet
+	}
+	return nil
+}
+
+func (f *fixture) RestoreEpisodeProgress(id string) error {
+	f.record("restore-progress:" + id)
+	return nil
+}
+
 func (f *fixture) GetSavedShowsAll() ([]types.Show, error) {
 	if f.noSpoken {
 		return nil, nil

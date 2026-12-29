@@ -29,7 +29,16 @@ type episodePlace struct {
 	// Track is the episode as the player had it, which lists the ones under
 	// way without asking the service for each.
 	Track *types.Track `json:"track,omitempty"`
+	// ClearedAt is where the listener was when they cleared their progress,
+	// 0 when they have not since they last played it. A player paused there
+	// still says so, and the service can hear of it late: neither is the
+	// episode being played again.
+	ClearedAt int `json:"clearedAt,omitempty"`
 }
+
+// clearedSlack is how far from ClearedAt still counts as there: a poll can
+// run a moment behind the pause.
+const clearedSlack = 3000
 
 // episodeProgress is guarded by its own lock, since a place is written to
 // disk under it.
@@ -62,6 +71,12 @@ func (a *App) noteEpisode(ps *types.PlaybackState) {
 	if place.Track == nil {
 		t := *it
 		place.Track = &t
+	}
+	if at := place.ClearedAt; at > 0 {
+		if d := ps.ProgressMs - at; d > -clearedSlack && d < clearedSlack {
+			return
+		}
+		place.ClearedAt = 0
 	}
 	was := place.Point
 	place.Point = types.ResumePoint{PositionMs: ps.ProgressMs}
@@ -120,7 +135,14 @@ func (a *App) placeEpisode(e *types.Episode) {
 			// Not known when the place was taken: from here on it is.
 			place.Service = &types.ResumePoint{FullyPlayed: at.FullyPlayed, PositionMs: at.PositionMs}
 			a.cacheEntity("episode_progress", e.ID, e.Name, place)
+		case place.ClearedAt > 0 && !at.FullyPlayed && at.PositionMs < place.ClearedAt+clearedSlack:
+			// What was cleared, reaching the service late.
+			if *place.Service != *at {
+				place.Service = &types.ResumePoint{PositionMs: at.PositionMs}
+				a.cacheEntity("episode_progress", e.ID, e.Name, place)
+			}
 		case *place.Service != *at:
+			place.ClearedAt = 0
 			// Played somewhere else since.
 			place.Point, place.Service = *at, &types.ResumePoint{FullyPlayed: at.FullyPlayed, PositionMs: at.PositionMs}
 			a.cacheEntity("episode_progress", e.ID, e.Name, place)
@@ -131,6 +153,53 @@ func (a *App) placeEpisode(e *types.Episode) {
 		at := place.Point
 		e.ResumePoint = &at
 	}
+}
+
+// ClearEpisodeProgress forgets how far the listener got in an episode, at
+// being where that was. It is forgotten on this computer: the service's Web
+// API has no way to set its own resume point.
+func (a *App) ClearEpisodeProgress(id string, at int) error {
+	return a.setEpisodeProgress(id, func(place *episodePlace) {
+		place.Point, place.ClearedAt = types.ResumePoint{}, max(at, 1)
+	})
+}
+
+// RestoreEpisodeProgress puts back what ClearEpisodeProgress forgot.
+func (a *App) RestoreEpisodeProgress(id string) error {
+	return a.setEpisodeProgress(id, func(place *episodePlace) {
+		if place.ClearedAt > 0 {
+			place.Point, place.ClearedAt = types.ResumePoint{PositionMs: place.ClearedAt}, 0
+		}
+	})
+}
+
+func (a *App) setEpisodeProgress(id string, set func(*episodePlace)) error {
+	p := &a.episodes
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := episodePlace{}
+	if place := a.placeLocked(id); place != nil {
+		next = *place
+	}
+	if at, ok := p.service[id]; ok {
+		next.Service = &at
+	}
+	set(&next)
+	if a.metaStore != nil {
+		data, err := json.Marshal(&next)
+		if err != nil {
+			return err
+		}
+		name := ""
+		if next.Track != nil {
+			name = next.Track.Name
+		}
+		if err := a.metaStore.PutEntity("episode_progress", id, name, string(data)); err != nil {
+			return err
+		}
+	}
+	p.places[id] = &next
+	return nil
 }
 
 // episodesUnderWay is the most episodes EpisodesInProgress gives.

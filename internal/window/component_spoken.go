@@ -1,6 +1,7 @@
 package window
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -151,6 +152,59 @@ func (s *Shell) heard() map[string]episodeAt {
 	return *featureState(s, "episodes-heard", func() *map[string]episodeAt { return &map[string]episodeAt{} })
 }
 
+// heardHere is the episodes heard in this window, the last one first. The
+// list of those under way is read once, and an episode started since stays
+// in it when something else plays (aria.fm-4ppe.6).
+func (s *Shell) heardHere() *[]types.Episode {
+	return featureState(s, "episodes-heard-here", func() *[]types.Episode { return &[]types.Episode{} })
+}
+
+// clearedSlack is how far from where an episode's progress was cleared still
+// counts as there, as the backend has it.
+const clearedSlack = 3000
+
+// cleared is where the listener was in the episodes whose progress they
+// cleared, until they play them again (aria.fm-4ppe): a player paused there
+// is not the episode being heard.
+func (s *Shell) cleared() map[string]int {
+	return *featureState(s, "episodes-cleared", func() *map[string]int { return &map[string]int{} })
+}
+
+// clearProgress forgets how far the listener got in e.
+func (s *Shell) clearProgress(e *types.Episode) {
+	const failMsg = "Could not clear your progress"
+	id, at := e.ID, s.placeOf(e)
+	was, had := s.heard()[id]
+	s.heard()[id], s.cleared()[id] = episodeAt{}, at.ms
+	// Played since: there is nothing to put back.
+	putBack := func() bool {
+		if _, still := s.cleared()[id]; !still {
+			return false
+		}
+		delete(s.cleared(), id)
+		if s.heard()[id] = was; !had {
+			delete(s.heard(), id)
+		}
+		return true
+	}
+	background(func() {
+		err := s.b.ClearEpisodeProgress(id, at.ms)
+		s.update(func() {
+			if err != nil {
+				logQuiet("clear-progress", err)
+				putBack()
+				s.toast(failMsg, toastError, "")
+				return
+			}
+			s.toastAction("Cleared your progress in "+quoted(e.Name)+".", toastInfo, "", "Undo", func() {
+				if putBack() {
+					s.do("restore-progress", "Could not put your progress back", func() error { return s.b.RestoreEpisodeProgress(id) })
+				}
+			})
+		})
+	})
+}
+
 // noteHeard takes the place of the episode playing. housekeep runs it after
 // every write, so it writes fields and never touches.
 func (s *Shell) noteHeard() {
@@ -163,7 +217,17 @@ func (s *Shell) noteHeard() {
 	if ms < 1000 {
 		return
 	}
+	if at, ok := s.cleared()[t.ID]; ok {
+		if d := ms - at; d > -clearedSlack && d < clearedSlack {
+			return
+		}
+		delete(s.cleared(), t.ID)
+	}
 	s.heard()[t.ID] = placeAt(ms, t.DurationMs)
+	if here := s.heardHere(); len(*here) == 0 || (*here)[0].ID != t.ID {
+		rest := slices.DeleteFunc(slices.Clone(*here), func(e types.Episode) bool { return e.ID == t.ID })
+		*here = append([]types.Episode{types.EpisodeOf(t)}, rest...)
+	}
 }
 
 func placeAt(ms, dur int) episodeAt {
@@ -193,19 +257,17 @@ func (at episodeAt) frac(dur int) float32 {
 // first, with what has been heard since they were read.
 func (s *Shell) episodesUnderWay() ([]types.Episode, bool) {
 	all, done, _ := load(s, underWayKey, func(b Backend) ([]types.Episode, error) { return b.EpisodesInProgress() })
-	out := make([]types.Episode, 0, len(all)+1)
-	if t := s.st.track; t != nil && t.IsEpisode() {
-		// The one in the player is under way, whether or not it was when
-		// the list was read.
-		if at, ok := s.heard()[t.ID]; ok && !at.played {
-			out = append(out, types.EpisodeOf(t))
+	here := *s.heardHere()
+	out := make([]types.Episode, 0, len(here)+len(all))
+	seen := map[string]bool{}
+	for _, es := range [][]types.Episode{here, all} {
+		for i := range es {
+			if at := s.placeOf(&es[i]); seen[es[i].ID] || at.played || at.ms == 0 {
+				continue
+			}
+			seen[es[i].ID] = true
+			out = append(out, es[i])
 		}
-	}
-	for i := range all {
-		if len(out) > 0 && out[0].ID == all[i].ID || s.placeOf(&all[i]).played {
-			continue
-		}
-		out = append(out, all[i])
 	}
 	return out, done
 }
@@ -221,7 +283,9 @@ func (s *Shell) episodeBlocked(e *types.Episode) string {
 // playEpisode plays e from where the listener left it, or stops it when it
 // is the one playing. It plays in its podcast, so the next one follows.
 func (s *Shell) playEpisode(e *types.Episode) {
-	if s.playingURI() == e.URI {
+	// Paused where its progress was cleared, it starts over.
+	_, cleared := s.cleared()[e.ID]
+	if s.playingURI() == e.URI && !cleared {
 		s.togglePlay()
 		return
 	}
@@ -242,7 +306,7 @@ func (s *Shell) playEpisodeAt(e *types.Episode, ms int) {
 	s.askedTrack = &t
 	// Not heard from here on until the player says so: a place noted before
 	// would hold the row at its end.
-	if ms == 0 {
+	if _, cleared := s.cleared()[e.ID]; ms == 0 && !cleared {
 		delete(s.heard(), e.ID)
 	}
 	req := types.PlayRequest{URIs: []string{e.URI}, PositionMs: ms}
@@ -291,6 +355,10 @@ func (s *Shell) episodeMenu(e *types.Episode) []menuItem {
 		{label: label, check: saved, onSelect: func() { s.saveOrRemove(libEpisode, e.ID, e.Name) }},
 		s.addToPlaylistItem(e.URI),
 		{label: "Add to queue", disabled: closed, onSelect: func() { s.queueEpisode(e) }},
+	}
+	if at := s.placeOf(e); e.ID != "" && at.ms > 0 && !at.played {
+		// One playing is getting further as it is cleared.
+		items = append(items, menuItem{label: "Clear progress", disabled: s.st.playing && s.playingURI() == e.URI, onSelect: func() { s.clearProgress(e) }})
 	}
 	if p := e.Show; p != nil && p.ID != "" {
 		items = append(items, menuSep(), menuItem{label: "Go to podcast", onSelect: func() { s.openShow(p) }})
