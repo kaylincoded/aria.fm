@@ -405,7 +405,7 @@ func hydrateAlbumTracks(items []types.Track, parent *types.Album) {
 // there is no active playback context.
 func (c *Client) GetPlaybackState(ctx context.Context) (*types.PlaybackState, error) {
 	var ps types.PlaybackState
-	status, err := c.doRaw(ctx, http.MethodGet, "/v1/me/player", nil, &ps)
+	status, err := c.doRaw(ctx, http.MethodGet, "/v1/me/player?additional_types=track,episode", nil, &ps)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +445,7 @@ func (c *Client) GetCurrentlyPlaying(ctx context.Context) (*types.Track, error) 
 	var resp struct {
 		Item *types.Track `json:"item"`
 	}
-	status, err := c.doRaw(ctx, http.MethodGet, "/v1/me/player/currently-playing", nil, &resp)
+	status, err := c.doRaw(ctx, http.MethodGet, "/v1/me/player/currently-playing?additional_types=track,episode", nil, &resp)
 	if err != nil {
 		return nil, err
 	}
@@ -845,11 +845,12 @@ func clampPlaylistLimit(l int) int {
 // opaque 400 from Spotify.
 var validSearchKinds = map[string]struct{}{
 	"track": {}, "album": {}, "artist": {}, "playlist": {},
-	"show": {}, "episode": {}, "audiobook": {},
+	"show": {}, "episode": {},
 }
 
 // Search queries Spotify's catalog. kinds is the list of "type" values
-// (track, album, artist, playlist). Empty kinds defaults to all four.
+// (track, album, artist, playlist, show, episode). Empty kinds
+// defaults to the first four.
 // Returns sub-pages only for the kinds requested.
 func (c *Client) Search(ctx context.Context, query string, kinds []string, limit, offset int) (*types.SearchResults, error) {
 	q := strings.TrimSpace(query)
@@ -922,6 +923,12 @@ func (c *Client) Search(ctx context.Context, query string, kinds []string, limit
 		if p := first.Playlists; p != nil && p.Next == "" && len(p.Items) >= limit {
 			p.Next = more
 		}
+		if p := first.Shows; p != nil && p.Next == "" && len(p.Items) >= limit {
+			p.Next = more
+		}
+		if p := first.Episodes; p != nil && p.Next == "" && len(p.Items) >= limit {
+			p.Next = more
+		}
 	}
 	compactSearchResults(first)
 	return first, nil
@@ -939,7 +946,9 @@ func searchFilled(sr *types.SearchResults, n int) bool {
 	return sr.Tracks != nil && len(sr.Tracks.Items) >= n ||
 		sr.Albums != nil && len(sr.Albums.Items) >= n ||
 		sr.Artists != nil && len(sr.Artists.Items) >= n ||
-		sr.Playlists != nil && len(sr.Playlists.Items) >= n
+		sr.Playlists != nil && len(sr.Playlists.Items) >= n ||
+		sr.Shows != nil && len(sr.Shows.Items) >= n ||
+		sr.Episodes != nil && len(sr.Episodes.Items) >= n
 }
 
 // joinSearchResults adds the page that follows into's, so into reads as the
@@ -955,6 +964,12 @@ func joinSearchResults(into, page *types.SearchResults) {
 		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
 	}
 	if a, b := into.Playlists, page.Playlists; a != nil && b != nil {
+		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
+	}
+	if a, b := into.Shows, page.Shows; a != nil && b != nil {
+		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
+	}
+	if a, b := into.Episodes, page.Episodes; a != nil && b != nil {
 		a.Items, a.Limit, a.Next, a.Total = append(a.Items, b.Items...), a.Limit+b.Limit, b.Next, max(a.Total, b.Total)
 	}
 }
@@ -979,6 +994,12 @@ func compactSearchResults(sr *types.SearchResults) {
 	}
 	if sr.Playlists != nil {
 		sr.Playlists.Items = filterByID(sr.Playlists.Items, func(p types.Playlist) string { return p.ID })
+	}
+	if sr.Shows != nil {
+		sr.Shows.Items = filterByID(sr.Shows.Items, func(p types.Show) string { return p.ID })
+	}
+	if sr.Episodes != nil {
+		sr.Episodes.Items = filterByID(sr.Episodes.Items, func(p types.Episode) string { return p.ID })
 	}
 }
 

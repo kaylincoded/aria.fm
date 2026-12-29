@@ -68,6 +68,7 @@ func (a *App) observePlayback(ps *types.PlaybackState) {
 	if ps == nil {
 		return
 	}
+	a.noteEpisode(ps)
 	a.historyMu.Lock()
 	defer a.historyMu.Unlock()
 	if a.playTracker == nil {
@@ -87,7 +88,8 @@ func (a *App) observePlayback(ps *types.PlaybackState) {
 		Shuffle:    ps.ShuffleState,
 		AtUnixMs:   a.now().UnixMilli(),
 	}
-	if it := ps.Item; it != nil {
+	// An episode is no song, and the play log and Stats are of songs.
+	if it := ps.Item; it != nil && !it.IsEpisode() {
 		snap.TrackRef = it.URI
 		snap.TrackName = it.Name
 		snap.AlbumRef = it.Album.URI

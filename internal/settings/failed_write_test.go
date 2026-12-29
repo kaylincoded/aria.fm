@@ -183,7 +183,7 @@ func TestSettingsCopyIsDeep(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(Settings{}), "Settings")
-	if want := []string{"Settings.Audio.EQ.Gains", "Settings.Audio.EQCurves"}; !reflect.DeepEqual(refs, want) {
+	if want := []string{"Settings.Audio.EQ.Gains", "Settings.Audio.EQCurves", "Settings.UI.HiddenLibraryTabs"}; !reflect.DeepEqual(refs, want) {
 		t.Errorf("Settings shares %v between copies; detached clones %v", refs, want)
 	}
 }

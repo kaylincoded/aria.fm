@@ -59,7 +59,7 @@ func TestParkedAddIsCountedAsUserQueued(t *testing.T) {
 // so this branch is reachable without a live session.
 func TestParkQueueAddRejectsNonTrackURI(t *testing.T) {
 	a := &App{}
-	for _, uri := range []string{"", "spotify:episode:xyz", "spotify:track:"} {
+	for _, uri := range []string{"", "spotify:album:xyz", "spotify:episode:", "spotify:track:"} {
 		err := a.parkQueueAdd(uri)
 		if err == nil {
 			t.Errorf("parkQueueAdd(%q) = nil, want an error naming the problem", uri)

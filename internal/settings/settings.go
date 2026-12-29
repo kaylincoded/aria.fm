@@ -116,7 +116,14 @@ type UISettings struct {
 	// aria.fm-0hrx.22). On unless switched off: false is a real setting,
 	// so only an absent key gets the default.
 	MediaControls bool `json:"media_controls"`
+	// HiddenLibraryTabs are the Library's tabs the listener took off its
+	// page (Preferences > Library, aria.fm-4ppe.4), by LibraryTabs' names.
+	// A name this build doesn't know is kept: a newer one wrote it.
+	HiddenLibraryTabs []string `json:"hidden_library_tabs,omitempty"`
 }
+
+// LibraryTabs are the Library's tabs, in the order the page shows them.
+var LibraryTabs = []string{"songs", "albums", "artists", "playlists", "podcasts"}
 
 // UpdateSettings holds self-update preferences.
 //
@@ -401,15 +408,16 @@ func (s *Store) Get() Settings {
 }
 
 // detached returns v with every reference in it cloned, so the result and v
-// can be written independently. Settings has two (TestSettingsCopyIsDeep
-// fails when it gains another): the EQ's gains, and the curves kept by
-// name with the gains of each.
+// can be written independently. Settings has three (TestSettingsCopyIsDeep
+// fails when it gains another): the EQ's gains, the curves kept by name
+// with the gains of each, and the Library's hidden tabs.
 func detached(v Settings) Settings {
 	v.Audio.EQ.Gains = slices.Clone(v.Audio.EQ.Gains)
 	v.Audio.EQCurves = slices.Clone(v.Audio.EQCurves)
 	for i := range v.Audio.EQCurves {
 		v.Audio.EQCurves[i].Gains = slices.Clone(v.Audio.EQCurves[i].Gains)
 	}
+	v.UI.HiddenLibraryTabs = slices.Clone(v.UI.HiddenLibraryTabs)
 	return v
 }
 

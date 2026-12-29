@@ -72,6 +72,13 @@ func (a *App) contextName(ctx types.PlaybackContext, playing *types.Track) strin
 		if p, err := a.GetPlaylist(id); err == nil && p != nil {
 			return p.Name
 		}
+	case "show":
+		if playing != nil && playing.Album.URI == ctx.URI && playing.Album.Name != "" {
+			return playing.Album.Name
+		}
+		if sh, err := a.GetShow(id); err == nil && sh != nil {
+			return sh.Name
+		}
 	case "artist":
 		if ar, err := a.GetArtist(id); err == nil && ar != nil {
 			return ar.Name
