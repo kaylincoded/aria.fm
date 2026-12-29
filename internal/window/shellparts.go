@@ -34,6 +34,9 @@ type shellServices struct {
 	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
 	// keeps them for this run only.
 	uiPrefs *uiPrefs
+	// libLast is library.json, what the Library last had (library_last.go);
+	// nil as uiPrefs is.
+	libLast *libraryLast
 	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
 	// restartShell; nil where there is no shell to ask (canRestart false).
 	relaunch func()

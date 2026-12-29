@@ -48,6 +48,10 @@ type fixture struct {
 	holdPages chan struct{}
 	// holdUnderWay, when set, keeps the episodes under way the same way.
 	holdUnderWay chan struct{}
+	// holdShows, when set, keeps the followed podcasts the same way, and
+	// showsErr fails them.
+	holdShows chan struct{}
+	showsErr  error
 	// source is who installed this copy, for the update channel row.
 	source updater.InstallSource
 	// avatar is the account profile's images, in the provider's order.

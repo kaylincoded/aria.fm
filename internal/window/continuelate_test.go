@@ -118,14 +118,14 @@ func TestAnAlbumSavedShowsAtTheTopOfAlbums(t *testing.T) {
 	all, _ := peek[[]types.Album](s, "user:albums")
 	// Enough of them to scroll.
 	for i := range 40 {
-		all = append(all, types.Album{ID: "old-" + itoa(i), Name: "Old album " + itoa(i), URI: "spotify:album:old-" + itoa(i)})
+		all = append(all, types.Album{ID: "old-" + itoa(i), Name: "Old album " + itoa(i)})
 	}
 	poke(s, func() { s.cache["user:albums"].v = all })
 	settle(tt)
 	first := place(t, tt, all[0].Name)
 	next := []types.Album{}
 	for i := range s.pageColumns() {
-		next = append(next, types.Album{ID: "new-" + itoa(i), Name: "New album " + itoa(i), URI: "spotify:album:new-" + itoa(i)})
+		next = append(next, types.Album{ID: "new-" + itoa(i), Name: "New album " + itoa(i)})
 	}
 	poke(s, func() { s.cache["user:albums"].v = append(next, all...) })
 	settle(tt)

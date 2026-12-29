@@ -57,6 +57,8 @@ func (s *Shell) resetSession() {
 	// moves on, so that a failure is this session's and toasts over
 	// nobody (aria.fm-i24e.33).
 	s.saveEQ(s.prefs())
+	// The next account may follow no podcast.
+	s.keepPodcasts(false)
 	s.epoch++
 	// Everything fetched, the profile and the user id among it.
 	s.cache = map[string]*loaded{}

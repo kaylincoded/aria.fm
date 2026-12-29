@@ -27,7 +27,8 @@ var libTabLabels = map[string]string{
 // libTabPrefs is which tabs are off, seeded from the stored setting the
 // first time that lands, as explicitPrefs is; Preferences sets it after.
 // podcasts is whether any was followed when the list was last in: it stays
-// while the list is read again.
+// while the list is read again, and starts as the last run left it
+// (libraryLast).
 type libTabPrefs struct {
 	off           []string
 	set, podcasts bool
