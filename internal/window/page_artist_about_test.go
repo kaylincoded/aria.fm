@@ -306,3 +306,19 @@ func TestYourListeningGoesUnderTheFiguresWhereItDoesNotFit(t *testing.T) {
 		t.Errorf("the band %+v, its button %+v, the followers %+v", strip, button, lead)
 	}
 }
+
+// The tab in front is a light tint over the artist's picture, not a solid
+// ground: the Library's solid one was a black lozenge on it.
+func TestTheTabInFrontLetsThePictureThrough(t *testing.T) {
+	_, tt := aboutShell(t, 1280, 900, nil)
+	img, tab := tt.Image(), place(t, tt, "Music")
+	y := int(tab.Y + tab.H/2)
+	luma := func(x float32) int {
+		r, g, b, _ := img.At(int(x), y).RGBA()
+		return int(r>>8) + int(g>>8) + int(b>>8)
+	}
+	in, out := luma(tab.X+6), luma(tab.X-4)
+	if in <= out || in-out > 3*40 {
+		t.Errorf("the tab is %d over a picture of %d, want a little lighter", in, out)
+	}
+}

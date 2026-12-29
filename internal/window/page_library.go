@@ -249,6 +249,29 @@ func (s *Shell) tabButton(id, label string, q func() string) {
 // (aria.fm-gt8g).
 func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float32) ui.Element {
 	k := &s.k
+	return s.tabPillIn(key, label, on, tabInks{
+		ground: func() style.Color { return k.Secondary },
+		rest:   func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) },
+	}, width...)
+}
+
+// tabInks is what a tabPill is colored with: the ground behind the tab in
+// front, and the label of the others.
+type tabInks struct{ ground, rest func() style.Color }
+
+// heroTabPill is a tabPill over an artist's picture, which shows through
+// it: the Library's ground is solid, and over a picture it was a black
+// lozenge (aria.fm-9ry6, reported in-app).
+func (s *Shell) heroTabPill(key, label string, on func() bool) ui.Element {
+	k := &s.k
+	return s.tabPillIn(key, label, on, tabInks{
+		ground: func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) },
+		rest:   func() style.Color { return theme.WithAlpha(k.Foreground, 0.6) },
+	})
+}
+
+func (s *Shell) tabPillIn(key, label string, on func() bool, inks tabInks, width ...func() float32) ui.Element {
+	k := &s.k
 	w := func() float32 { return s.winW }
 	if len(width) > 0 && width[0] != nil {
 		w = width[0]
@@ -263,7 +286,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 		}),
 		style.Background(s.color(func() style.Color {
 			if on() {
-				return k.Secondary
+				return inks.ground()
 			}
 			return style.Transparent
 		}))).Label(label)
@@ -281,7 +304,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 				if on() {
 					return style.TextColor(k.Foreground)
 				}
-				return style.Of(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
+				return style.Of(style.TextColor(inks.rest()), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
 			})))
 	})
 	return b

@@ -40,7 +40,7 @@ const (
 	bioShort, bioSpare = 10, 3
 	// cityLine is a city's row.
 	cityLine = 25
-	// tabsH is the tabs' height, a tabPill's.
+	// tabsH is the tabs' height, a heroTabPill's.
 	tabsH = 24
 )
 
@@ -75,7 +75,7 @@ func (s *Shell) artistTabsRow(st *artistState, d *artistData) (artistRow, bool) 
 		}
 		row.Children(func() {
 			tab := func(key, label string, about bool) {
-				s.tabPill(key, label, s.when(func() bool { return st.about == about })).OnClick(s.act(func() { st.about = about }))
+				s.heroTabPill(key, label, s.when(func() bool { return st.about == about })).OnClick(s.act(func() { st.about = about }))
 			}
 			tab("artist-tab-music", "Music", false)
 			tab("artist-tab-about", "About", true)
