@@ -284,3 +284,39 @@ func (f *fakeAPI) FollowPlaylist(_ context.Context, playlistID string) error {
 func (f *fakeAPI) UnfollowPlaylist(_ context.Context, playlistID string) error {
 	return fakeErr(f, "UnfollowPlaylist", playlistID)
 }
+
+func (f *fakeAPI) GetShow(_ context.Context, id string) (*types.Show, error) {
+	return fakeRet[*types.Show](f, "GetShow", id)
+}
+
+func (f *fakeAPI) GetShowEpisodes(_ context.Context, id string, limit, offset int) (*types.EpisodesPage, error) {
+	return fakeRet[*types.EpisodesPage](f, "GetShowEpisodes", id, limit, offset)
+}
+
+func (f *fakeAPI) GetEpisode(_ context.Context, id string) (*types.Episode, error) {
+	return fakeRet[*types.Episode](f, "GetEpisode", id)
+}
+
+func (f *fakeAPI) GetSavedShowsAll(_ context.Context) ([]types.Show, error) {
+	return fakeRet[[]types.Show](f, "GetSavedShowsAll")
+}
+
+func (f *fakeAPI) GetSavedEpisodesAll(_ context.Context) ([]types.Episode, error) {
+	return fakeRet[[]types.Episode](f, "GetSavedEpisodesAll")
+}
+
+func (f *fakeAPI) GetSavedAudiobookIDs(_ context.Context) ([]string, error) {
+	return fakeRet[[]string](f, "GetSavedAudiobookIDs")
+}
+
+func (f *fakeAPI) CheckPodcasts(_ context.Context, kind string, ids []string) ([]bool, error) {
+	return fakeRet[[]bool](f, "CheckPodcasts", kind, ids)
+}
+
+func (f *fakeAPI) SavePodcasts(_ context.Context, kind string, ids []string) error {
+	return fakeErr(f, "SavePodcasts", kind, ids)
+}
+
+func (f *fakeAPI) RemovePodcasts(_ context.Context, kind string, ids []string) error {
+	return fakeErr(f, "RemovePodcasts", kind, ids)
+}

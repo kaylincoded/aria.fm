@@ -25,6 +25,8 @@ func (a *App) resolveAriaDeviceID() {
 		attempts = 10
 		delay    = 300 * time.Millisecond
 	)
+	a.resolvingDevice.Add(1)
+	defer a.resolvingDevice.Add(-1)
 	if id := a.pollAriaDevice(a.ctx, a.api, attempts, delay, nil); id != "" {
 		playbackLog.Info("resolveAriaDeviceID: cached", "device", connectDeviceName(), "id", id)
 		a.reconcilePlayback()
@@ -74,14 +76,35 @@ func (a *App) currentItemURI() string {
 	return a.lastTrackURI
 }
 
+// deviceWaitLimit is the longest waitForDevice waits for a session that is
+// still coming up.
+const deviceWaitLimit = 10 * time.Second
+
+// deviceComing reports whether this computer's id is on its way: the
+// session is connecting, or has connected and the id is being looked up.
+func (a *App) deviceComing() bool {
+	if a.resolvingDevice.Load() > 0 {
+		return true
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.sessionState == SessionConnecting
+}
+
 // waitForDevice blocks until ariaDeviceID is cached or timeout elapses.
 // The cache typically lands 300-900ms after connect. Returns "" on timeout
 // or context cancel.
+//
+// The timeout runs only while nothing is bringing the device: a play
+// pressed as the app opens waits for the connection, up to
+// deviceWaitLimit, and does not report a missing device a moment before it
+// arrives (aria.fm-se5c).
 func (a *App) waitForDevice(timeout time.Duration) string {
 	if id := a.deviceID(); id != "" {
 		return id
 	}
 	deadline := time.Now().Add(timeout)
+	limit := time.Now().Add(max(timeout, deviceWaitLimit))
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -92,7 +115,11 @@ func (a *App) waitForDevice(timeout time.Duration) string {
 			if id := a.deviceID(); id != "" {
 				return id
 			}
-			if !time.Now().Before(deadline) {
+			now := time.Now()
+			if a.deviceComing() {
+				deadline = now.Add(timeout)
+			}
+			if !now.Before(deadline) || !now.Before(limit) {
 				return ""
 			}
 		}

@@ -99,3 +99,21 @@ func sizeOf(t *testing.T, path string) int64 {
 	}
 	return info.Size()
 }
+
+// How far the listener got in an episode is not a copy of anything.
+func TestClearKeepsPlacesInEpisodes(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.PutEntity("episode_progress", "e", "Episode", `{"n":1}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.GetEntity("episode_progress", "e"); err != nil || !ok {
+		t.Errorf("the place went with the cache (ok=%v err=%v)", ok, err)
+	}
+}

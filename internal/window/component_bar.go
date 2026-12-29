@@ -105,7 +105,9 @@ func (s *Shell) nowPlayingBar() {
 			s.touch()
 		}
 	})
-	bar := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0),
+	// Over the side panels, which are made after it and end at its top edge:
+	// the seek handle stands a few pixels above that (aria.fm-hnz1).
+	bar := ui.Row().Style(style.ZIndex(1), style.NoShrink(true), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0),
 		style.Padding(bind(s, func() style.Edges {
 			p := at(s.winW >= bpMD, 16, 12)
 			return style.Pad(0, p, 0, p)
@@ -189,18 +191,26 @@ func (s *Shell) nowPlayingBar() {
 								})
 							})
 						})
-						album := s.text(func() string { return "Go to album " + last().Album.Name })
+						album := s.text(func() string {
+							if last().IsEpisode() {
+								return "Go to episode"
+							}
+							return "Go to album " + last().Album.Name
+						})
 						title := ui.ButtonBase().Key("bar-title").Group().Style(style.Justify(style.Start), style.MinWidth(0)).
 							Label(album).Tooltip(album)
 						title.OnClick(s.act(func() {
 							// hintAlbum(shownTrack.album): the page's header is
 							// there on its first frame (aria.fm-i24e.24).
 							t := last()
-							s.hintAlbum(&t.Album)
-							s.navAlbum(t.Album.ID)
+							if t.IsEpisode() {
+								s.openTrack(t)
+								return
+							}
+							s.openTrackAlbum(t)
 						}))
 						s.onRightClick(title, func(at ui.Point) { s.openTrackMenu(at, last()) })
-						s.whileHovered(title, func() { s.warmAlbum(last().Album.ID) })
+						s.whileHovered(title, func() { s.warmTrack(last()) })
 						title.Children(func() {
 							textSM.on(ui.Text(s.text(func() string { return last().Name }))).Style(style.SingleLine(true), style.MinWidth(0), style.GroupHover(style.Underline(true)))
 						})
@@ -215,7 +225,7 @@ func (s *Shell) nowPlayingBar() {
 						// span does (aria.fm-epux.4).
 						ui.Show(md, func() { s.keyCaps("bar-like-caps", scLikeCurrent) })
 						ui.DynamicOn(uri, func(string) {
-							s.likeButton("bar-like", ui.Untrack(last).ID, 16, 4)
+							s.trackHeart("bar-like", ui.Untrack(last), 16, 4)
 						})
 					})
 				})
@@ -289,14 +299,15 @@ func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 	k := &s.k
 	album := s.text(func() string { return last().Album.Name })
 	art := ui.ButtonBase().Key("bar-art").Style(style.Width(56), style.Height(56), style.NoShrink(true), style.Radius(roundSM), style.Overflow(style.Clip), barArt(idle)).
-		Label(s.text(func() string { return "Go to album " + album() })).Tooltip(album).Disabled(idle).DimDisabled(false)
-	art.OnClick(s.act(func() {
-		t := last()
-		s.hintAlbum(&t.Album)
-		s.navAlbum(t.Album.ID)
-	}))
+		Label(s.text(func() string {
+			if last().IsEpisode() {
+				return "Go to podcast " + album()
+			}
+			return "Go to album " + album()
+		})).Tooltip(album).Disabled(idle).DimDisabled(false)
+	art.OnClick(s.act(func() { s.openTrackAlbum(last()) }))
 	s.onRightClick(art, func(at ui.Point) { s.openAlbumMenu(at, &last().Album) })
-	s.whileHovered(art, func() { s.warmAlbum(last().Album.ID) })
+	s.whileHovered(art, func() { s.warmTrackAlbum(last()) })
 	cover := s.text(func() string { return artURL(last().Album.Images, "small") })
 	s.art.onScreenAt(cover)
 	bmp := bind(s, func() *ui.Bitmap { return s.art.get(cover()) })
@@ -319,13 +330,14 @@ func (s *Shell) barArtwork(last func() *types.Track, idle func() bool) {
 // until the devices (aria.fm-0hrx.5) and Now playing (aria.fm-0hrx.7)
 // buttons joined the time, queue, speaker and volume on the right. Lyrics
 // open from the Now playing panel and have no button in the bar
-// (aria.fm-0hrx.27), so the widest row the cell holds is the resting bar's
-// with another device playing: the devices button with the device's name
-// at its longest (138), the queue's, Now playing's, the speaker and the
-// slider, 8 apart, 344. The playing bar's row, with the time and the plain
-// devices button, needs 309 at the fixture's readout. 344 leaves the
-// transport its 192 with 40 to spare on each side at 1024.
-const barSideLG = 344
+// (aria.fm-0hrx.27), so the resting bar's widest row, with another device
+// playing, is the devices button with the device's name at its longest
+// (138), the queue's, Now playing's, the speaker and the slider, 8 apart,
+// 344. The playing bar's, with the plain devices button, is 309 at the
+// fixture's readout and 353 with the hours on both sides that a podcast's
+// has (aria.fm-4ppe.5). 356 leaves the transport its 192 with 28 to spare
+// on each side at 1024.
+const barSideLG = 356
 
 // barSideMD is the side cells' width from md to lg. It was w-56, 224,
 // until the devices and Now playing buttons joined the queue, speaker and
@@ -373,7 +385,9 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 	ui.Row().Style(style.Gap(func() float32 { return at(md(), 16, 8) }), style.Align(style.Center)).Children(func() {
 		// Every control here is one you operate, so every one of them
 		// wears lib/motion's CONTROL_SPRING (aria.fm-ahn).
-		ui.Show(md, func() {
+		episode := s.when(func() bool { t := m.shown(s).last; return t != nil && t.IsEpisode() })
+		ui.Show(func() bool { return md() && episode() }, func() { s.skipButton("skip-back", false, 22, 2, off) })
+		ui.Show(func() bool { return md() && !episode() }, func() {
 			ui.DynamicOn(bind(s, func() barToggle { return barToggle{on: m.shown(s).shuffle, off: off()} }), func(v barToggle) {
 				label := "Enable shuffle"
 				if v.on {
@@ -430,13 +444,15 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 			Disabled(off).Style(style.Opacity(dimmed), controlSpring()).OnClick(s.act(func() {
 			s.runQuiet("next", s.b.Next)
 		}))
-		ui.Show(md, func() {
+		ui.Show(func() bool { return md() && episode() }, func() { s.skipButton("skip-forward", true, 22, 2, off) })
+		ui.Show(func() bool { return md() && !episode() }, func() {
 			ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: m.shown(s).repeat, off: off()} }), func(v barToggle) {
 				s.toggle("repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 14, fixed(v.off)).Style(controlSpring()).OnClick(s.act(func() {
 					s.cycleRepeat()
 				}))
 			})
-		}, func() {
+		})
+		ui.Show(func() bool { return !md() }, func() {
 			ui.DynamicOn(s.when(func() bool { return s.moreOpen }), func(open bool) {
 				s.toggle("more", fixed("more-horizontal"), fixed("More controls"), fixed(open), 18, nil).Style(controlSpring()).OnClick(s.act(func() {
 					s.moreOpen = !s.moreOpen
@@ -450,28 +466,34 @@ func (s *Shell) transport(m *barMotion, md, idle, parked func() bool) {
 // can't seat inline.
 func (s *Shell) moreSheet(parked func() bool) {
 	k := &s.k
-	ui.ButtonBase().Key("more-catcher").Style(barFill).Label("Close").OnClick(s.act(func() {
+	// Both stand over the bar, by coming after it at its own ZIndex.
+	ui.ButtonBase().Key("more-catcher").Style(barFill, style.ZIndex(1)).Label("Close").OnClick(s.act(func() {
 		s.moreOpen = false
 	}))
-	ui.Column().Style(style.Position(style.Absolute), style.Right(8), style.Bottom(barH+8), style.Width(240), style.Padding(12), style.Gap(8), style.Radius(rounded),
+	ui.Column().Style(style.Position(style.Absolute), style.ZIndex(1), style.Right(8), style.Bottom(barH+8), style.Width(240), style.Padding(12), style.Gap(8), style.Radius(rounded),
 		style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
 		style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
 		ui.Row().Style(style.Justify(style.SpaceAround), style.Align(style.Center)).Children(func() {
 			// The sheet's buttons are p-2, not the transport's p-1: 32
 			// square around a 16px glyph (aria.fm-i24e.23).
-			ui.DynamicOn(bind(s, func() barToggle { return barToggle{on: s.st.shuffle, off: parked()} }), func(v barToggle) {
-				label := "Enable shuffle"
-				if v.on {
-					label = "Disable shuffle"
-				}
-				s.toggle("sheet-shuffle", fixed("shuffle"), fixed(label), fixed(v.on), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
-					s.setShuffle(!s.st.shuffle)
-				}))
+			episode := s.when(s.episodeOn)
+			ui.Show(episode, func() { s.skipButton("sheet-skip-back", false, 20, 6, parked) }, func() {
+				ui.DynamicOn(bind(s, func() barToggle { return barToggle{on: s.st.shuffle, off: parked()} }), func(v barToggle) {
+					label := "Enable shuffle"
+					if v.on {
+						label = "Disable shuffle"
+					}
+					s.toggle("sheet-shuffle", fixed("shuffle"), fixed(label), fixed(v.on), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
+						s.setShuffle(!s.st.shuffle)
+					}))
+				})
 			})
-			ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: s.st.repeat, off: parked()} }), func(v barToggle) {
-				s.toggle("sheet-repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
-					s.cycleRepeat()
-				}))
+			ui.Show(episode, func() { s.skipButton("sheet-skip-forward", true, 20, 6, parked) }, func() {
+				ui.DynamicOn(bind(s, func() barToggle { return barToggle{repeat: s.st.repeat, off: parked()} }), func(v barToggle) {
+					s.toggle("sheet-repeat", fixed(repeatGlyph(v.repeat)), fixed("Repeat "+orOff(v.repeat)), fixed(repeatOn(v.repeat)), 16, fixed(v.off)).Style(style.Padding(8)).OnClick(s.act(func() {
+						s.cycleRepeat()
+					}))
+				})
 			})
 			s.devicesButton("sheet-devices", 16, 8, func() bool { return false })
 			s.queueButton("sheet-queue", 16, 8)
@@ -730,6 +752,41 @@ func (s *Shell) seekCommit(dur float64) {
 	s.st.clk = s.st.clk.seekTo(float64(ms), s.now, dur)
 	s.runQuiet("seek", func() error { return s.b.Seek(ms) })
 }
+
+// skipStep is how far an episode's two skip buttons go.
+const skipStep = 15_000
+
+// skipBy moves the episode playing by ms, from where the clock has it.
+func (s *Shell) skipBy(ms int) {
+	now := ui.Current().Now()
+	s.seekTo(min(s.st.durationMs(), max(0, s.st.positionMs(now)+ms)), now)
+}
+
+// skipButton is one of an episode's two, which stand where shuffle and
+// repeat do for a song: 15 in an arrow turning back, or forward.
+func (s *Shell) skipButton(key string, forward bool, size, pad float32, off func() bool) ui.Element {
+	k := &s.k
+	glyph, label, by := "rotate-ccw", "Back 15 seconds", -skipStep
+	if forward {
+		glyph, label, by = "rotate-cw", "Forward 15 seconds", skipStep
+	}
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(pad), style.Opacity(func() float32 { return dim(off(), 0.4) }), controlSpring()).
+		Label(label).Tooltip(label).Disabled(off).DimDisabled(false).KeepFocus()
+	b.OnClick(s.act(func() { s.skipBy(by) }))
+	b.Children(func() {
+		ink := s.inkOf(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) }, func() style.Color { return k.Foreground })
+		ui.Box().Style(style.Width(size), style.Height(size)).Children(func() {
+			ui.Icon(icon(glyph)).Style(style.FontSize(size), ink)
+			ui.Row().Style(style.Position(style.Absolute), style.Top(1), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				textPx(7).on(ui.Text("15")).Style(style.LineHeight(1), style.FontWeight(700), ink)
+			})
+		})
+	})
+	return b
+}
+
+// episodeOn is whether the player has an episode.
+func (s *Shell) episodeOn() bool { return s.st.track != nil && s.st.track.IsEpisode() }
 
 // volumeWheelStep is NowPlayingBar's VOLUME_WHEEL_STEP.
 const volumeWheelStep = 5

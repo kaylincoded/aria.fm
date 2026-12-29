@@ -19,10 +19,12 @@ type groupedResults struct {
 	albums    []types.Album
 	artists   []types.Artist
 	playlists []types.Playlist
+	shows     []types.Show
+	episodes  []types.Episode
 }
 
 // searchKinds are the kinds the Search page and the palette ask for.
-var searchKinds = []string{"track", "album", "artist", "playlist"}
+var searchKinds = []string{"track", "album", "artist", "playlist", "show", "episode"}
 
 // groupResults takes the response apart. listenerID is the signed-in
 // listener's, which a converted playlist's owner needs so the playlist menu
@@ -39,6 +41,10 @@ func groupResults(r *sdk.SearchResponse, listenerID string) groupedResults {
 			out.artists = append(out.artists, legacyArtist(v.Artist))
 		case *sdk.MediaItem_Playlist:
 			out.playlists = append(out.playlists, legacyPlaylist(v.Playlist, listenerID))
+		case *sdk.MediaItem_Show:
+			out.shows = append(out.shows, legacyShow(v.Show))
+		case *sdk.MediaItem_Episode:
+			out.episodes = append(out.episodes, legacyEpisode(v.Episode))
 		}
 	}
 	return out
@@ -154,6 +160,35 @@ func legacyTrack(t *sdk.Track) types.Track {
 		Album:       legacyAlbumSummary(t.GetAlbum()),
 		TrackNumber: int(t.GetTrackNumber()),
 	}
+}
+
+func legacyShow(p *sdk.Show) types.Show {
+	return types.Show{
+		ID:          legacyID(p.GetRefs()),
+		Name:        p.GetTitle(),
+		URI:         legacyURI(p.GetRefs()),
+		Publisher:   p.GetPublisher(),
+		Description: p.GetDescription(),
+		Explicit:    p.GetExplicit(),
+		Images:      legacyImages(p.GetArtwork()),
+	}
+}
+
+func legacyEpisode(e *sdk.Episode) types.Episode {
+	out := types.Episode{
+		ID:          legacyID(e.GetRefs()),
+		Name:        e.GetTitle(),
+		URI:         legacyURI(e.GetRefs()),
+		Description: e.GetDescription(),
+		DurationMs:  int(e.GetDurationMs()),
+		Explicit:    e.GetExplicit(),
+		Images:      legacyImages(e.GetArtwork()),
+	}
+	out.ReleaseDate, out.ReleaseDatePrecision = legacyDate(e.GetReleaseDate())
+	if p := e.GetShow(); p != nil && legacyID(p.GetRefs()) != "" {
+		out.Show = &types.Show{ID: legacyID(p.GetRefs()), Name: p.GetTitle(), URI: legacyURI(p.GetRefs())}
+	}
+	return out
 }
 
 // legacyDate writes an SDK date back as Spotify's string and precision, as

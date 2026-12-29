@@ -190,7 +190,48 @@ func SDKSearch(r *types.SearchResults, listenerID string) *sdk.SearchResponse {
 			out.Items = append(out.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Playlist{Playlist: SDKPlaylist(&r.Playlists.Items[i], listenerID)}})
 		}
 	}
+	if r.Shows != nil {
+		for i := range r.Shows.Items {
+			out.Items = append(out.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Show{Show: SDKShow(&r.Shows.Items[i])}})
+		}
+	}
+	if r.Episodes != nil {
+		for i := range r.Episodes.Items {
+			out.Items = append(out.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Episode{Episode: SDKEpisode(&r.Episodes.Items[i])}})
+		}
+	}
 	out.Page = searchPage(r)
+	return out
+}
+
+// SDKShow maps a podcast.
+func SDKShow(s *types.Show) *sdk.Show {
+	return &sdk.Show{
+		Refs:        ref(sdk.EntityKind_ENTITY_KIND_SHOW, s.URI),
+		Title:       s.Name,
+		Publisher:   s.Publisher,
+		Description: s.Description,
+		Explicit:    s.Explicit,
+		Artwork:     artwork(s.Images),
+		Share:       share("show", s.ID),
+	}
+}
+
+// SDKEpisode maps an episode. A search's has no podcast named.
+func SDKEpisode(e *types.Episode) *sdk.Episode {
+	out := &sdk.Episode{
+		Refs:        ref(sdk.EntityKind_ENTITY_KIND_EPISODE, e.URI),
+		Title:       e.Name,
+		Description: e.Description,
+		DurationMs:  uint32(max(e.DurationMs, 0)),
+		Explicit:    e.Explicit,
+		ReleaseDate: releaseDate(e.ReleaseDate, e.ReleaseDatePrecision),
+		Artwork:     artwork(e.Images),
+		Share:       share("episode", e.ID),
+	}
+	if s := e.Show; s != nil {
+		out.Show = &sdk.ShowSummary{Refs: ref(sdk.EntityKind_ENTITY_KIND_SHOW, s.URI), Title: s.Name}
+	}
 	return out
 }
 
@@ -216,6 +257,12 @@ func searchPage(r *types.SearchResults) *sdk.PageInfo {
 	}
 	if r.Playlists != nil {
 		lists, next, total = lists+1, r.Playlists.Next, r.Playlists.Total
+	}
+	if r.Shows != nil {
+		lists, next, total = lists+1, r.Shows.Next, r.Shows.Total
+	}
+	if r.Episodes != nil {
+		lists, next, total = lists+1, r.Episodes.Next, r.Episodes.Total
 	}
 	if lists != 1 {
 		return nil

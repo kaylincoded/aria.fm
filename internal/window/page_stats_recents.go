@@ -305,7 +305,7 @@ func (s *Shell) statsRecents(st *statsState) {
 	}, func() { f.pages++ })
 	// The header is the page's, above the list.
 	list.Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48)), style.Gap(listGap))
-	list.KeepOffset(statsAtTop(f.scroll))
+	list.KeepOffset(listAtTop(f.scroll))
 	list.TrackScroll(f.scroll)
 }
 

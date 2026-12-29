@@ -10,6 +10,9 @@
 #         scripts/ci-local.sh --list     # what jobs exist
 #         scripts/ci-local.sh <job>      # some other job
 #
+# The container gets 8 GB of memory and no swap, as the runner's do: a job that
+# wants more fails here instead of taking the desktop's (aria.fm-s5bz).
+#
 # Requires docker, and bun: gitlab-ci-local runs through bunx, a dev tool
 # here, not part of the app's build. First run pulls golang:1.27-trixie
 # (~1 GB) and takes a few minutes; later runs reuse it.
@@ -28,7 +31,19 @@ if [ "$JOB" = "--list" ]; then
 fi
 
 echo "running '$JOB' in the image .gitlab-ci.yml names..."
-bunx gitlab-ci-local "$JOB"
+# gitlab-ci-local has no memory option, so the docker it finds first adds one
+# to each container it creates.
+shim=$(mktemp -d)
+trap 'rm -rf "${shim:?}"' EXIT
+cat > "$shim/docker" <<SHIM
+#!/bin/sh
+case \$1 in
+  create|run) c=\$1; shift; exec "$(command -v docker)" "\$c" --memory 8g --memory-swap 8g "\$@" ;;
+esac
+exec "$(command -v docker)" "\$@"
+SHIM
+chmod +x "$shim/docker"
+PATH="$shim:$PATH" bunx gitlab-ci-local "$JOB"
 status=$?
 
 if [ "$status" -ne 0 ]; then

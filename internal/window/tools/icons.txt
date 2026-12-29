@@ -22,6 +22,7 @@ link-2
 list-music
 list-plus
 loader-2
+lock
 log-in
 log-out
 menu
@@ -37,10 +38,12 @@ panel-right
 pause
 play
 plus
+podcast
 radio
 refresh-cw
 repeat
 repeat-1
+rotate-ccw
 rotate-cw
 search
 search-x
@@ -53,6 +56,7 @@ smartphone
 speaker
 trash-2
 tv
+upload
 user
 volume-2
 volume-x

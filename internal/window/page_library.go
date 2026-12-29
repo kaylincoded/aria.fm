@@ -13,8 +13,8 @@ import (
 
 func init() { registerPage("library", (*Shell).libraryPage) }
 
-// libraryTabs draw the Library's tabs past Songs: albums, artists and
-// playlists, which their track registers (aria.fm-epux.5). q is the
+// libraryTabs draw the Library's tabs past Songs, which their tracks
+// register (aria.fm-epux.5, aria.fm-4ppe.4). q is the
 // filter's query, read in a binding.
 var libraryTabs = map[string]func(s *Shell, q func() string){}
 
@@ -25,6 +25,9 @@ type libraryWatch struct {
 	shown, connected bool
 	lib              int
 	loaded, failed   bool
+	// podcasts is whether the listener follows any, which the rest of that
+	// tab is read for.
+	podcasts bool
 }
 
 // libraryView is what the Library's content is made for: the tab, and
@@ -54,6 +57,7 @@ func (s *Shell) libraryPage(r route) {
 			shown:     len(s.nav.stack) > 0 && s.nav.current().kind == "library",
 			connected: s.acct.session == "connected",
 			lib:       s.lib.rev, loaded: p.loaded, failed: p.failed,
+			podcasts: s.libTabFilled("podcasts"),
 		}
 	}), func(libraryWatch, libraryWatch) {
 		defer s.asking(r.slot())()
@@ -105,17 +109,17 @@ func (s *Shell) libraryPage(r route) {
 				}
 				return libraryTabsWide
 			})).Children(func() {
-				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					for _, t := range [][2]string{{"songs", "Songs"}, {"albums", "Albums"}, {"artists", "Artists"}, {"playlists", "Playlists"}} {
-						s.tabButton(t[0], t[1], q)
-					}
+				ui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.MinWidth(0),
+					style.When(func() bool { return !narrow() }, style.Of(style.Grow(1), style.Basis(0)))).Children(func() {
+					ui.For(bind(s, s.libTabs), func(id string) string { return id }, func(id string) {
+						s.tabButton(id, libTabLabels[id], q)
+					})
 				})
-				ui.Spacer().Hidden(narrow)
 				s.libraryFilter()
 			})
 		})
 		ui.DynamicOn(bind(s, func() libraryView {
-			return libraryView{tab: s.tab, filtering: q() != "", list: s.songsScroll()}
+			return libraryView{tab: s.libTab(), filtering: q() != "", list: s.songsScroll()}
 		}), func(v libraryView) {
 			if v.tab == "songs" {
 				s.songsTab(v.filtering, q)
@@ -156,7 +160,7 @@ func (s *Shell) shuffleButton(q func() string) {
 	k := &s.k
 	p := &s.songs
 	shown := s.when(func() bool {
-		if s.tab != "songs" {
+		if s.libTab() != "songs" {
 			return false
 		}
 		f := q()
@@ -226,11 +230,11 @@ func (s *Shell) shuffleLibrary(q string) {
 	})
 }
 
-// tabButton is one of the four tab labels. A tab the filter matches
+// tabButton is one of the tab labels. A tab the filter matches
 // nothing in dims — the non-numeric cross-section cue; the only count
 // shown is the header's, scoped to the active tab.
 func (s *Shell) tabButton(id, label string, q func() string) {
-	s.tabPill("tab-"+id, label, s.when(func() bool { return s.tab == id })).
+	s.tabPill("tab-"+id, label, s.when(func() bool { return s.libTab() == id })).
 		Style(ui.LiveOpacity(bind(s, func() float32 {
 			if q() != "" && s.matchCount(id) == 0 {
 				return 0.4
@@ -249,6 +253,29 @@ func (s *Shell) tabButton(id, label string, q func() string) {
 // (aria.fm-gt8g).
 func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float32) ui.Element {
 	k := &s.k
+	return s.tabPillIn(key, label, on, tabInks{
+		ground: func() style.Color { return k.Secondary },
+		rest:   func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) },
+	}, width...)
+}
+
+// tabInks is what a tabPill is colored with: the ground behind the tab in
+// front, and the label of the others.
+type tabInks struct{ ground, rest func() style.Color }
+
+// heroTabPill is a tabPill over an artist's picture, which shows through
+// it: the Library's ground is solid, and over a picture it was a black
+// lozenge (aria.fm-9ry6, reported in-app).
+func (s *Shell) heroTabPill(key, label string, on func() bool) ui.Element {
+	k := &s.k
+	return s.tabPillIn(key, label, on, tabInks{
+		ground: func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) },
+		rest:   func() style.Color { return theme.WithAlpha(k.Foreground, 0.6) },
+	})
+}
+
+func (s *Shell) tabPillIn(key, label string, on func() bool, inks tabInks, width ...func() float32) ui.Element {
+	k := &s.k
 	w := func() float32 { return s.winW }
 	if len(width) > 0 && width[0] != nil {
 		w = width[0]
@@ -263,7 +290,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 		}),
 		style.Background(s.color(func() style.Color {
 			if on() {
-				return k.Secondary
+				return inks.ground()
 			}
 			return style.Transparent
 		}))).Label(label)
@@ -281,7 +308,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 				if on() {
 					return style.TextColor(k.Foreground)
 				}
-				return style.Of(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.8)), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
+				return style.Of(style.TextColor(inks.rest()), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
 			})))
 	})
 	return b
@@ -292,7 +319,8 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 // in the new list. Done on the click, not on the tab changing, to stay out of the
 // nav's scroll restore (aria.fm-reop).
 func (s *Shell) selectTab(next string) {
-	if next == s.tab {
+	if next == s.libTab() {
+		s.tab = next
 		return
 	}
 	s.tab = next
@@ -324,6 +352,18 @@ func (s *Shell) libraryFilter() {
 // left when Escape is pressed with nothing in it; both run as handlers,
 // whose changes the field shows (aria.fm-gt8g).
 func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element, cleared, left func()) {
+	k := &s.k
+	s.filterFieldIn(id, name, hint, text, at, cleared, left, func() style.Color { return k.Card })
+}
+
+// filterFieldOver is filterField over a page's picture, which shows through
+// it as it does through the tabs there (heroTabPill, aria.fm-4ppe.3).
+func (s *Shell) filterFieldOver(id, name, hint string, text *string, at *ui.Element, cleared, left func()) {
+	k := &s.k
+	s.filterFieldIn(id, name, hint, text, at, cleared, left, func() style.Color { return theme.WithAlpha(k.Card, 0.4) })
+}
+
+func (s *Shell) filterFieldIn(id, name, hint string, text *string, at *ui.Element, cleared, left func(), ground func() style.Color) {
 	k := &s.k
 	// The input edits a signal; the text is Shell state. What the field
 	// types goes into the state, and what else writes it (a clear, a
@@ -361,7 +401,7 @@ func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element,
 	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
 	// 19.5, which with the border is the 33.5 the field stands.
 	box := ui.Row().Key(id).Style(style.Padding(6, 12, 6, 12), style.Radius(roundFull), style.BorderWidth(1), style.Gap(8), style.Align(style.Center),
-		style.Background(s.color(func() style.Color { return k.Card })),
+		style.Background(s.color(ground)),
 		// 208 from sm; below it, no width at all, so the column stretches
 		// it across: 1.0 reads Width(0) as zero wide (aria.fm-gt8g).
 		style.When(s.when(func() bool { return s.winW >= bpSM }), style.Width(208)))
@@ -425,7 +465,7 @@ func (s *Shell) takeListFocus() {
 	}
 	var el ui.Element
 	switch {
-	case s.tab != "songs":
+	case s.libTab() != "songs":
 		el = s.libraryLists().grid
 	case s.songs.filterQ != "":
 		el = s.libraryLists().filtered
@@ -669,6 +709,8 @@ func (s *Shell) trackList(st *ui.ScrollState, rows func() []*types.Track, highli
 		})))
 	// A list takes the keyboard focus, as v0.11's did: Escape from an
 	// empty filter hands it there (takeListFocus).
+	// A song just liked comes in at the top (aria.fm-0noz).
+	list.KeepOffset(listAtTop(st))
 	list.TrackScroll(st).Focusable().Children(func() {
 		if empty != nil {
 			empty()

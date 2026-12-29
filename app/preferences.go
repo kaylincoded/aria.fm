@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/settings"
@@ -189,6 +190,26 @@ func (a *App) SetHotkeyHints(mode string) error {
 	return a.updateSettings(func(s *settings.Settings) {
 		s.UI.HotkeyHints = mode
 	})
+}
+
+// SetLibraryTabHidden takes a tab off the Library page or puts it back
+// (Preferences ▸ Library, aria.fm-4ppe.4). What the tab lists stays in the
+// listener's library. The last tab cannot be taken off.
+func (a *App) SetLibraryTabHidden(tab string, hidden bool) error {
+	if !slices.Contains(settings.LibraryTabs, tab) {
+		return fmt.Errorf("app: no library tab %q", tab)
+	}
+	if a.settings == nil {
+		return errNoSettings
+	}
+	next := slices.DeleteFunc(slices.Clone(a.settings.Get().UI.HiddenLibraryTabs), func(t string) bool { return t == tab })
+	if hidden {
+		next = append(next, tab)
+		if !slices.ContainsFunc(settings.LibraryTabs, func(t string) bool { return !slices.Contains(next, t) }) {
+			return errors.New("At least one tab stays on.") //nolint:staticcheck // shown to the listener as it is
+		}
+	}
+	return a.updateSettings(func(s *settings.Settings) { s.UI.HiddenLibraryTabs = next })
 }
 
 // === What's New (aria.fm-7lx1) ===

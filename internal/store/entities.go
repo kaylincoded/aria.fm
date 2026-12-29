@@ -11,11 +11,15 @@ import (
 // set — never pass user input as kind without going through validKind.
 var entityTables = map[string]bool{
 	"artists": true, "albums": true, "tracks": true, "playlists": true,
-	"artist_related": true, "artist_listeners": true,
+	"artist_related": true, "artist_listeners": true, "artist_about": true,
 }
 
+// keptTables are the listener's own, kept beside the cache in the same form.
+// Clear leaves them: nothing could fetch them again (aria.fm-4ppe).
+var keptTables = map[string]bool{"episode_progress": true}
+
 func validKind(kind string) error {
-	if !entityTables[kind] {
+	if !entityTables[kind] && !keptTables[kind] {
 		return fmt.Errorf("store: unknown entity kind %q", kind)
 	}
 	return nil
@@ -57,6 +61,28 @@ func (s *Store) GetEntity(kind, id string) (data string, ok bool, err error) {
 	default:
 		return "", false, err
 	}
+}
+
+// RecentEntities returns the JSON of the kind's entities, the last written
+// first, limit of them at most.
+func (s *Store) RecentEntities(kind string, limit int) ([]string, error) {
+	if err := validKind(kind); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query("SELECT data FROM "+kind+" ORDER BY cached_at DESC, rowid DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		out = append(out, data)
+	}
+	return out, rows.Err()
 }
 
 // PutEntity upserts an entity's JSON blob, refreshing cached_at + accessed_at.

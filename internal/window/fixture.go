@@ -43,6 +43,15 @@ type fixture struct {
 	noMediaControls bool
 	// holdEQ, when set, keeps SetEQ from answering until it is closed.
 	holdEQ chan struct{}
+	// holdPages, when set, keeps a podcast's episodes past its first page
+	// from answering until it is closed.
+	holdPages chan struct{}
+	// holdUnderWay, when set, keeps the episodes under way the same way.
+	holdUnderWay chan struct{}
+	// holdShows, when set, keeps the followed podcasts the same way, and
+	// showsErr fails them.
+	holdShows chan struct{}
+	showsErr  error
 	// source is who installed this copy, for the update channel row.
 	source updater.InstallSource
 	// avatar is the account profile's images, in the provider's order.
@@ -81,6 +90,9 @@ type fixture struct {
 	// a search but its first (fixture_search.go).
 	searchServes int
 	searchErr    error
+	// noPodcasts is a listener who follows no podcast and saved no episode
+	// (fixture_podcasts.go).
+	noPodcasts bool
 	// devices is where the fixture's sound can go (fixture_devices.go).
 	devices fixtureDevices
 }

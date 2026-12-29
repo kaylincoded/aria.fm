@@ -100,6 +100,7 @@ poll:
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
 		a.resetReconnect()
+		a.lockedEpisodes.Clear()
 		work.Go(sessionLog, "startSessionAsync", a.startSessionAsync)
 	}
 	return nil
@@ -589,7 +590,7 @@ func resumeContext(st *types.PlaybackState) *types.PlaybackContext {
 // fall back to a single-track play.
 func resumeOptions(trackURI string, positionMs int, pc *types.PlaybackContext) webapi.PlayOptions {
 	if pc != nil && pc.URI != "" &&
-		(pc.Type == "album" || pc.Type == "playlist" || pc.Type == "collection") {
+		(pc.Type == "album" || pc.Type == "playlist" || pc.Type == "collection" || pc.Type == "show") {
 		return webapi.PlayOptions{
 			ContextURI: pc.URI,
 			Offset:     &webapi.PlayOffset{URI: trackURI},

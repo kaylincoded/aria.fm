@@ -35,6 +35,9 @@ type historyState struct {
 	// genresRestUntil is when learning genres may ask the provider again
 	// after it failed (aria.fm-wl67.23).
 	genresRestUntil time.Time
+	// detailsRestUntil is the same for the albums and artists of imported
+	// plays (aria.fm-wl67.5).
+	detailsRestUntil time.Time
 }
 
 // ConnectHistory hands App the listener's play log and the id of the
@@ -68,6 +71,7 @@ func (a *App) observePlayback(ps *types.PlaybackState) {
 	if ps == nil {
 		return
 	}
+	a.noteEpisode(ps)
 	a.historyMu.Lock()
 	defer a.historyMu.Unlock()
 	if a.playTracker == nil {
@@ -87,7 +91,8 @@ func (a *App) observePlayback(ps *types.PlaybackState) {
 		Shuffle:    ps.ShuffleState,
 		AtUnixMs:   a.now().UnixMilli(),
 	}
-	if it := ps.Item; it != nil {
+	// An episode is no song, and the play log and Stats are of songs.
+	if it := ps.Item; it != nil && !it.IsEpisode() {
 		snap.TrackRef = it.URI
 		snap.TrackName = it.Name
 		snap.AlbumRef = it.Album.URI

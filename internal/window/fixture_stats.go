@@ -2,6 +2,7 @@ package window
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -382,6 +383,35 @@ func (f *fixture) ExportHistory(path string) (int, error) {
 		err = cerr
 	}
 	return n, err
+}
+
+// ImportHistory adds the plays of a streaming history to the fixture's log.
+func (f *fixture) ImportHistory(paths []string) (history.ImportResult, error) {
+	f.record("import-history:" + strings.Join(paths, ","))
+	if f.statsErr != nil {
+		return history.ImportResult{}, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return history.ImportResult{}, err
+	}
+	st, err := history.ReadStreams(paths, "fixture")
+	if err != nil {
+		return history.ImportResult{}, err
+	}
+	return log.ImportStreams(st)
+}
+
+// HistoryImported describes the imported plays of the fixture's log.
+func (f *fixture) HistoryImported() (history.Imported, error) {
+	if f.statsErr != nil {
+		return history.Imported{}, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return history.Imported{}, err
+	}
+	return log.Imported()
 }
 
 // DeleteHistory empties the fixture's play log.

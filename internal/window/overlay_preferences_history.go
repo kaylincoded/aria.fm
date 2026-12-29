@@ -23,8 +23,8 @@ import (
 // it there is nowhere to export to, and the row is not drawn.
 var chooseSaveFile func(name string) (string, error)
 
-// EnableFileDialogs lets the app ask the system where to save a file (main
-// only).
+// EnableFileDialogs lets the app ask the system where to save a file, and
+// which to read (main only).
 func EnableFileDialogs() {
 	chooseSaveFile = func(name string) (string, error) {
 		return mygo.Dialog.Save(mygo.SaveDialogOptions{
@@ -35,6 +35,15 @@ func EnableFileDialogs() {
 				{Name: "JSON Lines", Extensions: []string{"jsonl"}},
 			},
 			CreateDirectories: true,
+		})
+	}
+	chooseImportFiles = func() ([]string, error) {
+		return mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Title:    "Import listening history",
+			Multiple: true,
+			Filters: []mygo.FileFilter{
+				{Name: "Listening history", Extensions: []string{"zip", "json", "jsonl"}},
+			},
 		})
 	}
 }
@@ -61,6 +70,8 @@ func (s *Shell) historyTab(p *prefs) {
 						func() error { return s.b.SetKeepHistory(!keep) })
 				})
 			})
+
+		s.historyImportRow()
 
 		if chooseSaveFile != nil {
 			s.prefsRow("export-history", "Export",
@@ -204,10 +215,12 @@ func (s *Shell) historyDelete(p *prefs) {
 		ui.Show(func() bool { return !wide() && !q().empty && q().ranged }, func() {
 			ui.Row().Key("delete-history-dates").Style(style.Align(style.Center)).Children(dates)
 		})
-		// Two lines high whether the question takes one or two, so its
-		// buttons are where they were when the days change.
-		ui.Row().Key("delete-history-ask").Style(style.MinHeight(2*textXS.line), style.Gap(8), style.Align(style.Center)).Children(func() {
-			textXS.on(ui.Text(func() string { return q().ask })).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.Grow(1), style.Basis(0), style.MinWidth(0))
+		// The buttons stand by the question's first line, so they are where
+		// they were when the days change, however many lines it takes: how
+		// long it is depends on the dates and the count (aria.fm-tk76). The
+		// 4 above it is the buttons' own padding.
+		ui.Row().Key("delete-history-ask").Style(style.MinHeight(4+2*textXS.line), style.Gap(8), style.Align(style.Start)).Children(func() {
+			textXS.on(ui.Text(func() string { return q().ask })).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.Grow(1), style.Basis(0), style.MinWidth(0), style.Margin(4, 0, 0, 0))
 			do := func() string { return q().do }
 			ui.Show(func() bool { return do() != "" }, func() {
 				confirm := ui.ButtonBase().Key("history-delete-confirm").Style(style.NoShrink(true), style.Padding(4, 12, 4, 12), style.Radius(rounded)).
@@ -329,6 +342,7 @@ func (s *Shell) deleteHistory(p *prefs) {
 			s.forgetUnder("stats:")
 			s.forgetUnder("own:")
 			s.forgetUnder("history-count")
+			s.forgetUnder("history-imported")
 			if ranged {
 				s.toast("Deleted "+plural(n, "play"), toastInfo, "")
 				return

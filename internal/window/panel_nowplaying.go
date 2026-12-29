@@ -62,6 +62,9 @@ type nowPanel struct {
 	// times a line can be followed by.
 	startMs []int
 	synced  bool
+	// aboutH is the height the artist card's second part had when it last
+	// showed an answer (nowAbout), kept from song to song.
+	aboutH float32
 }
 
 func nowPanelState(s *Shell) *nowPanel {
@@ -164,7 +167,7 @@ func (s *Shell) nowRead(st *nowPanel, t *types.Track) {
 		return b.GetTrackCredits(t.URI)
 	})
 	if st.uri != t.URI {
-		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom}
+		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom, aboutH: st.aboutH}
 	}
 	if lyDone {
 		if lyErr != nil {
@@ -206,18 +209,24 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 				s.artistLinks("now-artists", t.Artists, s.tokenOf(&k.MutedForeground), "", s.openArtistMenu)
 				s.nowAutoplay()
 			})
-			s.likeButton("now-like", t.ID, 16, 4)
+			s.trackHeart("now-like", t, 16, 4)
 		})
 		// Each card stands from the start, in its place and at its height,
 		// and fills in as what it says is read: none of them comes and goes
 		// with the track, which pushed the rest about.
-		s.nowLyrics(st, t)
-		if len(t.Artists) > 0 {
-			s.nowArtist(&t.Artists[0])
+		next, none := "Next in queue", "Nothing is queued after this song."
+		if t.IsEpisode() {
+			s.nowEpisode(t)
+			next, none = "Next", "Nothing is queued after this episode."
+		} else {
+			s.nowLyrics(st, t)
+			if len(t.Artists) > 0 {
+				s.nowArtist(st, &t.Artists[0])
+			}
+			s.nowCredits(st, t)
 		}
-		s.nowCredits(st, t)
 		never := func() bool { return false }
-		s.nowCard("now-next", "Next in queue", "Open queue", "Open queue", never, func() { s.showPanel(panelQueue) }, func() {
+		s.nowCard("now-next", next, "Open queue", "Open queue", never, func() { s.showPanel(panelQueue) }, func() {
 			ui.DynamicOn(s.text(func() string {
 				if q := queueState(s).q; q != nil && len(q.Queue) > 0 {
 					return q.Queue[0].URI
@@ -226,7 +235,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 			}), func(uri string) {
 				q := queueState(s).q
 				if uri == "" || q == nil || len(q.Queue) == 0 {
-					textSM.on(ui.Text("Nothing is queued after this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					textSM.on(ui.Text(none)).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 					return
 				}
 				textSM.on(ui.Column()).Children(func() {
@@ -488,8 +497,9 @@ func nowLyricWindow(all []types.LyricsLine, active int) (lines []string, sung bo
 
 // nowArtist is the card about the song's first artist: the picture, the
 // name, and how many listen in a month once that is known. The line for
-// the number keeps its room while it is not.
-func (s *Shell) nowArtist(a *types.Artist) {
+// the number keeps its room while it is not. Under them is what is said of
+// the artist (nowAbout).
+func (s *Shell) nowArtist(st *nowPanel, a *types.Artist) {
 	k := &s.k
 	if a.ID == "" {
 		return
@@ -538,6 +548,7 @@ func (s *Shell) nowArtist(a *types.Artist) {
 					style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.MinWidth(0), style.Height(16))
 			})
 		})
+		s.nowAbout(st, a)
 	})
 }
 

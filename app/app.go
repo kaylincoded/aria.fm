@@ -173,6 +173,13 @@ type App struct {
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
+
+	// episodes is how far the listener got in each episode
+	// (episode_progress.go).
+	episodes episodeProgress
+	// lockedEpisodes (id to true) are those for a podcast's subscribers,
+	// the listener not being one (podcast_access.go).
+	lockedEpisodes sync.Map
 	// stationCache holds the resolved station snapshots GetStation serves,
 	// keyed by the requested seed (aria.fm-q5bs). Own mutex, not mu.
 	stationCache *stationCache
@@ -362,6 +369,7 @@ func (a *App) Startup() {
 	go a.emitLoop()
 	go a.reachLoop()
 	go a.genreLoop()
+	go a.detailsLoop()
 	work.Go(updateLog, "autoCheckUpdates", a.autoCheckUpdates)
 }
 

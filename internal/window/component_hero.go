@@ -85,7 +85,13 @@ func (s *Shell) registerHero(key, url string) { s.hero().urls[key] = url }
 // heroRouteKind is PageStack's heroRoute: a route that always registers a
 // hero once its data lands, so the layer holds the previous one until then
 // rather than flashing its dark backing.
-func heroRouteKind(kind string) bool { return kind == "artist" || kind == "album" }
+func heroRouteKind(kind string) bool {
+	switch kind {
+	case "artist", "album", "show", "episode":
+		return true
+	}
+	return false
+}
 
 // heroBackdrop is HeroBackdropLayer, drawn behind the page stack for the
 // route r gives. A primary route collapses it, as PageStack's visible does

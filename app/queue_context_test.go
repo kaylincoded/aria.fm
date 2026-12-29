@@ -55,7 +55,8 @@ func TestQueueNamesItsContext(t *testing.T) {
 		{"a playlist", &types.PlaybackContext{Type: "playlist", URI: "fixture:playlist:pl"}, &on, "Sad heavy", "GetPlaylist(pl)"},
 		{"an artist", &types.PlaybackContext{Type: "artist", URI: "fixture:artist:ar"}, &on, "Dayseeker", "GetArtist(ar)"},
 		{"the saved tracks", &types.PlaybackContext{Type: "collection", URI: "fixture:user:me:collection"}, &on, "Liked Songs", ""},
-		{"a kind with no name", &types.PlaybackContext{Type: "show", URI: "fixture:show:sh"}, &on, "", ""},
+		{"a podcast", &types.PlaybackContext{Type: "show", URI: "fixture:show:sh"}, &on, "Bad Friends", "GetShow(sh)"},
+		{"a kind with no name", &types.PlaybackContext{Type: "station", URI: "fixture:station:st"}, &on, "", ""},
 		{"no context", nil, &on, "", ""},
 	} {
 		a, f := queueApp(t)
@@ -63,6 +64,7 @@ func TestQueueNamesItsContext(t *testing.T) {
 		f.returns("GetAlbum", &types.Album{ID: "other", Name: "Replica"})
 		f.returns("GetPlaylist", &types.Playlist{ID: "pl", Name: "Sad heavy"})
 		f.returns("GetArtist", &types.Artist{ID: "ar", Name: "Dayseeker"})
+		f.returns("GetShow", &types.Show{ID: "sh", Name: "Bad Friends"})
 		a.lastState = &types.PlaybackState{Item: c.playing, Context: c.ctx}
 		for range 2 {
 			q, err := a.GetQueue()
@@ -140,7 +142,7 @@ func TestQueueTracksAddsThemInOrder(t *testing.T) {
 	if got := f.log(); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls %v, want %v", got, want)
 	}
-	if got := a.countQueued(&types.Queue{Queue: list}); got != 3 {
+	if got := len(a.userQueuedAt(&types.Queue{Queue: list})); got != 3 {
 		t.Errorf("%d of them count as queued by hand, want 3", got)
 	}
 	if n, err := a.QueueTracks(nil); n != 0 || err != nil {
@@ -158,7 +160,7 @@ func TestQueueTracksStopsAtAFailure(t *testing.T) {
 	if n, err := a.QueueTracks([]types.Track{track("a"), track("b")}); n != 0 || !errors.Is(err, boom) || f.count("AddToQueue") != 1 {
 		t.Errorf("QueueTracks = %d, %v after %d adds; want 0, the error, one add", n, err, f.count("AddToQueue"))
 	}
-	if got := a.countQueued(&types.Queue{Queue: []types.Track{track("a")}}); got != 0 {
+	if got := len(a.userQueuedAt(&types.Queue{Queue: []types.Track{track("a")}})); got != 0 {
 		t.Errorf("a failed add counts as queued: %d", got)
 	}
 }

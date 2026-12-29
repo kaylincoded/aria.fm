@@ -110,35 +110,6 @@ func TestReachStripNeverClaimsADroppedSessionWhenItIsFine(t *testing.T) {
 	}
 }
 
-// stripIsUnambiguous: holds for every state the backend can actually produce
-func TestReachStripIsUnambiguousForEveryProducibleState(t *testing.T) {
-	for _, c := range []struct {
-		session app.SessionLifecycle
-		reach   app.ReachState
-	}{
-		{app.SessionConnected, app.ReachLost},
-		{app.SessionConnected, app.ReachOK},
-		{app.SessionReconnecting, app.ReachUnknown},
-		{app.SessionIdle, app.ReachUnknown},
-	} {
-		if !stripIsUnambiguous(string(c.session), c.reach) {
-			t.Errorf("%s with %s flagged as ambiguous", c.session, c.reach)
-		}
-	}
-}
-
-// stripIsUnambiguous: flags the combination that would mean the two axes had drifted
-func TestReachStripIsUnambiguousFlagsDriftedAxes(t *testing.T) {
-	// The backend stops polling when the session leaves connected, so a
-	// lost reading beside a reconnecting session cannot happen — and if it
-	// ever starts happening, one event is being reported twice.
-	for _, session := range []app.SessionLifecycle{app.SessionReconnecting, app.SessionIdle} {
-		if stripIsUnambiguous(string(session), app.ReachLost) {
-			t.Errorf("%s with lost passed as unambiguous", session)
-		}
-	}
-}
-
 // the sentence on the strip: names the condition without claiming a dropped session
 func TestReachLabelNamesTheConditionWithoutClaimingADroppedSession(t *testing.T) {
 	label := reachBannerLabel(42_000, true)

@@ -48,6 +48,7 @@ type Backend interface {
 	GetArtist(id string) (*types.Artist, error)
 	GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error)
 	GetArtistMonthlyListeners(id string) (int64, error)
+	GetArtistAbout(id string) (*types.ArtistAbout, error)
 	GetArtistRelated(id string) []types.Artist
 	GetArtistTopTracks(id string) ([]types.Track, error)
 	GetArtists(ids []string) ([]types.Artist, error)
@@ -74,6 +75,22 @@ type Backend interface {
 	SetAllowExplicit(on bool) error
 	GetStation(seedURI string) (*types.StationView, error)
 	GetTrackCredits(trackURI string) (*types.TrackCredits, error)
+	// Podcasts and episodes (aria.fm-4ppe). kind is "show" or "episode".
+	GetShow(id string) (*types.Show, error)
+	GetShowEpisodes(id string, limit, offset int) (*types.EpisodesPage, error)
+	GetLockedEpisodes(showID string, limit, offset int) ([]string, error)
+	GetEpisode(id string) (*types.Episode, error)
+	EpisodesInProgress() ([]types.Episode, error)
+	ClearEpisodeProgress(id string, at int) error
+	RestoreEpisodeProgress(id string) error
+	GetSavedShowsAll() ([]types.Show, error)
+	GetSavedEpisodesAll() ([]types.Episode, error)
+	CheckPodcasts(kind string, ids []string) ([]bool, error)
+	SavePodcasts(kind string, ids []string) error
+	RemovePodcasts(kind string, ids []string) error
+	// SetLibraryTabHidden takes a tab off the Library page.
+	SetLibraryTabHidden(tab string, hidden bool) error
+	GetTrack(id string) (*types.Track, error)
 	GetVersion() string
 	GetWhatsNew() *whatsnew.Notes
 	HasMediaControls() bool
@@ -149,6 +166,8 @@ type Backend interface {
 	SetKeepHistory(on bool) error
 	HistoryCount() (int, error)
 	ExportHistory(path string) (int, error)
+	ImportHistory(paths []string) (history.ImportResult, error)
+	HistoryImported() (history.Imported, error)
 	DeleteHistory() error
 	HistoryCountBetween(fromMs, toMs int64) (int, error)
 	DeleteHistoryBetween(fromMs, toMs int64) (int, error)

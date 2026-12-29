@@ -34,6 +34,9 @@ type shellServices struct {
 	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
 	// keeps them for this run only.
 	uiPrefs *uiPrefs
+	// libLast is library.json, what the Library last had (library_last.go);
+	// nil as uiPrefs is.
+	libLast *libraryLast
 	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
 	// restartShell; nil where there is no shell to ask (canRestart false).
 	relaunch func()
@@ -86,6 +89,10 @@ type playingView struct {
 	// player can refuse it before any playback state or queue names it, and
 	// the toast still names it (aria.fm-aziy).
 	askedTrack *types.Track
+	// windowOpening is set when a window is made and cleared by its first
+	// frame, which sets spaceFrom, when Space starts to answer (spaceKey).
+	windowOpening bool
+	spaceFrom     time.Time
 	// playTog is the play/pause toggle's in-flight guard (component_playtoggle.go).
 	playTog playToggle
 	// timeLeft is the bar's readout counting down to the end where it
@@ -123,6 +130,9 @@ type contentView struct {
 	// opened: a page that shows the history reads it again when this moves
 	// (aria.fm-wl67.26).
 	recorded int
+	// importing is that a history is being read in from files, whichever
+	// of the places that offer it was used (aria.fm-wl67.5).
+	importing bool
 	// dates is the calendar that chooses dates (component_datepicker.go).
 	dates datePicker
 	// focus is the album row the next album page centers once

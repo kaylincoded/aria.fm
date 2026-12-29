@@ -52,7 +52,7 @@ func TestFmtTimeLeft(t *testing.T) {
 		{0, 220_000, "−3:40"},
 		{220_000, 220_000, "−0:00"},
 		{230_000, 220_000, "−0:00"}, // a position past the end
-		{0, 3_725_000, "−62:05"},
+		{0, 3_725_000, "−1:02:05"},
 	} {
 		if got := fmtTimeLeft(c.ms, c.dur); got != c.want {
 			t.Errorf("fmtTimeLeft(%d, %d) = %q, want %q", c.ms, c.dur, got, c.want)
@@ -128,14 +128,14 @@ func TestAWithheldPositionShowsNoTimeLeft(t *testing.T) {
 func TestTheWidestReadoutMovesNothing(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1024, 800, false)
 	long := fixtureSongs[0]
-	long.DurationMs = 100 * 60_000
+	long.DurationMs = 160 * 60_000
 	edit(s, tt, func() {
-		s.st.apply(&types.PlaybackState{Item: &long, IsPlaying: false, ProgressMs: 12 * 60_000}, ttNow(tt))
+		s.st.apply(&types.PlaybackState{Item: &long, IsPlaying: false, ProgressMs: 72 * 60_000}, ttNow(tt))
 	})
 	settle(tt)
 	devices, queue, speaker, slider := found(t, tt, "Toggle devices"), found(t, tt, "Toggle queue"), found(t, tt, "Mute"), found(t, tt, "Volume")
 	tap(t, tt, "Show time left")
-	if got := barTime(tt); got != "12:00 / −88:00" {
+	if got := barTime(tt); got != "1:12:00 / −1:28:00" {
 		t.Fatalf("setup: the readout is %q", got)
 	}
 	if found(t, tt, "Toggle devices") != devices || found(t, tt, "Toggle queue") != queue || found(t, tt, "Mute") != speaker || found(t, tt, "Volume") != slider {

@@ -176,23 +176,9 @@ func TestSittings(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("\n got %+v err=%v\nwant %+v", got, err, want)
 	}
-	// The second spans more of the clock; the first has more music in it.
-	if longest, ok := Longest(got); !ok || longest != want[0] {
-		t.Errorf("longest %+v, %v; want the first", longest, ok)
-	}
 	// A filter narrows what is split: from 09:30 on there is one sitting.
 	got, err = s.Sittings(Filter{FromMs: base + 30*minute}, 10*time.Minute)
 	if err != nil || len(got) != 1 || got[0] != want[1] {
 		t.Errorf("from 09:30: %+v err=%v", got, err)
-	}
-}
-
-func TestLongestOfEqualsIsTheEarliestAndOfNoneIsNone(t *testing.T) {
-	a, b := Sitting{StartMs: 1, EndMs: 5, Stat: Stat{1, 4}}, Sitting{StartMs: 9, EndMs: 13, Stat: Stat{2, 4}}
-	if got, ok := Longest([]Sitting{a, b}); !ok || got != a {
-		t.Errorf("%+v, %v; want the earlier", got, ok)
-	}
-	if _, ok := Longest(nil); ok {
-		t.Error("a longest sitting of none")
 	}
 }

@@ -73,6 +73,9 @@ func (a *App) withCounts(q *types.Queue) *types.Queue {
 // With no live session Spotify would accept and discard the add, so it is
 // parked locally until one exists (aria.fm-bq4w, aria.fm-2kfk).
 func (a *App) AddToQueue(uri string) error {
+	if _, locked := a.lockedEpisodes.Load(strings.TrimPrefix(uri, types.EpisodeURI)); locked {
+		return errors.New("Only for this podcast's subscribers.") //nolint:staticcheck // shown to the listener as it is
+	}
 	// Another device's queue is its own: an add goes straight to it.
 	if id := a.remoteID(); id != "" {
 		if err := a.api.AddToQueue(a.ctx, uri, id); err != nil {
@@ -121,15 +124,19 @@ func (a *App) refreshQueueSoon() {
 // metadata is fetched now so the panel shows a real row, and queue:state goes
 // out immediately so the add is visible.
 func (a *App) parkQueueAdd(uri string) error {
-	id := strings.TrimPrefix(uri, "spotify:track:")
+	id := strings.TrimPrefix(strings.TrimPrefix(uri, "spotify:track:"), types.EpisodeURI)
 	if id == "" || strings.ContainsRune(id, ':') {
-		// Episodes have no metadata path here and no page to queue from
-		// yet; say so rather than parking something the panel can't draw.
 		return fmt.Errorf("app: can't queue %q with nothing playing — start a track first", uri)
 	}
-	t, err := a.api.GetTrack(a.ctx, id)
+	if types.EpisodeURI+id != uri {
+		uri = "spotify:track:" + id
+	}
+	t, err := a.trackOf(uri)
 	if err != nil {
 		return err
+	}
+	if t == nil {
+		return fmt.Errorf("app: can't queue %q: nothing is known of it", uri)
 	}
 	a.mu.Lock()
 	a.pendingQueue = append(a.pendingQueue, *t)
@@ -157,19 +164,6 @@ func (a *App) clearUserQueued() {
 	a.mu.Lock()
 	a.userQueued = nil
 	a.mu.Unlock()
-}
-
-// countQueued reports how many upcoming tracks the user queued by hand.
-//
-// Autoplay picks are deliberately NOT counted: the badge answers "what did I
-// put there" (aria.fm-bq4w).
-func (a *App) countQueued(q *types.Queue) int {
-	return a.countUserQueued(q)
-}
-
-// countUserQueued reports how many entries of q were queued by hand.
-func (a *App) countUserQueued(q *types.Queue) int {
-	return len(a.userQueuedAt(q))
 }
 
 // userQueuedAt reports which entries of q were queued by hand, by their

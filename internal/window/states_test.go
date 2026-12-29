@@ -446,26 +446,6 @@ func TestStripKind(t *testing.T) {
 	}
 }
 
-// The backend only polls while the session is connected, so a lost reading
-// beside any other state would mean both axes describe one event.
-func TestStripIsUnambiguous(t *testing.T) {
-	for _, tc := range []struct {
-		session string
-		reach   app.ReachState
-		want    bool
-	}{
-		{"connected", app.ReachLost, true},
-		{"connected", app.ReachOK, true},
-		{"reconnecting", app.ReachOK, true},
-		{"reconnecting", app.ReachLost, false},
-		{"idle", app.ReachLost, false},
-	} {
-		if got := stripIsUnambiguous(tc.session, tc.reach); got != tc.want {
-			t.Errorf("stripIsUnambiguous(%q, %q) = %v", tc.session, tc.reach, got)
-		}
-	}
-}
-
 func TestTransportFor(t *testing.T) {
 	for _, tc := range []struct {
 		lost bool

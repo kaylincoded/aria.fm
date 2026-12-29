@@ -32,8 +32,8 @@ func TestUserQueuedCounterHasEffect(t *testing.T) {
 	q := &types.Queue{Queue: []types.Track{
 		track("a"), track("a"), track("b"), track("c"),
 	}}
-	if got := a.countQueued(q); got != 3 {
-		t.Fatalf("countQueued = %d, want 3 (two of a, one of b; c was not hand-queued)", got)
+	if got := len(a.userQueuedAt(q)); got != 3 {
+		t.Fatalf("%d queued by hand, want 3 (two of a, one of b; c was not hand-queued)", got)
 	}
 }
 
@@ -59,7 +59,7 @@ func TestParkedAddIsCountedAsUserQueued(t *testing.T) {
 // so this branch is reachable without a live session.
 func TestParkQueueAddRejectsNonTrackURI(t *testing.T) {
 	a := &App{}
-	for _, uri := range []string{"", "spotify:episode:xyz", "spotify:track:"} {
+	for _, uri := range []string{"", "spotify:album:xyz", "spotify:episode:", "spotify:track:"} {
 		err := a.parkQueueAdd(uri)
 		if err == nil {
 			t.Errorf("parkQueueAdd(%q) = nil, want an error naming the problem", uri)
