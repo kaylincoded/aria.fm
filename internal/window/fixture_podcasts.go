@@ -119,7 +119,7 @@ func (f *fixture) GetEpisode(id string) (*types.Episode, error) {
 }
 
 func (f *fixture) EpisodesInProgress() ([]types.Episode, error) {
-	if f.noSpoken {
+	if f.noPodcasts {
 		return nil, nil
 	}
 	e := fixtureEpisode(&fixtureShows[0], 1)
@@ -141,14 +141,14 @@ func (f *fixture) RestoreEpisodeProgress(id string) error {
 }
 
 func (f *fixture) GetSavedShowsAll() ([]types.Show, error) {
-	if f.noSpoken {
+	if f.noPodcasts {
 		return nil, nil
 	}
 	return slices.Clone(fixtureShows[:2]), nil
 }
 
 func (f *fixture) GetSavedEpisodesAll() ([]types.Episode, error) {
-	if f.noSpoken {
+	if f.noPodcasts {
 		return nil, nil
 	}
 	var out []types.Episode
@@ -160,20 +160,23 @@ func (f *fixture) GetSavedEpisodesAll() ([]types.Episode, error) {
 	return out, nil
 }
 
-func (f *fixture) CheckSpoken(kind string, ids []string) ([]bool, error) {
+func (f *fixture) CheckPodcasts(kind string, ids []string) ([]bool, error) {
 	out := make([]bool, len(ids))
 	for i, id := range ids {
 		switch kind {
 		case "show":
-			out[i] = !f.noSpoken && (id == "sh-lamp" || id == "sh-field")
+			out[i] = !f.noPodcasts && (id == "sh-lamp" || id == "sh-field")
 		}
 	}
 	return out, nil
 }
 
-func (f *fixture) SaveSpoken(kind string, _ []string) error { f.record("save-" + kind); return nil }
+func (f *fixture) SavePodcasts(kind string, _ []string) error { f.record("save-" + kind); return nil }
 
-func (f *fixture) RemoveSpoken(kind string, _ []string) error { f.record("unsave-" + kind); return nil }
+func (f *fixture) RemovePodcasts(kind string, _ []string) error {
+	f.record("unsave-" + kind)
+	return nil
+}
 
 func (f *fixture) SetLibraryTabHidden(tab string, hidden bool) error {
 	f.record(fmt.Sprintf("library-tab:%s:%v", tab, hidden))

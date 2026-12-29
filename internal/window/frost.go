@@ -134,11 +134,6 @@ func (a *artwork) frostComing(url string) bool {
 	return asked && bmp == nil && a.failed[key] == nil
 }
 
-func (a *artwork) fetchFrost(url string) *ui.Bitmap {
-	bmp, _ := a.renderFrost(url)
-	return bmp
-}
-
 // renderFrost loads the blurred rendition of the hero at url. none says
 // there isn't one to be had, which is an answer; a nil bitmap without it
 // is a load that failed and is worth asking for again.

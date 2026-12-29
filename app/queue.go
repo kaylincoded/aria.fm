@@ -166,19 +166,6 @@ func (a *App) clearUserQueued() {
 	a.mu.Unlock()
 }
 
-// countQueued reports how many upcoming tracks the user queued by hand.
-//
-// Autoplay picks are deliberately NOT counted: the badge answers "what did I
-// put there" (aria.fm-bq4w).
-func (a *App) countQueued(q *types.Queue) int {
-	return a.countUserQueued(q)
-}
-
-// countUserQueued reports how many entries of q were queued by hand.
-func (a *App) countUserQueued(q *types.Queue) int {
-	return len(a.userQueuedAt(q))
-}
-
 // userQueuedAt reports which entries of q were queued by hand, by their
 // place in it, and prunes the record to what is still there; the queue is
 // the only signal that a hand-queued track has played.

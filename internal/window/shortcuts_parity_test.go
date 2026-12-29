@@ -13,6 +13,21 @@ import (
 // ⌘ is ui.Super. A ui.Key has no letter case, so the 0.8.x app's "k"/"K" pair is
 // one key here.
 
+// chordSource is what a chord is asked of: a press, as the tests make one.
+type chordSource interface {
+	Shortcut(mods ui.Modifiers, key ui.Key) bool
+}
+
+// pressed reports whether src is one of the presses id fires on.
+func pressed(src chordSource, id shortcutID) bool {
+	for _, p := range chordPresses(id) {
+		if src.Shortcut(p.mods, p.key) {
+			return true
+		}
+	}
+	return false
+}
+
 type shortcutsPress struct {
 	mods ui.Modifiers
 	key  ui.Key

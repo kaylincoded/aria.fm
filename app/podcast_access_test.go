@@ -35,12 +35,12 @@ func TestLockedEpisodes(t *testing.T) {
 // aria.fm asks nobody for access: the only private call about it is the GET
 // of the one query.
 func TestAccessIsOnlyRead(t *testing.T) {
-	src, err := os.ReadFile("spoken_access.go")
+	src, err := os.ReadFile("podcast_access.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m := regexp.MustCompile(`(?i)MethodPost|MethodPut|SendCommand|spotify\.com/\S*(request|family|addon)`).Find(src); m != nil {
-		t.Errorf("spoken_access.go can write: %q", m)
+		t.Errorf("podcast_access.go can write: %q", m)
 	}
 	p := &overviewPlayer{}
 	a := overviewApp(t, p)

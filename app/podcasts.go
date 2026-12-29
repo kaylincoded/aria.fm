@@ -59,18 +59,20 @@ func (a *App) GetSavedEpisodesAll() ([]types.Episode, error) {
 	return es, nil
 }
 
-// CheckSpoken reports whether each podcast ("show") or episode is in the listener's library.
-func (a *App) CheckSpoken(kind string, ids []string) ([]bool, error) {
-	return a.api.CheckSpoken(a.ctx, kind, ids)
+// CheckPodcasts reports whether each podcast ("show") or episode is in the listener's library.
+func (a *App) CheckPodcasts(kind string, ids []string) ([]bool, error) {
+	return a.api.CheckPodcasts(a.ctx, kind, ids)
 }
 
-// SaveSpoken puts podcasts or episodes in the library, which for
+// SavePodcasts puts podcasts or episodes in the library, which for
 // a podcast is following it.
-func (a *App) SaveSpoken(kind string, ids []string) error { return a.api.SaveSpoken(a.ctx, kind, ids) }
+func (a *App) SavePodcasts(kind string, ids []string) error {
+	return a.api.SavePodcasts(a.ctx, kind, ids)
+}
 
-// RemoveSpoken takes them out of it.
-func (a *App) RemoveSpoken(kind string, ids []string) error {
-	return a.api.RemoveSpoken(a.ctx, kind, ids)
+// RemovePodcasts takes them out of it.
+func (a *App) RemovePodcasts(kind string, ids []string) error {
+	return a.api.RemovePodcasts(a.ctx, kind, ids)
 }
 
 // trackOf is what uri names, a track or an episode, as the player carries

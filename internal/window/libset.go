@@ -6,7 +6,7 @@ import (
 )
 
 // libKind is what a saved or followed id is: a track, album, artist or
-// playlist (librarySet.ts's LibraryKind), or one of the spoken kinds.
+// playlist (librarySet.ts's LibraryKind), or a podcast or an episode.
 type libKind string
 
 const (
@@ -153,7 +153,7 @@ func (s *Shell) ensureKnown(k libKind, id string) {
 			v, err = b.CheckSavedPlaylist(id)
 		default:
 			var out []bool
-			if out, err = b.CheckSpoken(string(k), []string{id}); err == nil && len(out) == 1 {
+			if out, err = b.CheckPodcasts(string(k), []string{id}); err == nil && len(out) == 1 {
 				v = out[0]
 			}
 		}
@@ -295,9 +295,9 @@ func (s *Shell) toggleSavedThen(k libKind, id, failMsg string, then func()) {
 			}
 		default:
 			if cur {
-				err = b.RemoveSpoken(string(k), []string{id})
+				err = b.RemovePodcasts(string(k), []string{id})
 			} else {
-				err = b.SaveSpoken(string(k), []string{id})
+				err = b.SavePodcasts(string(k), []string{id})
 			}
 		}
 		if err != nil {

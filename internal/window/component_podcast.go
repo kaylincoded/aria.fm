@@ -406,13 +406,13 @@ func showLine(p *types.Show) string {
 
 // showCard is a podcast's card. line is its second line, read in a binding.
 func (s *Shell) showCard(p *types.Show, q string, line func() string) {
-	s.spokenCard("show-"+p.ID, p.Name, artURL(p.Images, "large"), "podcast", q, line,
+	s.podcastCard("show-"+p.ID, p.Name, artURL(p.Images, "large"), "podcast", q, line,
 		func() { s.openShow(p) }, func(at ui.Point) { s.openShowMenu(at, p) })
 }
 
-// spokenCard is playlistCard's shape for a podcast: the cover, which zooms
+// podcastCard is playlistCard's shape for a podcast: the cover, which zooms
 // under the pointer, the title and one line.
-func (s *Shell) spokenCard(key, name, cover, glyph, q string, line func() string, open func(), menu func(at ui.Point)) {
+func (s *Shell) podcastCard(key, name, cover, glyph, q string, line func() string, open func(), menu func(at ui.Point)) {
 	k := &s.k
 	b := ui.ButtonBase().Key(key).Style(style.Justify(style.Start)).Label(name).Group()
 	s.anchorable(key, b)

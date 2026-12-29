@@ -178,7 +178,7 @@ type App struct {
 	// (episode_progress.go).
 	episodes episodeProgress
 	// lockedEpisodes (id to true) are those for a podcast's subscribers,
-	// the listener not being one (spoken_access.go).
+	// the listener not being one (podcast_access.go).
 	lockedEpisodes sync.Map
 	// stationCache holds the resolved station snapshots GetStation serves,
 	// keyed by the requested seed (aria.fm-q5bs). Own mutex, not mu.

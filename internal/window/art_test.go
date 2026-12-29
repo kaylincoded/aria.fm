@@ -95,7 +95,7 @@ func TestArtworkLoadsUnproxiedURLsDirectly(t *testing.T) {
 	if direct.Load() != 1 {
 		t.Fatalf("%d direct loads", direct.Load())
 	}
-	if bmp := a.fetchFrost(srv.URL); bmp != nil {
+	if bmp, _ := a.renderFrost(srv.URL); bmp != nil {
 		t.Error("frosted an unproxied URL")
 	}
 }

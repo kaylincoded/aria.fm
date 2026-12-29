@@ -84,9 +84,9 @@ type fixture struct {
 	// a search but its first (fixture_search.go).
 	searchServes int
 	searchErr    error
-	// noSpoken is a listener who follows no podcast and saved no episode
+	// noPodcasts is a listener who follows no podcast and saved no episode
 	// (fixture_podcasts.go).
-	noSpoken bool
+	noPodcasts bool
 	// devices is where the fixture's sound can go (fixture_devices.go).
 	devices fixtureDevices
 }

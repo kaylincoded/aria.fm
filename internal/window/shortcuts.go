@@ -78,21 +78,6 @@ func chordPresses(id shortcutID) []keyPress {
 // ways (aria.fm-i24e.19.47).
 func barePresses(key ui.Key) []keyPress { return []keyPress{{0, key}, {ui.Shift, key}} }
 
-// chordSource is what a chord is asked of: a press, as the tests make one.
-type chordSource interface {
-	Shortcut(mods ui.Modifiers, key ui.Key) bool
-}
-
-// pressed reports whether src is one of the presses id fires on.
-func pressed(src chordSource, id shortcutID) bool {
-	for _, p := range chordPresses(id) {
-		if src.Shortcut(p.mods, p.key) {
-			return true
-		}
-	}
-	return false
-}
-
 // shortcutBinder gives a key a handler: ui.Shortcut for the window, or
 // onElement's for the keys of an element and what is inside it, as the
 // palette's modal, where the window's shortcuts wait.

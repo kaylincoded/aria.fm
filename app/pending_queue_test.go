@@ -165,7 +165,7 @@ func TestCountUserQueuedIgnoresContextTracks(t *testing.T) {
 		{URI: "spotify:track:album2"},
 		{URI: "spotify:track:album3"},
 	}}
-	if got := a.countUserQueued(q); got != 1 {
+	if got := len(a.userQueuedAt(q)); got != 1 {
 		t.Fatalf("want 1 hand-queued, got %d", got)
 	}
 }
@@ -173,7 +173,7 @@ func TestCountUserQueuedIgnoresContextTracks(t *testing.T) {
 func TestCountUserQueuedForgetsWhatHasPlayed(t *testing.T) {
 	a := &App{userQueued: map[string]int{"spotify:track:mine": 1}}
 	// It played, so it's gone from the queue — and must not keep counting.
-	if got := a.countUserQueued(&types.Queue{Queue: []types.Track{{URI: "spotify:track:other"}}}); got != 0 {
+	if got := len(a.userQueuedAt(&types.Queue{Queue: []types.Track{{URI: "spotify:track:other"}}})); got != 0 {
 		t.Fatalf("want 0, got %d", got)
 	}
 	if len(a.userQueued) != 0 {
@@ -188,7 +188,7 @@ func TestCountUserQueuedCountsDuplicatesOnce(t *testing.T) {
 	q := &types.Queue{Queue: []types.Track{
 		{URI: "spotify:track:x"}, {URI: "spotify:track:x"}, {URI: "spotify:track:x"},
 	}}
-	if got := a.countUserQueued(q); got != 2 {
+	if got := len(a.userQueuedAt(q)); got != 2 {
 		t.Fatalf("want 2, got %d", got)
 	}
 }
@@ -203,7 +203,7 @@ func TestCountQueuedCountsOnlyHandQueued(t *testing.T) {
 		{URI: "spotify:track:autoplay1"},
 		{URI: "spotify:track:autoplay2"},
 	}}
-	if got := a.countQueued(q); got != 1 {
+	if got := len(a.userQueuedAt(q)); got != 1 {
 		t.Fatalf("want 1, got %d", got)
 	}
 }
@@ -214,7 +214,7 @@ func TestCountQueuedIsZeroForAPurelyAutoplayQueue(t *testing.T) {
 		{URI: "spotify:track:autoplay1"},
 		{URI: "spotify:track:autoplay2"},
 	}}
-	if got := a.countQueued(q); got != 0 {
+	if got := len(a.userQueuedAt(q)); got != 0 {
 		t.Fatalf("nothing was queued by hand; got %d", got)
 	}
 }

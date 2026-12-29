@@ -35,66 +35,11 @@ func delta(from, to Opt) Opt {
 	return Some(to.V - from.V)
 }
 
-// LastFrame is the most recent frame of a topic.
-func LastFrame(frames []Frame, event string) (Frame, bool) {
-	var out Frame
-	found := false
-	for _, f := range frames {
-		if f.Event == event && (!found || f.T > out.T) {
-			out, found = f, true
-		}
-	}
-	return out, found
-}
-
-// PlaybackView is what is known about playback at an instant, as distinct
-// from what was last heard.
-type PlaybackView struct {
-	Known, Stale bool
-	// IsPlaying is withheld (OK false) when the last frame is stale;
-	// LastKnownIsPlaying keeps it under a name that can't be read as now.
-	IsPlaying          Opt
-	LastKnownIsPlaying Opt
-	AgeMs              Opt
-	Why                string
-}
-
 func boolOpt(b bool) Opt {
 	if b {
 		return Some(1)
 	}
 	return Some(0)
-}
-
-// ViewPlayback reads playback at now. A frame exactly staleAfterMs old is
-// still fresh.
-func ViewPlayback(frames []Frame, now, staleAfterMs int64) PlaybackView {
-	last, ok := LastFrame(frames, "playback:state")
-	if !ok {
-		return PlaybackView{Why: "never received a playback:state"}
-	}
-	age := now - last.T
-	stale := age > staleAfterMs
-	playing := last.D.IsPlaying != nil && *last.D.IsPlaying
-	v := PlaybackView{Known: !stale, Stale: stale, LastKnownIsPlaying: boolOpt(playing), AgeMs: Some(age)}
-	if stale {
-		v.Why = fmt.Sprintf("last playback:state was %.1fs ago", float64(age)/1000)
-	} else {
-		v.IsPlaying = boolOpt(playing)
-	}
-	return v
-}
-
-// RenderPlayback is one line for a log. A stale reading renders as UNKNOWN
-// with its age, never as playing=true.
-func RenderPlayback(v PlaybackView) string {
-	if !v.Known && !v.AgeMs.OK {
-		return "playing=UNKNOWN (" + v.Why + ")"
-	}
-	if v.Stale {
-		return fmt.Sprintf("playing=UNKNOWN (%s; last known %v)", v.Why, v.LastKnownIsPlaying.V == 1)
-	}
-	return fmt.Sprintf("playing=%v (%.1fs ago)", v.IsPlaying.V == 1, float64(v.AgeMs.V)/1000)
 }
 
 // TopicCounts is the events received in [from, to], by topic.
