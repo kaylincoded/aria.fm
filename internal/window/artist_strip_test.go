@@ -222,6 +222,7 @@ func headerHeights(t *testing.T, w int, listeners int64, own *history.Own) (head
 				ui.Text("END")
 			})
 		}, float32(w), 900)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		return place(t, tt, "END").Y
 	}

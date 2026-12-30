@@ -811,6 +811,7 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 		// The card's border and padding round the lines' width.
 		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st, song) })
 	}, 900, 500)
+	t.Cleanup(tt.Close)
 	settle(tt)
 	for _, want := range []string{between, "one", "two", "three"} {
 		if !tt.HasText(want) {

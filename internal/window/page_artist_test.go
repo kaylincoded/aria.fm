@@ -472,6 +472,7 @@ func TestArtistSectionsFadeWithoutRising(t *testing.T) {
 			})
 		})
 	}, 400, 200)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	ink := func() (float64, float32) {
 		r, ok := tt.Find("Popular")

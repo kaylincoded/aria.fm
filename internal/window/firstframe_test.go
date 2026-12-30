@@ -21,6 +21,7 @@ func firstFrame(t *testing.T, b Backend) (*Shell, *ui.Tester) {
 	s := liveShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	tt := ui.NewTester(s.view, 1280, 800)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	return s, tt
 }
