@@ -1,0 +1,59 @@
+package window
+
+import (
+	"testing"
+	"time"
+
+	"aria.fm/app"
+)
+
+// aria.fm-dpa4.8. A load that runs long says why in the artist's place:
+// nothing for a load of ordinary length, the line once it has run
+// waitShowAfter, at once while the player says Spotify holds keys back,
+// and gone when the song plays.
+func TestALongLoadSaysItWaitsOnSpotify(t *testing.T) {
+	for _, w := range []int{1280, 900} {
+		s, tt, _ := newTestShell(t, w, 800, false)
+		e := pbEmitter(s)
+		tr := s.st.track
+		if tr == nil {
+			t.Fatal("setup: the fixture has nothing in the bar")
+		}
+		want := keyWaitLine
+		if w < keyWaitFullFrom {
+			want = keyWaitShort
+		}
+		name := func(n string) string { return n + map[int]string{1280: "", 900: "-narrow"}[w] }
+		e.Emit(app.PlayerReported{Name: "player:other", Data: `{"kind":"loading","track":"` + tr.URI + `","position_ms":"0"}`})
+		settle(tt)
+		tt.Advance(1 * time.Second)
+		tt.Frame()
+		shot(t, tt, name("keywait-1-ordinary-load"))
+		if _, ok := tt.Find(want); ok {
+			t.Errorf("%d: a load 1 s old already explains its wait", w)
+		}
+		tt.Advance(2500 * time.Millisecond)
+		tt.Frame()
+		shot(t, tt, name("keywait-2-long-load"))
+		if _, ok := tt.Find(want); !ok {
+			t.Errorf("%d: a load 3.5 s old does not explain its wait", w)
+		}
+		e.Emit(app.PlayerReported{Name: "player:playing", Data: `{"track":"` + tr.URI + `","position_ms":"0"}`})
+		settle(tt)
+		shot(t, tt, name("keywait-3-playing"))
+		if _, ok := tt.Find(want); ok {
+			t.Errorf("%d: the song plays and the bar still explains a wait", w)
+		}
+
+		// Keys held: said at once, not after waitShowAfter.
+		s.st.keyHeld = true
+		e.Emit(app.PlayerReported{Name: "player:other", Data: `{"kind":"loading","track":"` + tr.URI + `","position_ms":"0"}`})
+		settle(tt)
+		tt.Advance(600 * time.Millisecond)
+		tt.Frame()
+		shot(t, tt, name("keywait-4-keys-held"))
+		if _, ok := tt.Find(want); !ok {
+			t.Errorf("%d: with keys held a load does not explain its wait at once", w)
+		}
+	}
+}

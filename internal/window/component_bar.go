@@ -214,9 +214,24 @@ func (s *Shell) nowPlayingBar() {
 						title.Children(func() {
 							textSM.on(ui.Text(s.text(func() string { return last().Name }))).Style(style.SingleLine(true), style.MinWidth(0), style.GroupHover(style.Underline(true)))
 						})
-						ui.DynamicOn(uri, func(string) {
-							t := ui.Untrack(last)
-							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", false, s.openArtistMenu)
+						// A load's wait, explained in the artist's place while
+						// it lasts (aria.fm-dpa4.8).
+						waiting := s.when(func() bool { return s.st.waitShown })
+						ui.Show(waiting, func() {
+							line := s.text(func() string {
+								if s.winW >= keyWaitFullFrom {
+									return keyWaitLine
+								}
+								return keyWaitShort
+							})
+							textXS.on(ui.Text(line)).Key("bar-key-wait").Tooltip(keyWaitTooltip).
+								Style(style.SingleLine(true), style.MinWidth(0), style.TextColor(s.tokenAlpha(&k.MutedForeground, 0.8)))
+						})
+						ui.Show(func() bool { return !waiting() }, func() {
+							ui.DynamicOn(uri, func(string) {
+								t := ui.Untrack(last)
+								s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", false, s.openArtistMenu)
+							})
 						})
 					})
 					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
@@ -1140,6 +1155,22 @@ func (s *Shell) evictPendingPlay(c *ui.Context) {
 // within milliseconds (aria.fm-a3xu).
 const loadShowAfter = 400 * time.Millisecond
 
+// keyWaitLine is what the bar says while a load waits on Spotify, and
+// keyWaitTooltip the rest of it (aria.fm-dpa4.8).
+const (
+	keyWaitLine  = "Waiting on Spotify. It'll start on its own."
+	keyWaitShort = "Waiting on Spotify…"
+	// keyWaitFullFrom is the window width the whole line fits the bar's
+	// first cell from; below it, the short one (shots at 900 px cut it).
+	keyWaitFullFrom = 1200
+	keyWaitTooltip  = "Spotify is holding this song back for a moment. It'll start on its own, no need to press anything."
+)
+
+// waitShowAfter is when the bar says why a load is still spinning, if the
+// player has not said so first (keyHeld). Loads measured 2026-12-30 end
+// within about 1.2 s, a run of skips included (aria.fm-dpa4.8).
+const waitShowAfter = 3 * time.Second
+
 // revealLoad is housekeeping's: the load the player reported shows once it
 // has run loadShowAfter by the window's clock, which a timer of its own
 // wakes it for.
@@ -1152,10 +1183,13 @@ func (s *Shell) revealLoad(c *ui.Context) {
 	if st.loading != s.loadSeen {
 		s.loadSeen, s.loadRevealAt = st.loading, c.Now().Add(loadShowAfter)
 		c.After(loadShowAfter, s.act(func() {}))
+		c.After(waitShowAfter, s.act(func() {}))
 	}
 	if !st.loadShown && !c.Now().Before(s.loadRevealAt) {
 		st.loadShown = true
 	}
+	long := !c.Now().Before(s.loadRevealAt.Add(waitShowAfter - loadShowAfter))
+	st.waitShown = st.loadShown && (st.keyHeld || long)
 }
 
 // playURI is App.tsx's play helpers (handlePlayTrack and the rest): the

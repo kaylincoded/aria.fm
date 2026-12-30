@@ -26,6 +26,13 @@ type nowPlaying struct {
 	// loadShown is whether the bar shows the load yet: one the player
 	// settles within loadShowAfter never shows (revealLoad).
 	loadShown bool
+	// keyHeld is the player's word that Spotify is holding back audio keys
+	// (librespot's back-off after a refusal): a load waits seconds, at
+	// least 3 (aria.fm-dpa4.8).
+	keyHeld bool
+	// waitShown is whether the bar explains a load's wait: at once while
+	// keys are held, or once a load has run waitShowAfter (revealLoad).
+	waitShown bool
 	track     *types.Track
 	playing   bool
 	shuffle   bool
@@ -130,7 +137,7 @@ func (s *nowPlaying) playerLoading(uri string, fromMs int, at time.Time) {
 }
 
 // loadSettled ends a load the player gave up on (player:unavailable).
-func (s *nowPlaying) loadSettled() { s.loading, s.loadShown = "", false }
+func (s *nowPlaying) loadSettled() { s.loading, s.loadShown, s.waitShown = "", false, false }
 
 // playerSeeked takes the player's word that it moved within uri to ms:
 // a seek, from here or another device, or Previous starting the song again.
