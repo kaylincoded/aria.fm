@@ -45,6 +45,7 @@ func TestShaderFieldDraws(t *testing.T) {
 			}})
 		})
 	}, 320, 180)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	img := tt.Image()
 	// The field is never flat: the pools put the accents somewhere.
@@ -124,6 +125,7 @@ func TestFrostPanel(t *testing.T) {
 			})
 		})
 	}, 900, 500)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame() // the frost is placed from the frame before's layout
 	if !tt.HasText("Sleeptalk") {
@@ -207,6 +209,7 @@ func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
 			})
 		})
 	}, 900, 500)
+	t.Cleanup(tt.Close)
 	panel := func() color.RGBA {
 		r, ok := tt.Find("Sleeptalk")
 		if !ok {

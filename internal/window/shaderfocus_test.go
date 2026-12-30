@@ -37,6 +37,7 @@ func fieldProbe(t *testing.T) (*Shell, *ui.Tester, *shaderField) {
 			s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 		})
 	}, 64, 36)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	st := featureState(s, "shader:probe", func() *shaderField { return nil })
 	if st == nil {
@@ -229,6 +230,7 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 				})
 			})
 		}, w, h)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		return tt.Image()
 	}

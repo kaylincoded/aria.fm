@@ -75,6 +75,7 @@ func newPagerHarness(t *testing.T) *pagerHarness {
 	newFlight()
 	h := &pagerHarness{t: t, s: newShell(srv, func(fn func()) { ups <- fn }), srv: srv, ups: ups}
 	h.tt = ui.NewTester(func() { h.post = ui.Current().Post }, 100, 100)
+	t.Cleanup(h.tt.Close)
 	checksReactivity(t, h.tt)
 	return h
 }

@@ -40,6 +40,7 @@ func gutterBox(seen *[]float32, release func() any) func() {
 func TestTheOverflowGutterHoldsWhereItEndsTheOverflow(t *testing.T) {
 	var seen []float32
 	tt := ui.NewTester(gutterBox(&seen, nil), 300, 300)
+	t.Cleanup(tt.Close)
 	checksReactivity(t, tt)
 	tt.Advance(time.Second)
 	before, n := tt.Stats().Frames, len(seen)
@@ -81,6 +82,7 @@ func TestTheOverflowGutterLetsGoOnItsReleaseKey(t *testing.T) {
 			})
 		})
 	}, 300, 300)
+	t.Cleanup(tt.Close)
 	checksReactivity(t, tt)
 	tt.Advance(time.Second)
 	if got := seen[len(seen)-1]; got != scrollGutter {
@@ -124,6 +126,7 @@ func TestTheOverflowGutterJudgesNewContentByItsOwnOverflow(t *testing.T) {
 			})
 		})
 	}, 300, 300)
+	t.Cleanup(tt.Close)
 	checksReactivity(t, tt)
 	tt.Advance(time.Second)
 	if got := seen[len(seen)-1]; got != scrollGutter {

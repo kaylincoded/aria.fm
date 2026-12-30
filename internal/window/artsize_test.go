@@ -417,6 +417,7 @@ func TestCoverWhoseBoxIsSizedLateThenLoads(t *testing.T) {
 			s.cardCover(url, "Late cover", 0, false, nil)
 		})
 	}, 400, 400)
+	t.Cleanup(tt.Close)
 	// What the artwork hands to update lands in the window as a handler.
 	land := func(until func() bool) bool {
 		for deadline := time.Now().Add(5 * time.Second); !until(); {

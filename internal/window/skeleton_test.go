@@ -24,6 +24,7 @@ func skeletonProbe(t *testing.T, w, n int) (*Shell, *image.RGBA) {
 			s.skeletonRows(n)
 		})
 	}, float32(w), 400)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	shot(t, tt, "skeleton-rows-"+itoa(w))
 	return s, tt.Image()

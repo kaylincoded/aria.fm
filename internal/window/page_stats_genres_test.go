@@ -698,6 +698,7 @@ func TestAGenresStatsKeepTheirRoom(t *testing.T) {
 		hours = statsGenreListOf(items, history.ByTime, 400)
 		wide = ui.ShapeText(statsStat(&items[1], history.ByTime), style.Of(style.Font(fontMono), style.FontSize(text11.px)), 0).Width
 	}, 800, 600)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if wide <= 64 {
 		t.Fatalf("%q is %v wide: the test needs a stat longer than the column's 64", statsStat(&items[1], history.ByTime), wide)
@@ -884,6 +885,7 @@ func TestTheGenresNoteGivesWayWhenNarrow(t *testing.T) {
 	probe := ui.NewTester(func() {
 		natural = ui.ShapeText(note, style.Of(style.Font(fontSans), style.FontSize(text13.px)), 0).Width
 	}, 800, 600)
+	t.Cleanup(probe.Close)
 	probe.Frame()
 	if head.X+head.W+natural+link.W <= right {
 		t.Fatalf("the test needs a note too long for its line: %v after %v and before a link of %v fits in %v", natural, head.X+head.W, link.W, right)

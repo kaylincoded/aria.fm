@@ -22,6 +22,7 @@ func TestToggleKnobSlides(t *testing.T) {
 					s.toggleSwitch("toggle", on.Get, "Toggle", func() { on.Set(!on.Peek()) })
 				})
 			}, 60, 30)
+			t.Cleanup(tt.Close)
 			if reduced {
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			}

@@ -26,6 +26,7 @@ func TestBackdropBlurField(t *testing.T) {
 		})
 		backdropBlur(ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(200), s.Height(100)), 4, s.RGBA(255, 0, 0, 0.25), 0)
 	}, 200, 100)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	img := tt.Image()
 	edge := img.RGBAAt(98, 50) // black side, 2px from the edge
@@ -49,6 +50,7 @@ func TestBackdropBlurTintOnce(t *testing.T) {
 		ui.Box().Style(s.Width(200), s.Height(100), s.Background(s.RGB(255, 255, 255)))
 		backdropBlur(ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(200), s.Height(100)), 4, s.RGBA(0, 0, 0, 0.7), 0)
 	}, 200, 100)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	px := tt.Image().RGBAAt(100, 50)
 	t.Logf("center %v", px)
