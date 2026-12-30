@@ -68,6 +68,8 @@ type fakePlayer struct {
 	// nextCalls and pauseCalls count the transport calls a test asserts on
 	// (aria.fm-0hrx.14); read them through moves.
 	nextCalls, pauseCalls int
+	// prevCalls counts Previous (aria.fm-dpa4.1).
+	prevCalls int
 
 	normSetCalls int
 	lastNormSet  librespot.Normalisation
@@ -144,7 +146,7 @@ func (f *fakePlayer) Stop() error { f.stopCalls++; return f.stopErr }
 func (f *fakePlayer) Play() error                              { return nil }
 func (f *fakePlayer) Pause() error                             { f.count(&f.pauseCalls); return nil }
 func (f *fakePlayer) Next() error                              { f.count(&f.nextCalls); return nil }
-func (f *fakePlayer) Prev() error                              { return nil }
+func (f *fakePlayer) Prev() error                              { f.count(&f.prevCalls); return nil }
 func (f *fakePlayer) Seek(int) error                           { return nil }
 func (f *fakePlayer) SetVolume(int) error                      { return nil }
 func (f *fakePlayer) SetAutoplay(librespot.AutoplayMode) error { return nil }

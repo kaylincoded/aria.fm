@@ -121,6 +121,13 @@ func listenAll() listenerTable {
 		e.s.st.playerLoading(p.Track, from, at)
 		e.s.syncGlide(at)
 	}, "player:other")
+	// A press on Next or Previous went to a song the player does not have
+	// yet: it shows loading from the press, its clock held at the start
+	// (aria.fm-dpa4.1).
+	on(t, func(e *emitter, ev app.SkipShown, at time.Time) {
+		e.s.st.playerLoading(ev.URI, 0, at)
+		e.s.syncGlide(at)
+	})
 	// Song after song would not load, so App paused instead of letting the
 	// library skip on through the list (aria.fm-onez).
 	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {

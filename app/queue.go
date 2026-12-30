@@ -37,7 +37,9 @@ func (a *App) GetQueue() (*types.Queue, error) {
 		return nil, err
 	}
 	a.noteExplicitAhead(q)
-	return a.withContext(a.withCounts(a.withPending(q))), nil
+	q = a.withContext(a.withCounts(a.withPending(q)))
+	a.noteQueueSnap(q)
+	return q, nil
 }
 
 // withPending appends the parked queue to a Spotify snapshot, synthesising

@@ -879,9 +879,24 @@ func (a *App) pinSpotifyVolume() {
 	}
 }
 
-// Next skips to the next track. Local Spirc when this is the active
-// device; Web API fallback otherwise.
+// Next skips to the next track, as the listener asked. With this computer
+// playing, the press is shown at once and a burst of them goes out together
+// (skip.go, aria.fm-dpa4.1); otherwise it goes as skipNext sends it.
 func (a *App) Next() error {
+	if a.remoteID() == "" {
+		if handled, err := a.skipLocal(1); handled {
+			return nil
+		} else if err != nil && !errors.Is(err, librespot.ErrSessionNotReady) {
+			playbackLog.Warn("local Next failed, falling back to Web API", "err", err)
+		}
+	}
+	return a.skipNext()
+}
+
+// skipNext skips to the next track: local Spirc when this is the active
+// device, the Web API otherwise. The app's own moves (an explicit song moved
+// off) go this way, past the listener's intent.
+func (a *App) skipNext() error {
 	defer a.reconcilePlayback()
 	if id := a.remoteID(); id != "" {
 		return a.api.Next(a.ctx, id)
@@ -902,8 +917,21 @@ func (a *App) Next() error {
 
 // Previous skips back. If the track has been playing for more than a few
 // seconds Spotify restarts it; otherwise it goes to the previous track.
-// Local Spirc when this is the active device; Web API fallback otherwise.
+// With this computer playing the press is shown at once, as Next's is.
 func (a *App) Previous() error {
+	if a.remoteID() == "" {
+		if handled, err := a.skipLocal(-1); handled {
+			return nil
+		} else if err != nil && !errors.Is(err, librespot.ErrSessionNotReady) {
+			playbackLog.Warn("local Previous failed, falling back to Web API", "err", err)
+		}
+	}
+	return a.skipPrevious()
+}
+
+// skipPrevious is Previous as it went before the listener's intent: local
+// Spirc when this is the active device, the Web API otherwise.
+func (a *App) skipPrevious() error {
 	defer a.reconcilePlayback()
 	if id := a.remoteID(); id != "" {
 		return a.api.Previous(a.ctx, id)
@@ -1041,6 +1069,7 @@ func (a *App) pollPlayback() {
 	}
 
 	in.ps = a.atStandIn(in.ps)
+	a.skipLeftHere(in.ps)
 	decision := decidePoll(in)
 	a.noteElsewhere(decision, in)
 	switch decision {
@@ -1077,10 +1106,15 @@ func (a *App) pollPlayback() {
 
 	ps := in.ps
 
+	// Presses ahead of the player keep an answer naming another song off
+	// the bar (aria.fm-dpa4.1); the play log still sees it.
+	held := a.skipHolds(ps)
+
 	// A song marked explicit, with explicit content switched off, is moved
 	// off before it is anything else: it is not logged as a play, and the
-	// bar never names it (aria.fm-0hrx.14).
-	if a.skipExplicit(ps) {
+	// bar never names it (aria.fm-0hrx.14). A held answer is of a song the
+	// presses already went past.
+	if !held && a.skipExplicit(ps) {
 		return
 	}
 
@@ -1104,6 +1138,9 @@ func (a *App) pollPlayback() {
 	// state-change gate, since the queue drains without a track change.
 	a.maybeExtendRadio()
 
+	if held {
+		return
+	}
 	changed, psJSON := a.stateChanged(ps)
 	if !changed {
 		return
@@ -1116,6 +1153,9 @@ func (a *App) pollPlayback() {
 
 	a.mu.Lock()
 	prevURI := a.lastTrackURI
+	if a.lastState != nil && a.lastState.Item != nil && a.lastState.Item.URI != newURI {
+		a.notePlayedLocked(a.lastState.Item)
+	}
 	a.setLastStateLocked(ps, psJSON)
 	a.lastTrackURI = newURI
 	a.playbackFrozen = false
@@ -1244,6 +1284,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		return
 	}
 
+	// Both the log and the UI's event get the redacted form (aria.fm-d15g).
+	safe := safePayload(eventType, payload)
+	// Asked before the cases below, which can end the intent.
+	muffled := a.skipMuffles(eventType, safe)
+
 	switch eventType {
 	case librespot.EventInitialized:
 	case librespot.EventSessionConnected:
@@ -1273,6 +1318,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	case librespot.EventDiscoveryStopped:
 	case librespot.EventPlaybackStarted:
 	case librespot.EventPlayerPaused:
+		a.loadSettled()
 		// A pause means a track is still loaded — the opposite of stopped.
 		a.setPlayerStopped(false)
 		// Exact, and it stays exact: a paused player does not move.
@@ -1285,6 +1331,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(false)
 		a.reconcilePlayback()
 	case librespot.EventPlayerPlaying:
+		a.loadSettled()
 		a.noteUnsounded(payload, true)
 		a.checkResumed(payload)
 		a.noteLoaded()
@@ -1299,6 +1346,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(true)
 		a.reconcilePlayback()
 	case librespot.EventPlayerStopped:
+		a.loadSettled()
+		a.endSkip("the player stopped")
 		// The "silent stop" (aria.fm-2ve): playback halted without a pause
 		// and without spirc dying. Freeze so the UI reads as paused.
 		if out := a.ownOutput(); out != nil {
@@ -1337,6 +1386,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// Whatever happens next — another track, or nothing — was asked for.
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
+		a.loadSettled()
+		a.endSkip("the player could not play the song")
 		a.noteUnsounded(payload, false)
 		if a.knownRefused() {
 			// Not passed on: the window would call the song skipped.
@@ -1345,6 +1396,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		}
 		a.noteUnplayable()
 	case librespot.EventAccountRefused:
+		a.loadSettled()
+		a.endSkip("the account is refused")
 		a.noteRefused(true)
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as
@@ -1352,9 +1405,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	case librespot.EventPlayerTrackChanged:
 		a.setPlayerStopped(false)
 		a.noteLoadedName(payload)
+		a.skipHeard(payload)
 		a.reconcilePlayback()
 		a.explicitOnTrackChange(payload)
 	case librespot.EventPlayerOther:
+		a.noteLoading(payload)
 		a.notePlayerMoved(payload)
 	case librespot.EventPlaybackEnded:
 		// A credential-started session that never connected means the
@@ -1378,8 +1433,9 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.discardCredentialsIfUnproven("refused by Spotify")
 		a.scheduleReconnect()
 	}
-	// Both the log and the UI's event get the redacted form (aria.fm-d15g).
-	safe := safePayload(eventType, payload)
 	playbackLog.Info("librespot event", "name", name, "payload", safe)
+	if muffled {
+		return // a song a burst of skips is on its way past (skip.go)
+	}
 	a.emitEvent(PlayerReported{Name: name, Data: safe})
 }

@@ -180,3 +180,32 @@ func TestALoadEndsWithItsSession(t *testing.T) {
 		t.Errorf("with the session gone the bar still holds the load of %q", s.st.loading)
 	}
 }
+
+// A press on Next shows the song it goes to at once: the app says the
+// press is loading it, then that it plays. The bar takes it as a song
+// loading, at its start, its clock held, the button reading Loading once a
+// quick load would have been over (aria.fm-dpa4.1).
+func TestAPressShowsItsSongLoadingAtOnce(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := pbEmitter(s)
+	next := fixtureSongs[5]
+	e.Emit(app.SkipShown{URI: next.URI})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{IsPlaying: true, ProgressMs: 0, Item: &next}))
+	settle(tt)
+	if s.st.track == nil || s.st.track.URI != next.URI {
+		t.Fatalf("after the press the bar shows %v, want %s", s.st.track, next.Name)
+	}
+	if _, ok := tt.Find(next.Name); !ok {
+		t.Errorf("the bar does not name %q", next.Name)
+	}
+	at := s.st.positionMs(ttNow(tt))
+	tt.Advance(time.Second)
+	tt.Frame()
+	if got := s.st.positionMs(ttNow(tt)); got != 0 || at != 0 {
+		t.Errorf("a second into the load the clock reads %d ms (%d at the press), want 0", got, at)
+	}
+	if _, ok := tt.Find("Loading"); !ok {
+		t.Errorf("a second into the load the play button does not read Loading")
+	}
+	shot(t, tt, "bar-press-loading")
+}

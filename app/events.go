@@ -97,6 +97,11 @@ type SignInStepped struct{ Done int }
 // (aria.fm-wl67.26).
 type PlayRecorded struct{}
 
+// SkipShown is the song a press on Next or Previous goes to, shown before
+// the player has it: playback:skip-shown. The bar shows it loading from the
+// press (aria.fm-dpa4.1).
+type SkipShown struct{ URI string }
+
 // PlayerReported is an event from the player library, passed through under
 // its own name (player:playing, connect:connected and the rest) with its
 // payload already redacted (safePayload, aria.fm-d15g).
@@ -119,6 +124,7 @@ func (PlaybackHeld) EventName() string    { return "playback:held" }
 func (AccountRefused) EventName() string  { return "playback:refused" }
 func (SoloistChanged) EventName() string  { return "soloist:changed" }
 func (SignInStepped) EventName() string   { return "sign-in:step" }
+func (SkipShown) EventName() string       { return "playback:skip-shown" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
@@ -140,6 +146,7 @@ func (PlaybackHeld) Payload() any      { return nil }
 func (e AccountRefused) Payload() any  { return e }
 func (e SoloistChanged) Payload() any  { return e.SoloistState }
 func (e SignInStepped) Payload() any   { return e.Done }
+func (e SkipShown) Payload() any       { return e.URI }
 func (e PlayerReported) Payload() any  { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
@@ -195,6 +202,9 @@ func WireEvent(name string, data any) Event {
 	case "sign-in:step":
 		n, _ := data.(int)
 		return SignInStepped{n}
+	case "playback:skip-shown":
+		u, _ := data.(string)
+		return SkipShown{u}
 	case "playback:elsewhere":
 		d, _ := data.(*types.Device)
 		return PlayingElsewhere{d}
