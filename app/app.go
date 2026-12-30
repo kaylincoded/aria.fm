@@ -1110,6 +1110,12 @@ func (a *App) pollPlayback() {
 	// the bar (aria.fm-dpa4.1); the play log still sees it.
 	held := a.skipHolds(ps)
 
+	// An answer naming the song the player here just moved off is behind
+	// it: the bar names the song playing (aria.fm-dpa4.11).
+	if !held {
+		ps = a.engineTruth(ps)
+	}
+
 	// A song marked explicit, with explicit content switched off, is moved
 	// off before it is anything else: it is not logged as a play, and the
 	// bar never names it (aria.fm-0hrx.14). A held answer is of a song the
@@ -1404,6 +1410,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.
 	case librespot.EventPlayerTrackChanged:
 		a.setPlayerStopped(false)
+		a.noteLeftFor(payload)
 		a.noteLoadedName(payload)
 		a.skipHeard(payload)
 		a.reconcilePlayback()

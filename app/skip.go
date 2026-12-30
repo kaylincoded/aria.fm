@@ -475,6 +475,9 @@ func (a *App) noteLoading(payload string) {
 		return
 	}
 	a.mu.Lock()
+	if a.loadingURI != p.Track {
+		a.noteLeftLocked(a.loadingURI, "")
+	}
 	a.loadingURI = p.Track
 	if a.skip.active {
 		a.skip.lastWord = a.now()

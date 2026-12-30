@@ -148,6 +148,11 @@ type playbackTrack struct {
 	skipAfter  func(time.Duration, func())
 	// keysWatch: watchKeysHeld is asking the player while a load is on.
 	keysWatch bool
+	// left is the songs the player last moved off, newest last, and
+	// engineSong the song it plays as the service describes it
+	// (engine_truth.go, aria.fm-dpa4.11). Guarded by mu.
+	left       []leftSong
+	engineSong *types.Track
 	// skipLanded: the history was written up to the song an intent landed
 	// on, so the bar's move to it adds nothing (landSkipLocked).
 	skipLanded bool
