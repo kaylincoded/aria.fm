@@ -218,10 +218,10 @@ func TestNowPlayingLyricsFollowTheSong(t *testing.T) {
 	// the cards under it stay where they were.
 	before := place(t, tt, "ABOUT THE ARTIST")
 	playing(s, tt, &fixtureSongs[3], 200_000)
-	if got := nowLines(t, tt); !slices.Equal(got, []string{"And the hallway keeps your shadow still"}) {
+	if got := nowLines(t, tt); !slices.Equal(got, []string{"And the empty hallway keeps your shadow still"}) {
 		t.Errorf("at 3:20 the card holds %q, want the last line alone", got)
 	}
-	if r := found(t, tt, "And the hallway keeps your shadow still"); r.H < 2*nowLyricSize.line-1 {
+	if r := found(t, tt, "And the empty hallway keeps your shadow still"); r.H < 2*nowLyricSize.line-1 {
 		t.Errorf("the long last line is %v high: one row, cut short", r.H)
 	}
 	if after := place(t, tt, "ABOUT THE ARTIST"); after != before {
