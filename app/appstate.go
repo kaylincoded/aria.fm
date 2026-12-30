@@ -146,6 +146,8 @@ type playbackTrack struct {
 	queueSnap  *types.Queue
 	loadingURI string
 	skipAfter  func(time.Duration, func())
+	// keysWatch: watchKeysHeld is asking the player while a load is on.
+	keysWatch bool
 	// skipLanded: the history was written up to the song an intent landed
 	// on, so the bar's move to it adds nothing (landSkipLocked).
 	skipLanded bool

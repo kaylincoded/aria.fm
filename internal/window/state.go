@@ -114,15 +114,16 @@ func keepChosen[T comparable](local, polled T, chosen *time.Time, at time.Time) 
 }
 
 // loadingMax is how long a load the player never settled is believed: an
-// event lost on the way leaves the bar to the polls again after it. It
-// outlasts every wait of the player's own: refused audio keys are asked for
-// again for about 58 s (the engine's REFUSAL_RETRIES), and a load held 20 s
-// let the Web API's running clock into a bar with no sound (aria.fm-dpa4.2).
+// event lost on the way leaves the bar to the polls again after it. A load
+// held 20 s let the Web API's running clock into a bar with no sound
+// (aria.fm-dpa4.2). While Spotify holds keys back the load is believed
+// however long it waits: the player asks for as long as the song is
+// chosen (aria.fm-dpa4.10).
 const loadingMax = 75 * time.Second
 
 // isLoading reports whether the player is loading a song at at.
 func (s *nowPlaying) isLoading(at time.Time) bool {
-	return s.loading != "" && at.Sub(s.loadingAt) < loadingMax
+	return s.loading != "" && (s.keyHeld || at.Sub(s.loadingAt) < loadingMax)
 }
 
 // playerLoading takes the player's word that it is loading uri from fromMs:

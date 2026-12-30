@@ -486,6 +486,17 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 	}
 }
 
+// KeysHeld reports whether Spotify is holding audio keys back: the session
+// waits out a refused key before it asks again, so a load waits seconds
+// (aria.fm-dpa4.8). False with no session, or against a cdylib older than
+// 0.1.21.
+func (s *Session) KeysHeld() bool {
+	if s.r.audioKeyBackingOff == nil {
+		return false
+	}
+	return s.r.audioKeyBackingOff() == 1
+}
+
 // SetHidden keeps this device out of the lists the service's apps show, or
 // puts it back, now and in later sessions (aria.fm-hlxw.5). Does nothing
 // against a cdylib older than 0.1.17.

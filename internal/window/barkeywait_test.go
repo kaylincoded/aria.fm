@@ -43,7 +43,7 @@ func TestALongLoadSaysItWaitsOnSpotify(t *testing.T) {
 		}
 
 		// Keys held: said at once, not after waitShowAfter.
-		s.st.keyHeld = true
+		e.Emit(app.KeysHeld{Held: true})
 		e.Emit(app.PlayerReported{Name: "player:other", Data: `{"kind":"loading","track":"` + tr.URI + `","position_ms":"0"}`})
 		settle(tt)
 		tt.Advance(600 * time.Millisecond)
@@ -52,5 +52,29 @@ func TestALongLoadSaysItWaitsOnSpotify(t *testing.T) {
 		if _, ok := tt.Find(want); !ok {
 			t.Errorf("%d: with keys held a load does not explain its wait at once", w)
 		}
+	}
+}
+
+// While Spotify holds keys back the player asks for as long as the song is
+// chosen, so the bar holds the load past loadingMax (aria.fm-dpa4.10).
+func TestALoadWaitingOnHeldKeysOutlastsTheCap(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := pbEmitter(s)
+	tr := s.st.track
+	e.Emit(app.PlayerReported{Name: "player:other", Data: `{"kind":"loading","track":"` + tr.URI + `","position_ms":"0"}`})
+	e.Emit(app.KeysHeld{Held: true})
+	settle(tt)
+	tt.Advance(loadingMax + 30*time.Second)
+	tt.Frame()
+	if !s.st.isLoading(ttNow(tt)) {
+		t.Fatal("keys held past loadingMax: the bar let the load go")
+	}
+	if _, ok := tt.Find(keyWaitLine); !ok {
+		t.Error("keys held past loadingMax: the bar no longer says it waits")
+	}
+	e.Emit(app.KeysHeld{Held: false})
+	settle(tt)
+	if s.st.isLoading(ttNow(tt)) {
+		t.Error("keys given back past loadingMax: the load is still believed (a lost event would hold the bar for good)")
 	}
 }

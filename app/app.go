@@ -1412,6 +1412,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.noteLoading(payload)
 		a.notePlayerMoved(payload)
 	case librespot.EventPlaybackEnded:
+		// No load outlives its session (watchKeysHeld asks while one is on).
+		a.loadSettled()
 		// A credential-started session that never connected means the
 		// credential was refused; discard it so the reconnect falls back to
 		// the consent (aria.fm-xzbk.3).

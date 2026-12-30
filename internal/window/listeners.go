@@ -137,6 +137,11 @@ func listenAll() listenerTable {
 		e.s.st.playerLoading(ev.URI, 0, at)
 		e.s.syncGlide(at)
 	})
+	// Spotify holds audio keys back, or no longer: a load waiting says so at
+	// once (aria.fm-dpa4.8).
+	on(t, func(e *emitter, ev app.KeysHeld, _ time.Time) {
+		e.s.st.keyHeld = ev.Held
+	})
 	// Song after song would not load, so App paused instead of letting the
 	// library skip on through the list (aria.fm-onez).
 	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {

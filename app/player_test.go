@@ -43,6 +43,7 @@ type fakePlayer struct {
 
 	hidden       atomic.Bool
 	checkRefused bool
+	keysHeld     atomic.Bool
 	checkErr     error
 	checkCalls   int
 	mu           sync.Mutex
@@ -167,6 +168,9 @@ func (f *fakePlayer) CheckPlayback() (bool, error) {
 	f.checkCalls++
 	return f.checkRefused, f.checkErr
 }
+
+// KeysHeld answers keysHeld (keys_held.go).
+func (f *fakePlayer) KeysHeld() bool { return f.keysHeld.Load() }
 
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}

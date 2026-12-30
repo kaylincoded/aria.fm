@@ -480,6 +480,7 @@ func (a *App) noteLoading(payload string) {
 		a.skip.lastWord = a.now()
 	}
 	a.mu.Unlock()
+	a.watchKeysHeld()
 }
 
 // loadSettled is the player's word that a load is over.

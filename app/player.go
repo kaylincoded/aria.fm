@@ -34,6 +34,9 @@ type player interface {
 	// CheckPlayback says whether the account is refused all playback here
 	// (refused.go). An error is no answer.
 	CheckPlayback() (refused bool, err error)
+	// KeysHeld says whether Spotify is holding audio keys back, so a load
+	// waits (keys_held.go).
+	KeysHeld() bool
 
 	RegisterEventHandler(fn librespot.EventHandler)
 	RegisterPCMCallback(fn librespot.PCMHandler)
