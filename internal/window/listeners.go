@@ -3,6 +3,7 @@ package window
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"time"
 
 	"github.com/pkg/browser"
@@ -109,11 +110,15 @@ func listenAll() listenerTable {
 	// The player is loading a song: the bar shows it loading until the
 	// player plays it or gives up, however the polls read (aria.fm-a3xu).
 	onPlayer(t, func(e *emitter, ev app.PlayerReported, at time.Time) {
-		var p struct{ Kind, Track string }
+		var p struct {
+			Kind, Track string
+			PositionMs  string `json:"position_ms"`
+		}
 		if json.Unmarshal([]byte(ev.Data), &p) != nil || p.Kind != "loading" || p.Track == "" {
 			return
 		}
-		e.s.st.playerLoading(p.Track, at)
+		from, _ := strconv.Atoi(p.PositionMs)
+		e.s.st.playerLoading(p.Track, from, at)
 		e.s.syncGlide(at)
 	}, "player:other")
 	// Song after song would not load, so App paused instead of letting the
