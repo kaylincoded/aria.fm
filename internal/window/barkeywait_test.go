@@ -78,3 +78,34 @@ func TestALoadWaitingOnHeldKeysOutlastsTheCap(t *testing.T) {
 		t.Error("keys given back past loadingMax: the load is still believed (a lost event would hold the bar for good)")
 	}
 }
+
+// Presses past the queue known keep the bar on the last song it could name,
+// loading. The wait is the listener's own until the presses stop: the line
+// waits waitShowAfter from the last press, not from the load (live
+// 2026-12-30, Good Enough; aria.fm-dpa4.8).
+func TestPressesStillComingAreNoWaitOnSpotify(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := pbEmitter(s)
+	tr := s.st.track
+	e.Emit(app.SkipShown{URI: tr.URI})
+	settle(tt)
+	for i := 0; i < 12; i++ { // 4.8 s of presses past what is known
+		tt.Advance(400 * time.Millisecond)
+		e.Emit(app.SkipPressed{})
+		settle(tt)
+		if _, ok := tt.Find(keyWaitLine); ok {
+			t.Fatalf("%.1f s into a run of presses the bar says it waits on Spotify", float64(i+1)*0.4)
+		}
+	}
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if _, ok := tt.Find(keyWaitLine); ok {
+		t.Error("2 s after the last press the bar already says it waits on Spotify")
+	}
+	tt.Advance(1500 * time.Millisecond)
+	tt.Frame()
+	shot(t, tt, "keywait-5-after-presses")
+	if _, ok := tt.Find(keyWaitLine); !ok {
+		t.Error("3.5 s after the last press, still loading, the bar does not say it waits")
+	}
+}

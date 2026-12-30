@@ -30,6 +30,10 @@ type nowPlaying struct {
 	// (librespot's back-off after a refusal): a load waits seconds, at
 	// least 3 (aria.fm-dpa4.8).
 	keyHeld bool
+	// presses counts the presses on Next and Previous the skip intent took;
+	// a load's wait is the listener's own until they stop (revealLoad,
+	// aria.fm-dpa4.8).
+	presses int
 	// waitShown is whether the bar explains a load's wait: at once while
 	// keys are held, or once a load has run waitShowAfter (revealLoad).
 	waitShown bool

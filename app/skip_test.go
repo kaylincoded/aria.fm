@@ -447,3 +447,17 @@ func TestAPressAfterABurstSeesAheadInTheOldQueue(t *testing.T) {
 		t.Errorf("a press after landing on Track c shows %q, want Track d from the old queue", got)
 	}
 }
+
+// Every press the intent takes says so, past the queue known too: the bar
+// times a load's wait from the last press (aria.fm-dpa4.8).
+func TestEveryPressSaysSoPastTheQueueKnown(t *testing.T) {
+	r := newSkipRig(t, true)
+	r.tt = t
+	r.playing(historyTrack("a"), 30_000, tracks("b")...)
+	for i := 0; i < 4; i++ {
+		r.press(1)
+	}
+	if n := len(r.playerEvents("playback:skip-pressed")); n != 4 {
+		t.Errorf("4 presses, two past the queue known, said so %d times, want 4", n)
+	}
+}

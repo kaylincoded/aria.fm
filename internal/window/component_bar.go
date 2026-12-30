@@ -1175,7 +1175,17 @@ func (s *Shell) revealLoad(c *ui.Context) {
 	if !st.loadShown && !c.Now().Before(s.loadRevealAt) {
 		st.loadShown = true
 	}
-	long := !c.Now().Before(s.loadRevealAt.Add(waitShowAfter - loadShowAfter))
+	// The wait runs from the load, or from the last press if one came
+	// after it: presses still coming are no wait on Spotify.
+	if st.presses != s.pressSeen {
+		s.pressSeen, s.pressAt = st.presses, c.Now()
+		c.After(waitShowAfter, s.act(func() {}))
+	}
+	from := s.loadRevealAt.Add(-loadShowAfter)
+	if s.pressAt.After(from) {
+		from = s.pressAt
+	}
+	long := !c.Now().Before(from.Add(waitShowAfter))
 	st.waitShown = st.loadShown && (st.keyHeld || long)
 }
 

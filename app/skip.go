@@ -125,6 +125,7 @@ func (a *App) skipLocal(dir int) (handled bool, err error) {
 	}
 	a.mu.Unlock()
 
+	a.emitEvent(SkipPressed{})
 	if shown != nil {
 		// Loading first, so the bar takes the song as one loading, at its
 		// start, and never runs its clock.

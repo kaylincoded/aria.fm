@@ -139,6 +139,9 @@ func listenAll() listenerTable {
 	})
 	// Spotify holds audio keys back, or no longer: a load waiting says so at
 	// once (aria.fm-dpa4.8).
+	on(t, func(e *emitter, _ app.SkipPressed, _ time.Time) {
+		e.s.st.presses++
+	})
 	on(t, func(e *emitter, ev app.KeysHeld, _ time.Time) {
 		e.s.st.keyHeld = ev.Held
 	})

@@ -102,6 +102,11 @@ type PlayRecorded struct{}
 // press (aria.fm-dpa4.1).
 type SkipShown struct{ URI string }
 
+// SkipPressed is a press on Next or Previous the skip intent took, shown or
+// not: playback:skip-pressed. A load waits on Spotify only once the presses
+// stop, so the bar times its wait from the last one (aria.fm-dpa4.8).
+type SkipPressed struct{}
+
 // KeysHeld is the player's word that Spotify is holding audio keys back,
 // or no longer: playback:keys-held. The bar says a load waits on Spotify
 // (aria.fm-dpa4.8).
@@ -130,6 +135,7 @@ func (AccountRefused) EventName() string  { return "playback:refused" }
 func (SoloistChanged) EventName() string  { return "soloist:changed" }
 func (SignInStepped) EventName() string   { return "sign-in:step" }
 func (SkipShown) EventName() string       { return "playback:skip-shown" }
+func (SkipPressed) EventName() string     { return "playback:skip-pressed" }
 func (KeysHeld) EventName() string        { return "playback:keys-held" }
 func (e PlayerReported) EventName() string {
 	return e.Name
@@ -153,6 +159,7 @@ func (e AccountRefused) Payload() any  { return e }
 func (e SoloistChanged) Payload() any  { return e.SoloistState }
 func (e SignInStepped) Payload() any   { return e.Done }
 func (e SkipShown) Payload() any       { return e.URI }
+func (SkipPressed) Payload() any       { return nil }
 func (e KeysHeld) Payload() any        { return e.Held }
 func (e PlayerReported) Payload() any  { return e.Data }
 
@@ -212,6 +219,8 @@ func WireEvent(name string, data any) Event {
 	case "playback:skip-shown":
 		u, _ := data.(string)
 		return SkipShown{u}
+	case "playback:skip-pressed":
+		return SkipPressed{}
 	case "playback:keys-held":
 		h, _ := data.(bool)
 		return KeysHeld{h}
