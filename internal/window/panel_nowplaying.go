@@ -53,11 +53,15 @@ type nowPanel struct {
 	// are skeletons, and a failed read is known as none. What was read
 	// stands while it is read again: closing the credits dialog forgets
 	// the credits.
-	uri     string
-	lyDone  bool
-	crDone  bool
-	ly      *types.Lyrics
-	credits *types.TrackCredits
+	uri    string
+	lyDone bool
+	crDone bool
+	// lyFailed and crFailed: the last read of each failed, which is not
+	// the song having none; housekeeping reads it again (retryReads,
+	// aria.fm-dpa4.14).
+	lyFailed, crFailed bool
+	ly                 *types.Lyrics
+	credits            *types.TrackCredits
 	// startMs is when each line of ly starts, and synced whether they are
 	// times a line can be followed by.
 	startMs []int
@@ -162,14 +166,18 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 // credits, each known once its read is done. The panel's bindings call it
 // before they read st, as the v0.11 panel did once a frame.
 func (s *Shell) nowRead(st *nowPanel, t *types.Track) {
+	if st.uri != t.URI {
+		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom, aboutH: st.aboutH}
+	}
+	if s.readsWait() {
+		return
+	}
 	ly, lyDone, lyErr := load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
 	credits, crDone, crErr := load(s, "credits:"+t.URI, func(b Backend) (*types.TrackCredits, error) {
 		return b.GetTrackCredits(t.URI)
 	})
-	if st.uri != t.URI {
-		*st = nowPanel{fetched: st.fetched, pressedIn: st.pressedIn, uri: t.URI, lyricRoom: st.lyricRoom, aboutH: st.aboutH}
-	}
 	if lyDone {
+		st.lyFailed = lyErr != nil
 		if lyErr != nil {
 			ly = nil
 		}
@@ -179,6 +187,7 @@ func (s *Shell) nowRead(st *nowPanel, t *types.Track) {
 		}
 	}
 	if crDone {
+		st.crFailed = crErr != nil
 		if crErr != nil {
 			credits = nil
 		}
@@ -372,8 +381,11 @@ func (s *Shell) nowLyrics(st *nowPanel, t *types.Track) {
 			}
 			ly := st.ly
 			if ly == nil || len(ly.Lines) == 0 {
-				if !st.lyDone {
+				switch {
+				case !st.lyDone:
 					return nowLyricsReading
+				case st.lyFailed:
+					return nowLyricsFailed
 				}
 				return nowLyricsNone
 			}
@@ -402,6 +414,9 @@ func (s *Shell) nowLyrics(st *nowPanel, t *types.Track) {
 				case nowLyricsNone:
 					nowLyricSize.on(ui.Text("Lyrics aren't available for this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 					return
+				case nowLyricsFailed:
+					nowLyricSize.on(ui.Text(nowLyricsFailedLine)).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+					return
 				}
 				sung := key[0] == '1'
 				for i, line := range strings.Split(key[1:], "\x00") {
@@ -421,6 +436,15 @@ func (s *Shell) nowLyrics(st *nowPanel, t *types.Track) {
 const (
 	nowLyricsReading = "\x01"
 	nowLyricsNone    = "\x02"
+	nowLyricsFailed  = "\x03"
+)
+
+// nowLyricsFailedLine and nowCreditsFailedLine are what the cards say while
+// their song's read fails: it is read again, and the song may well have
+// them (aria.fm-dpa4.14).
+const (
+	nowLyricsFailedLine  = "Lyrics couldn't load. Trying again…"
+	nowCreditsFailedLine = "Credits couldn't load. Trying again…"
 )
 
 // nowLyricWake is the next line the lyrics card waits for, from the clock
@@ -515,6 +539,9 @@ func (s *Shell) nowArtist(st *nowPanel, a *types.Artist) {
 			pic := ui.Box().Key("pic").Style(style.Width(48), style.Height(48), style.NoShrink(true), style.Radius(roundFull), style.Overflow(style.Clip),
 				style.Background(s.color(func() style.Color { return k.Secondary })))
 			picURL := s.text(func() string {
+				if s.readsWait() {
+					return ""
+				}
 				full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
 				if full == nil {
 					return ""
@@ -539,6 +566,9 @@ func (s *Shell) nowArtist(st *nowPanel, a *types.Artist) {
 			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 				textSM.on(ui.Text(a.Name)).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })), style.SingleLine(true), style.MinWidth(0))
 				said := s.text(func() string {
+					if s.readsWait() {
+						return ""
+					}
 					listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
 					if listeners > 0 {
 						return comma(int(listeners)) + " monthly listeners"
@@ -592,7 +622,7 @@ func (s *Shell) nowCredits(st *nowPanel, t *types.Track) {
 	k := &s.k
 	read := bind(s, func() nowCreditsShown {
 		s.nowRead(st, t)
-		return nowCreditsShown{done: st.crDone, credits: st.credits}
+		return nowCreditsShown{done: st.crDone, failed: st.crFailed, credits: st.credits}
 	})
 	people := func(v nowCreditsShown) []nowCredit {
 		if v.credits == nil {
@@ -613,6 +643,8 @@ func (s *Shell) nowCredits(st *nowPanel, t *types.Track) {
 							s.nowSkeletonLines("did", 1, textXS.line, 9, []float32{25})
 						})
 					}
+				case len(all) == 0 && v.failed:
+					textSM.on(ui.Text(nowCreditsFailedLine)).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 				case len(all) == 0:
 					textSM.on(ui.Text("No credits for this song.")).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
 				default:
@@ -633,8 +665,8 @@ func (s *Shell) nowCredits(st *nowPanel, t *types.Track) {
 // nowCreditsShown is what the credits card is made for: whether the
 // credits are known, and which they are.
 type nowCreditsShown struct {
-	done    bool
-	credits *types.TrackCredits
+	done, failed bool
+	credits      *types.TrackCredits
 }
 
 // nowSkeletonLines is n rows of text yet to come, each a line tall with a

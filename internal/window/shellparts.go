@@ -85,6 +85,10 @@ type playingView struct {
 	// loadRevealAt when that load shows (aria.fm-a3xu).
 	loadSeen     string
 	loadRevealAt time.Time
+	// readTries is how many times each read retryReads looks after has been
+	// made again, and retrying the ones it is waiting to make again.
+	readTries map[string]int
+	retrying  map[string]bool
 	// pressSeen is the press count revealLoad last saw, and pressAt when,
 	// by the window's clock.
 	pressSeen int

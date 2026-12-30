@@ -24,7 +24,10 @@ import (
 type fixture struct {
 	Backend
 	calls chan string
-	saved map[string]bool
+	// lyricsFails is how many lyrics reads fail before they answer again,
+	// as a refused one does (aria.fm-dpa4.14).
+	lyricsFails atomic.Int32
+	saved       map[string]bool
 	// rep is the bug report service the fixture stands in for
 	// (fixture_report.go).
 	rep fixtureReport

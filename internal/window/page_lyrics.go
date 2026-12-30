@@ -113,6 +113,9 @@ func (s *Shell) lyricsBody() {
 		if t.IsEpisode() {
 			return lyricsShown{t.URI, "episode"}
 		}
+		if s.readsWait() {
+			return lyricsShown{t.URI, "loading"}
+		}
 		ly, done, err := read(t)
 		switch {
 		case !done:

@@ -276,7 +276,9 @@ func TestNowPlayingLyricsWithoutTimes(t *testing.T) {
 // failed, no credits, credits that failed, nothing queued. Its link is
 // grayed and opens nothing. This replaced "a card with nothing to say is
 // not drawn", deliberately: the card coming and going with the track was
-// reported in-app as jarring.
+// reported in-app as jarring. A read that failed said the song had none
+// until aria.fm-dpa4.14: a refused read of Ocean Avenue said it had no
+// lyrics, which it had; it now says the read failed and is made again.
 func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -286,9 +288,9 @@ func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 		link    string
 	}{
 		{"a song with no lyrics", nil, &fixtureSongs[4], "Lyrics aren't available for this song.", "Show lyrics"},
-		{"lyrics that could not be read", nil, &fixtureSongs[5], "Lyrics aren't available for this song.", "Show lyrics"},
+		{"lyrics that could not be read", nil, &fixtureSongs[5], nowLyricsFailedLine, "Show lyrics"},
 		{"a song with no credits", func(f *fixture) { f.conn.creditsNone = true }, &fixtureSongs[3], "No credits for this song.", "Show all credits"},
-		{"credits that could not be read", func(f *fixture) { f.conn.creditsFail = true }, &fixtureSongs[3], "No credits for this song.", "Show all credits"},
+		{"credits that could not be read", func(f *fixture) { f.conn.creditsFail = true }, &fixtureSongs[3], nowCreditsFailedLine, "Show all credits"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, tt, _ := newTestShell(t, 1280, 1100, false)
