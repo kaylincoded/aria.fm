@@ -20,8 +20,8 @@ import (
 //
 // The first press of a burst goes to the player at once; the rest go as
 // one run once the presses stop. The player starts a load for every skip,
-// and every load that gets far enough asks Spotify for the song's audio
-// key: a burst asked for one key per press, and Spotify refused them for
+// and every load that gets far enough asks the service for the song's audio
+// key: a burst asked for one key per press, and the service refused them for
 // half a minute. Sent together, the skips replace each other's loads
 // before any reaches its key.
 //
@@ -42,7 +42,7 @@ const (
 	// from the player and no load under way.
 	skipHoldIdle = 8 * time.Second
 	// skipRestartAfterMs: Previous past this far into a song starts it again
-	// (librespot's handle_prev).
+	// (the player library's handle_prev).
 	skipRestartAfterMs = 3000
 	// playedKeep is how many songs the history Previous steps back through
 	// keeps.
@@ -53,7 +53,7 @@ const (
 type played struct {
 	track types.Track
 	// queued: it was queued by hand. The player steps back only through
-	// the songs of the list it plays (librespot pushes only context and
+	// the songs of the list it plays (the player pushes only context and
 	// autoplay tracks to its previous tracks), so these are not stepped
 	// back to.
 	queued bool
@@ -105,7 +105,7 @@ type skipIntent struct {
 // computer playing. It reports false when the press is not one it handles,
 // and the caller sends it as before.
 func (a *App) skipLocal(dir int) (handled bool, err error) {
-	// Soloist standing in is Spotify's own app playing, which loads songs
+	// Soloist standing in is the service's own app playing, which loads songs
 	// its own way: its presses go as they did.
 	if a.librespot == nil || a.standIn() != nil || !a.localActive() {
 		return false, nil

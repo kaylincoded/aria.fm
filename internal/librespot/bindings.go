@@ -149,7 +149,7 @@ func bind(handle uintptr) *raw {
 	// Optional: ffi >= 0.1.21 (aria.fm-dpa4.8). Absent, a load waiting on a
 	// refused key explains itself only once it has run long.
 	optionalBind(&r.audioKeyBackingOff, handle, "lrs_audio_key_backing_off")
-	// librespot-ffi 0.1.21: the tracks the player has ahead (aria.fm-dpa4.13).
+	// ffi >= 0.1.21: the tracks the player has ahead (aria.fm-dpa4.13).
 	optionalBind(&r.upcomingTracks, handle, "lrs_upcoming_tracks")
 	return r
 }

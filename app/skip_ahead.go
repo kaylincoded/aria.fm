@@ -8,7 +8,7 @@ import (
 // aria.fm-dpa4.13. A run of skips walks the queue the Web API names, about
 // 20 songs. Presses past it went where the bar could not name: it stayed on
 // the last song it knew, loading, while the presses still counted. The
-// player has up to 80 songs ahead (librespot-ffi lrs_upcoming_tracks); once
+// player has up to 80 songs ahead (the player library's upcoming tracks); once
 // presses near the end of what is known they are read, and the bar names
 // them, picking up where it stopped if the presses already went past.
 

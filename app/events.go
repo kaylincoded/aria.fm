@@ -103,12 +103,12 @@ type PlayRecorded struct{}
 type SkipShown struct{ URI string }
 
 // SkipPressed is a press on Next or Previous the skip intent took, shown or
-// not: playback:skip-pressed. A load waits on Spotify only once the presses
+// not: playback:skip-pressed. A load waits on the service only once the presses
 // stop, so the bar times its wait from the last one (aria.fm-dpa4.8).
 type SkipPressed struct{}
 
-// KeysHeld is the player's word that Spotify is holding audio keys back,
-// or no longer: playback:keys-held. The bar says a load waits on Spotify
+// KeysHeld is the player's word that the service is holding audio keys back,
+// or no longer: playback:keys-held. The bar says a load waits on the service
 // (aria.fm-dpa4.8).
 type KeysHeld struct{ Held bool }
 

@@ -90,7 +90,7 @@ func TestAQuickLoadDoesNotFlashTheButton(t *testing.T) {
 	}
 }
 
-// aria.fm-dpa4.2. A burst of skips can leave Spotify refusing the audio
+// aria.fm-dpa4.2. A burst of skips can leave the service refusing the audio
 // key for a while, and the player asks again for up to a minute before the
 // song plays. The Web API has called the new song playing since the skip,
 // its progress running. The bar kept the load only 20 s and then took the

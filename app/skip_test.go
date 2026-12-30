@@ -341,7 +341,7 @@ func TestAnIntentNothingAnswersEnds(t *testing.T) {
 }
 
 // A load under way holds the intent however long it takes: the player is
-// asking Spotify again for the song (aria.fm-dpa4.2).
+// asking the service again for the song (aria.fm-dpa4.2).
 func TestALoadHoldsTheIntent(t *testing.T) {
 	r := newSkipRig(t, true)
 	r.tt = t

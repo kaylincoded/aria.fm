@@ -26,8 +26,8 @@ type nowPlaying struct {
 	// loadShown is whether the bar shows the load yet: one the player
 	// settles within loadShowAfter never shows (revealLoad).
 	loadShown bool
-	// keyHeld is the player's word that Spotify is holding back audio keys
-	// (librespot's back-off after a refusal): a load waits seconds, at
+	// keyHeld is the player's word that the service is holding back audio keys
+	// (the player's back-off after a refusal): a load waits seconds, at
 	// least 3 (aria.fm-dpa4.8).
 	keyHeld bool
 	// presses counts the presses on Next and Previous the skip intent took;
@@ -120,7 +120,7 @@ func keepChosen[T comparable](local, polled T, chosen *time.Time, at time.Time) 
 // loadingMax is how long a load the player never settled is believed: an
 // event lost on the way leaves the bar to the polls again after it. A load
 // held 20 s let the Web API's running clock into a bar with no sound
-// (aria.fm-dpa4.2). While Spotify holds keys back the load is believed
+// (aria.fm-dpa4.2). While the service holds keys back the load is believed
 // however long it waits: the player asks for as long as the song is
 // chosen (aria.fm-dpa4.10).
 const loadingMax = 75 * time.Second

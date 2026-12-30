@@ -137,7 +137,7 @@ func listenAll() listenerTable {
 		e.s.st.playerLoading(ev.URI, 0, at)
 		e.s.syncGlide(at)
 	})
-	// Spotify holds audio keys back, or no longer: a load waiting says so at
+	// The service holds audio keys back, or no longer: a load waiting says so at
 	// once (aria.fm-dpa4.8).
 	on(t, func(e *emitter, _ app.SkipPressed, _ time.Time) {
 		e.s.st.presses++

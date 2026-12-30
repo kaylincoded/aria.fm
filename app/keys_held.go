@@ -6,11 +6,11 @@ import (
 	"aria.fm/internal/work"
 )
 
-// keysHeldEvery is how often a load asks the player whether Spotify is
+// keysHeldEvery is how often a load asks the player whether the service is
 // holding audio keys back. The first refusal is a wait of at least 3 s.
 const keysHeldEvery = 500 * time.Millisecond
 
-// watchKeysHeld asks the player, while a load is on, whether Spotify is
+// watchKeysHeld asks the player, while a load is on, whether the service is
 // holding audio keys back, and says so when that changes (KeysHeld): the
 // bar explains the wait at once instead of after it has run long
 // (aria.fm-dpa4.8). One watch at a time; it ends with the load, saying

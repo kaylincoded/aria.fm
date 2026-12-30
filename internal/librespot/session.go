@@ -486,7 +486,7 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 	}
 }
 
-// KeysHeld reports whether Spotify is holding audio keys back: the session
+// KeysHeld reports whether the service is holding audio keys back: the session
 // waits out a refused key before it asks again, so a load waits seconds
 // (aria.fm-dpa4.8). False with no session, or against a cdylib older than
 // 0.1.21.
@@ -498,7 +498,7 @@ func (s *Session) KeysHeld() bool {
 }
 
 // UpcomingTracks is the uri of the track the player has, then those of up
-// to 80 tracks after it, as it last told Spotify: what a run of skips walks
+// to 80 tracks after it, as it last told the service: what a run of skips walks
 // through, past what the Web API's queue names (aria.fm-dpa4.13). Nil with
 // no player, before it has a track, or against a cdylib older than 0.1.21.
 func (s *Session) UpcomingTracks() []string {

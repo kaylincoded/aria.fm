@@ -1149,7 +1149,7 @@ func (s *Shell) evictPendingPlay(c *ui.Context) {
 // within milliseconds (aria.fm-a3xu).
 const loadShowAfter = 400 * time.Millisecond
 
-// keyWaitLine is what the bar says while a load waits on Spotify. Short:
+// keyWaitLine is what the bar says while a load waits on the service. Short:
 // a wait can end before a longer line is read (aria.fm-dpa4.8).
 const keyWaitLine = "Waiting on Spotify…"
 
@@ -1176,7 +1176,7 @@ func (s *Shell) revealLoad(c *ui.Context) {
 		st.loadShown = true
 	}
 	// The wait runs from the load, or from the last press if one came
-	// after it: presses still coming are no wait on Spotify.
+	// after it: presses still coming are no wait on the service.
 	if st.presses != s.pressSeen {
 		s.pressSeen, s.pressAt = st.presses, c.Now()
 		c.After(waitShowAfter, s.act(func() {}))

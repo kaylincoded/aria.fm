@@ -9,9 +9,9 @@ import (
 
 // aria.fm-dpa4.8. A load that runs long says why in the artist's place:
 // nothing for a load of ordinary length, the line once it has run
-// waitShowAfter, at once while the player says Spotify holds keys back,
+// waitShowAfter, at once while the player says the service holds keys back,
 // and gone when the song plays.
-func TestALongLoadSaysItWaitsOnSpotify(t *testing.T) {
+func TestALongLoadSaysItWaitsOnTheService(t *testing.T) {
 	for _, w := range []int{1280, 900} {
 		s, tt, _ := newTestShell(t, w, 800, false)
 		e := pbEmitter(s)
@@ -55,7 +55,7 @@ func TestALongLoadSaysItWaitsOnSpotify(t *testing.T) {
 	}
 }
 
-// While Spotify holds keys back the player asks for as long as the song is
+// While the service holds keys back the player asks for as long as the song is
 // chosen, so the bar holds the load past loadingMax (aria.fm-dpa4.10).
 func TestALoadWaitingOnHeldKeysOutlastsTheCap(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
@@ -83,7 +83,7 @@ func TestALoadWaitingOnHeldKeysOutlastsTheCap(t *testing.T) {
 // loading. The wait is the listener's own until the presses stop: the line
 // waits waitShowAfter from the last press, not from the load (live
 // 2026-12-30, Good Enough; aria.fm-dpa4.8).
-func TestPressesStillComingAreNoWaitOnSpotify(t *testing.T) {
+func TestPressesStillComingAreNoWaitOnTheService(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	e := pbEmitter(s)
 	tr := s.st.track
@@ -94,13 +94,13 @@ func TestPressesStillComingAreNoWaitOnSpotify(t *testing.T) {
 		e.Emit(app.SkipPressed{})
 		settle(tt)
 		if _, ok := tt.Find(keyWaitLine); ok {
-			t.Fatalf("%.1f s into a run of presses the bar says it waits on Spotify", float64(i+1)*0.4)
+			t.Fatalf("%.1f s into a run of presses the bar says it waits on the service", float64(i+1)*0.4)
 		}
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	if _, ok := tt.Find(keyWaitLine); ok {
-		t.Error("2 s after the last press the bar already says it waits on Spotify")
+		t.Error("2 s after the last press the bar already says it waits on the service")
 	}
 	tt.Advance(1500 * time.Millisecond)
 	tt.Frame()

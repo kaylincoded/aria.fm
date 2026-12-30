@@ -8,7 +8,7 @@ import (
 
 // aria.fm-dpa4.14. A run of skips shows each song it passes, loading, and
 // the Now playing panel and the lyrics view read lyrics, credits and the
-// artist for every one: twenty reads in three seconds, refused by Spotify
+// artist for every one: twenty reads in three seconds, refused by the service
 // (429), the settled song's included. They wait for the load to settle,
 // and a read that fails is made again rather than taken for none.
 

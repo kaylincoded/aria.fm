@@ -34,7 +34,7 @@ type player interface {
 	// CheckPlayback says whether the account is refused all playback here
 	// (refused.go). An error is no answer.
 	CheckPlayback() (refused bool, err error)
-	// KeysHeld says whether Spotify is holding audio keys back, so a load
+	// KeysHeld says whether the service is holding audio keys back, so a load
 	// waits (keys_held.go).
 	KeysHeld() bool
 	// UpcomingTracks is the uri of the song the player has, then those of
