@@ -20,9 +20,6 @@ func TestALongLoadSaysItWaitsOnSpotify(t *testing.T) {
 			t.Fatal("setup: the fixture has nothing in the bar")
 		}
 		want := keyWaitLine
-		if w < keyWaitFullFrom {
-			want = keyWaitShort
-		}
 		name := func(n string) string { return n + map[int]string{1280: "", 900: "-narrow"}[w] }
 		e.Emit(app.PlayerReported{Name: "player:other", Data: `{"kind":"loading","track":"` + tr.URI + `","position_ms":"0"}`})
 		settle(tt)

@@ -218,13 +218,7 @@ func (s *Shell) nowPlayingBar() {
 						// it lasts (aria.fm-dpa4.8).
 						waiting := s.when(func() bool { return s.st.waitShown })
 						ui.Show(waiting, func() {
-							line := s.text(func() string {
-								if s.winW >= keyWaitFullFrom {
-									return keyWaitLine
-								}
-								return keyWaitShort
-							})
-							textXS.on(ui.Text(line)).Key("bar-key-wait").Tooltip(keyWaitTooltip).
+							textXS.on(ui.Text(keyWaitLine)).Key("bar-key-wait").
 								Style(style.SingleLine(true), style.MinWidth(0), style.TextColor(s.tokenAlpha(&k.MutedForeground, 0.8)))
 						})
 						ui.Show(func() bool { return !waiting() }, func() {
@@ -1155,16 +1149,9 @@ func (s *Shell) evictPendingPlay(c *ui.Context) {
 // within milliseconds (aria.fm-a3xu).
 const loadShowAfter = 400 * time.Millisecond
 
-// keyWaitLine is what the bar says while a load waits on Spotify, and
-// keyWaitTooltip the rest of it (aria.fm-dpa4.8).
-const (
-	keyWaitLine  = "Waiting on Spotify. It'll start on its own."
-	keyWaitShort = "Waiting on Spotify…"
-	// keyWaitFullFrom is the window width the whole line fits the bar's
-	// first cell from; below it, the short one (shots at 900 px cut it).
-	keyWaitFullFrom = 1200
-	keyWaitTooltip  = "Spotify is holding this song back for a moment. It'll start on its own, no need to press anything."
-)
+// keyWaitLine is what the bar says while a load waits on Spotify. Short:
+// a wait can end before a longer line is read (aria.fm-dpa4.8).
+const keyWaitLine = "Waiting on Spotify…"
 
 // waitShowAfter is when the bar says why a load is still spinning, if the
 // player has not said so first (keyHeld). Loads measured 2026-12-30 end
