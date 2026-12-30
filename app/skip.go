@@ -92,6 +92,13 @@ type skipIntent struct {
 	// base is the state the intent began from: what its published states
 	// are made of.
 	base types.PlaybackState
+	// gen tells this intent from a later one; ahead is whether the
+	// player's songs past seq were read (skip_ahead.go): 0 not yet, 1
+	// being read, 2 read. endAt is at when a press first went past seq,
+	// and beyond the presses past it since, sent or not.
+	gen           uint64
+	ahead         int
+	endAt, beyond int
 }
 
 // skipLocal is a press on Next (dir 1) or Previous (dir -1) with this
@@ -125,6 +132,7 @@ func (a *App) skipLocal(dir int) (handled bool, err error) {
 	}
 	a.mu.Unlock()
 
+	defer a.readSkipAhead()
 	a.emitEvent(SkipPressed{})
 	if shown != nil {
 		// Loading first, so the bar takes the song as one loading, at its
@@ -154,7 +162,8 @@ func (a *App) skipLocal(dir int) (handled bool, err error) {
 // Caller holds mu.
 func (a *App) beginSkipLocked(now time.Time) {
 	in := &a.skip
-	*in = skipIntent{active: true, lastPress: now, lastWord: now}
+	a.skipSerial++
+	*in = skipIntent{active: true, lastPress: now, lastWord: now, gen: a.skipSerial}
 	if a.lastState == nil || a.lastState.Item == nil {
 		return
 	}
@@ -226,6 +235,7 @@ func (a *App) stepSkipLocked(dir int, now time.Time) {
 	in := &a.skip
 	if !in.known {
 		in.extra += dir
+		in.beyond += dir
 		return
 	}
 	if dir < 0 && a.shownPositionLocked() >= skipRestartAfterMs {
@@ -242,6 +252,7 @@ func (a *App) stepSkipLocked(dir int, now time.Time) {
 	if i < 0 || i >= len(in.seq) {
 		in.known = false // past what is known: the player decides
 		in.extra += dir
+		in.endAt, in.beyond = in.at, dir
 		return
 	}
 	in.at = i

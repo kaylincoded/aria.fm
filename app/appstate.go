@@ -146,6 +146,10 @@ type playbackTrack struct {
 	queueSnap  *types.Queue
 	loadingURI string
 	skipAfter  func(time.Duration, func())
+	// skipAheadGo runs the read of the player's songs ahead (skip_ahead.go);
+	// nil is work.Go, tests run it at once.
+	skipAheadGo func(func())
+	skipSerial  uint64
 	// keysWatch: watchKeysHeld is asking the player while a load is on.
 	keysWatch bool
 	// left is the songs the player last moved off, newest last, and

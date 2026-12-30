@@ -44,6 +44,7 @@ type fakePlayer struct {
 	hidden       atomic.Bool
 	checkRefused bool
 	keysHeld     atomic.Bool
+	upcoming     []string
 	checkErr     error
 	checkCalls   int
 	mu           sync.Mutex
@@ -167,6 +168,13 @@ func (f *fakePlayer) CheckPlayback() (bool, error) {
 	defer f.mu.Unlock()
 	f.checkCalls++
 	return f.checkRefused, f.checkErr
+}
+
+// UpcomingTracks answers upcoming (skip_ahead.go).
+func (f *fakePlayer) UpcomingTracks() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.upcoming
 }
 
 // KeysHeld answers keysHeld (keys_held.go).

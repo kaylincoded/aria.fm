@@ -497,6 +497,22 @@ func (s *Session) KeysHeld() bool {
 	return s.r.audioKeyBackingOff() == 1
 }
 
+// UpcomingTracks is the uri of the track the player has, then those of up
+// to 80 tracks after it, as it last told Spotify: what a run of skips walks
+// through, past what the Web API's queue names (aria.fm-dpa4.13). Nil with
+// no player, before it has a track, or against a cdylib older than 0.1.21.
+func (s *Session) UpcomingTracks() []string {
+	if s.r.upcomingTracks == nil {
+		return nil
+	}
+	buf := make([]byte, 16*1024)
+	var outLen uint64
+	if s.r.upcomingTracks(unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen)) != ffiOK || outLen == 0 {
+		return nil
+	}
+	return strings.Split(string(buf[:outLen]), "\n")
+}
+
 // SetHidden keeps this device out of the lists the service's apps show, or
 // puts it back, now and in later sessions (aria.fm-hlxw.5). Does nothing
 // against a cdylib older than 0.1.17.
