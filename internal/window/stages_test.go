@@ -25,7 +25,7 @@ func shellOverBackend(t *testing.T, b Backend, w, h int, before func(s *Shell)) 
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt, start := newTesterNow(s.view, w, h)
+	tt, start := newTesterNow(t, s.view, w, h)
 	s.post(s.act(func() {
 		loadFixture(s, start, false)
 		if before != nil {

@@ -72,7 +72,7 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	var builds atomic.Int64
-	tt, start := newTesterNow(func() { builds.Add(1); s.view() }, 1280, 800)
+	tt, start := newTesterNow(t, func() { builds.Add(1); s.view() }, 1280, 800)
 	loadFixture(s, start, true)
 	settle(tt)
 	frame := func() time.Duration {

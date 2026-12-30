@@ -549,7 +549,7 @@ func newHeldSearchShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *heldSearch
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt, start := newTesterNow(s.view, w, h)
+	tt, start := newTesterNow(t, s.view, w, h)
 	fixtureOn(s, start, false)
 	settle(tt)
 	checksReactivity(t, tt)

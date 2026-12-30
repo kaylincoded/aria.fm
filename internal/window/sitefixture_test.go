@@ -534,7 +534,7 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	// day, and the playing row's bars bounce in phase with the clock's
 	// whole seconds (eqBounce): anchored there, every run draws the same
 	// bars at the same point in the song.
-	tt = newTesterAt(s.view, w, h, time.Now().Truncate(time.Second).Add(time.Second))
+	tt = newTesterAt(t, s.view, w, h, time.Now().Truncate(time.Second).Add(time.Second))
 	checksReactivity(t, tt)
 	s.post(func() {
 		now := testNow(tt)

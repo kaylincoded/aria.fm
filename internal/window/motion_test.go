@@ -27,7 +27,7 @@ func newCountingShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *int) {
 	testShell = s
 	settlesFor(t)
 	builds := 0
-	tt, start := newTesterNow(func() {
+	tt, start := newTesterNow(t, func() {
 		s.view()
 		ui.Watch(s.rev.Get, func(_, _ uint64) { builds++ })
 	}, w, h)
@@ -578,7 +578,7 @@ func TestEqBounce(t *testing.T) {
 func TestAnimateBySnapsOnceReducedMotionIsOn(t *testing.T) {
 	to := ui.NewSignal[float32](0)
 	var x *ui.Animated
-	tt, _ := newTesterNow(func() {
+	tt, _ := newTesterNow(t, func() {
 		x = animateBy(to.Get, func(float32) ui.Animation { return ui.Animation{Duration: time.Second} })
 	}, 100, 100)
 	checksReactivity(t, tt)

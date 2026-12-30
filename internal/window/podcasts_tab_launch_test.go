@@ -20,7 +20,7 @@ func launch(t *testing.T, b Backend, path string) (*Shell, *ui.Tester) {
 	testShell = s
 	settlesFor(t)
 	s.openLibraryLast(path)
-	tt, _ := newTesterNow(s.view, 1280, 800)
+	tt, _ := newTesterNow(t, s.view, 1280, 800)
 	tt.Frame()
 	return s, tt
 }

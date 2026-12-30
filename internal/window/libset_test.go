@@ -118,7 +118,7 @@ func TestFailedSavedAlbumCheckIsAskedOncePerMount(t *testing.T) {
 	testShell = s
 	settlesFor(t)
 	open := true
-	tt := newAskingTester(s, func() {
+	tt := newAskingTester(t, s, func() {
 		if open {
 			defer s.asking("menu")()
 			s.ensureKnown(libAlbum, "al-0")
