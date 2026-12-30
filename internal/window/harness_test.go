@@ -40,7 +40,7 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 	// The window tests run on the wall clock's day, as the v0.11 tester
 	// did: the fixture's dates are relative to it (CI runs in UTC). The
 	// tester's clock then moves only with its frames.
-	tt, start := newTesterNow(s.view, w, h)
+	tt, start := newTesterNow(t, s.view, w, h)
 	fixtureOn(s, start, idle)
 	settle(tt)
 	checksReactivity(t, tt)
@@ -51,36 +51,27 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 // which it returns: the window tests run on the day they run, as the
 // v0.11 tester did, and the fixture's dates are relative to it (CI runs
 // in UTC). The tester's clock then moves only with its frames.
-func newTesterNow(view func(), w, h int) (*ui.Tester, time.Time) {
+func newTesterNow(t testing.TB, view func(), w, h int) (*ui.Tester, time.Time) {
 	start := time.Now()
-	return newTesterAt(view, w, h, start), start
+	return newTesterAt(t, view, w, h, start), start
 }
 
-// newTesterAt is newTesterNow with the clock starting at start.
-func newTesterAt(view func(), w, h int, start time.Time) *ui.Tester {
-	var c *ui.Context
-	tt := ui.NewTesterWith(func() {
-		c = ui.Current()
-		view()
-	}, float32(w), float32(h), ui.TesterOptions{Now: start})
-	testClocks[tt] = c.Now
+// newTesterAt is newTesterNow with the clock starting at start. The window
+// closes as the test ends, as MyGo asks of a Tester whose view holds on to
+// anything that lives on (Tester.Close); left open, each stayed in memory
+// for the rest of the run (aria.fm-tcc6).
+func newTesterAt(t testing.TB, view func(), w, h int, start time.Time) *ui.Tester {
+	tt := ui.NewTesterWith(view, float32(w), float32(h), ui.TesterOptions{Now: start})
+	t.Cleanup(tt.Close)
 	return tt
 }
 
-// testClocks read each tester's virtual clock, which a 1.0 Tester does not
-// show: what its window's context says the time is, outside a frame the
-// tester's clock, inside one the frame's (aria.fm-gt8g).
-var testClocks = map[*ui.Tester]func() time.Time{}
-
-// testNow is tt's clock now: v0.11's tt.Now(). tt must come from
-// newTesterNow (newTestShell's does).
-func testNow(tt *ui.Tester) time.Time {
-	now, ok := testClocks[tt]
-	if !ok {
-		panic("testNow: a tester not made by newTesterNow")
-	}
-	return now()
-}
+// testNow is tt's clock now. It was a package map from each tester to its
+// context's clock, which no test ever left: every window a test made, its
+// frame buffers with it, lived until the binary ended, ~32 MB a test, and
+// the suite outgrew the machine's memory (aria.fm-tcc6). MyGo's
+// Tester.Now (beta.15) is the same clock.
+func testNow(tt *ui.Tester) time.Time { return tt.Now() }
 
 // fixtureOn loads the fixture into s on its window's main thread, as a
 // handler, so the revision after it shows it.

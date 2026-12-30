@@ -18,7 +18,7 @@ func TestSpaceAsTheWindowOpensPlaysNothing(t *testing.T) {
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	s.windowOpening = true // as newMainWindow leaves it
-	tt, start := newTesterNow(s.view, 1280, 800)
+	tt, start := newTesterNow(t, s.view, 1280, 800)
 	fixtureOn(s, start, true)
 	tt.Frame()
 	drain(calls)

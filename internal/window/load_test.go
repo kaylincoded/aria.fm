@@ -40,7 +40,7 @@ func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 		err  error
 	}
 	got := map[string]answer{}
-	tt, start := newTesterNow(func() {
+	tt, start := newTesterNow(t, func() {
 		s.view()
 		ui.Effect(func() {
 			s.follow()

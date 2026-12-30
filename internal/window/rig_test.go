@@ -58,7 +58,7 @@ func rigShell(t *testing.T) (*Shell, *ui.Tester, *lockedBuf) {
 	sink := liveproof.NewSink(buf, clock)
 	s.rig = &rigProbe{sink: sink}
 	s.b = rigBackend{Backend: s.b, sink: sink, now: clock}
-	tt, start := newTesterNow(s.view, 1280, 800)
+	tt, start := newTesterNow(t, s.view, 1280, 800)
 	fixtureOn(s, start, false)
 	settle(tt)
 	checksReactivity(t, tt)

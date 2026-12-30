@@ -186,7 +186,7 @@ func newRoomyShell(t *testing.T, w, h int) (*Shell, *ui.Tester) {
 	settlesFor(t)
 	s.art.images = &sizedCovers{}
 	s.art.client = &http.Client{Transport: offline{}}
-	tt, start := newTesterNow(s.view, w, h)
+	tt, start := newTesterNow(t, s.view, w, h)
 	fixtureOn(s, start, false)
 	settle(tt)
 	checksReactivity(t, tt)

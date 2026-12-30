@@ -23,7 +23,7 @@ func noticeFor(t *testing.T, dir string, signedIn bool) (*Shell, *ui.Tester, *se
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt, start := newTesterNow(s.view, 1280, 800)
+	tt, start := newTesterNow(t, s.view, 1280, 800)
 	rec := a.SettingsRecovery()
 	s.post(func() {
 		if signedIn {

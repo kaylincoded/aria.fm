@@ -227,7 +227,7 @@ func newFlakyShell(t *testing.T, w, h int, idle bool, arm func(b *flaky)) (*Shel
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt, start := newTesterNow(s.view, w, h)
+	tt, start := newTesterNow(t, s.view, w, h)
 	fixtureOn(s, start, idle)
 	settle(tt)
 	checksReactivity(t, tt)
@@ -278,8 +278,8 @@ func frames(tt *ui.Tester, n int) {
 // menu did by being drawn. In 1.0 a view is made once; ask is wrapped in a
 // binding on the Shell's revision, so it runs again after every write, as
 // a page's loads do (PORTING.md, aria.fm-gt8g).
-func newAskingTester(s *Shell, ask func()) *ui.Tester {
-	tt, start := newTesterNow(func() {
+func newAskingTester(t testing.TB, s *Shell, ask func()) *ui.Tester {
+	tt, start := newTesterNow(t, func() {
 		s.view()
 		ui.Effect(func() {
 			s.follow()

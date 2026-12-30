@@ -282,7 +282,7 @@ func TestHintModeSeedsFromSettings(t *testing.T) {
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	tt, start := newTesterNow(s.view, 1280, 800)
+	tt, start := newTesterNow(t, s.view, 1280, 800)
 	fixtureOn(s, start, false)
 	settle(tt)
 	checksReactivity(t, tt)
