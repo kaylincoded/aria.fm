@@ -209,3 +209,42 @@ func TestAPressShowsItsSongLoadingAtOnce(t *testing.T) {
 	}
 	shot(t, tt, "bar-press-loading")
 }
+
+// Previous a minute into a song starts it again: a seek. The player says
+// "seeked" and nothing else, playing or paused; the bar goes to the start
+// at once and never shows a load (aria.fm-dpa4.1).
+func TestPreviousStartingTheSongAgainMovesTheBarToItsStart(t *testing.T) {
+	for _, playing := range []bool{true, false} {
+		name := map[bool]string{true: "playing", false: "paused"}[playing]
+		t.Run(name, func(t *testing.T) {
+			s, tt, _ := newTestShell(t, 1280, 800, false)
+			e := pbEmitter(s)
+			tr := fixtureSongs[5]
+			e.Emit(app.WireEvent("playback:state", &types.PlaybackState{IsPlaying: playing, ProgressMs: 75_000, Item: &tr}))
+			ev := map[bool]string{true: "player:playing", false: "player:paused"}[playing]
+			e.Emit(app.PlayerReported{Name: ev, Data: `{"track":"` + tr.URI + `","position_ms":"75000"}`})
+			settle(tt)
+			if got := s.st.positionMs(ttNow(tt)); got < 60_000 {
+				t.Fatalf("setup: the bar reads %d ms, want about 75 s", got)
+			}
+
+			// What the press sends the bar, then the player's word.
+			e.Emit(app.WireEvent("playback:state", &types.PlaybackState{IsPlaying: playing, ProgressMs: 0, Item: &tr}))
+			e.Emit(app.PlayerReported{Name: "player:other", Data: `{"kind":"seeked","track":"` + tr.URI + `","position_ms":"0"}`})
+			settle(tt)
+			tt.Advance(time.Second)
+			tt.Frame()
+			if got := s.st.positionMs(ttNow(tt)); got > 5_000 {
+				t.Errorf("a second after the song started again the bar reads %d ms, want its start", got)
+			}
+			if _, ok := tt.Find("Loading"); ok {
+				t.Errorf("starting the song again shows the button loading")
+			}
+			want := map[bool]string{true: "Pause", false: "Resume"}[playing]
+			if _, ok := tt.Find(want); !ok {
+				t.Errorf("after starting the song again the button does not read %s", want)
+			}
+			shot(t, tt, "bar-restart-"+name)
+		})
+	}
+}

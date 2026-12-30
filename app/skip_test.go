@@ -219,6 +219,30 @@ func TestPreviousStartsTheSongAgainAndThenStepsBack(t *testing.T) {
 	}
 }
 
+// Previous that starts the song again is a seek, not a load: the player
+// says nothing more than "seeked", so a bar told the song was loading kept
+// its spinner and its clock until the load timed out (aria.fm-dpa4.1).
+func TestPreviousThatStartsTheSongAgainShowsNoLoad(t *testing.T) {
+	r := newSkipRig(t, true)
+	r.tt = t
+	r.playing(historyTrack("a"), 30_000, tracks("b", "c")...)
+	r.playing(historyTrack("b"), 1_000, tracks("c")...)
+	r.a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"track:b","position_ms":"75000"}`)
+
+	r.press(-1)
+	if n := len(r.playerEvents("playback:skip-shown")); n != 0 {
+		t.Errorf("Previous 75 s in told the bar a song was loading %d times, want 0", n)
+	}
+	d, _ := r.em.last("playback:state")
+	if ps := d.(*types.PlaybackState); !ps.IsPlaying || ps.ProgressMs != 0 {
+		t.Errorf("Previous 75 s in shows playing=%v at %d ms, want playing at 0", ps.IsPlaying, ps.ProgressMs)
+	}
+	r.press(-1)
+	if n := len(r.playerEvents("playback:skip-shown")); n != 1 {
+		t.Errorf("the Previous that steps back told the bar of a load %d times, want 1", n)
+	}
+}
+
 // A press that goes back and forth sends only where it ends up.
 func TestPressesThatCancelSendNothingMore(t *testing.T) {
 	r := newSkipRig(t, true)

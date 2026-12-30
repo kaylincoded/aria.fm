@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -130,6 +131,21 @@ func (s *nowPlaying) playerLoading(uri string, fromMs int, at time.Time) {
 
 // loadSettled ends a load the player gave up on (player:unavailable).
 func (s *nowPlaying) loadSettled() { s.loading, s.loadShown = "", false }
+
+// playerSeeked takes the player's word that it moved within uri to ms:
+// a seek, from here or another device, or Previous starting the song again.
+// Its word stands over the polls for a while, as play and pause do.
+func (s *nowPlaying) playerSeeked(uri string, ms int, at time.Time) {
+	if s.track == nil || s.track.URI != uri || s.isLoading(at) {
+		return
+	}
+	s.lastPlayerEvent = at
+	dur := float64(s.track.DurationMs)
+	if math.Abs(s.clk.read(at, dur)-float64(ms)) < snapMS {
+		return // the echo of a seek made here: the bar is already there
+	}
+	s.clk = s.clk.seekTo(float64(ms), at, dur)
+}
 
 // playerEvent takes librespot's player:paused or player:playing: the
 // player itself, at once, where a poll would take seconds to agree. Either

@@ -113,6 +113,10 @@ func (a *App) skipLocal(dir int) (handled bool, err error) {
 	a.stepSkipLocked(dir, now)
 	in.lastPress, in.lastWord = now, now
 	shown := a.shownSkipLocked()
+	// Starting the song again is a seek: nothing loads, and the player
+	// says only "seeked", never playing, so a load shown here would spin
+	// until it timed out.
+	load := shown != nil && !in.restarting
 	var gen uint64
 	if burst {
 		in.flushGen++
@@ -124,7 +128,9 @@ func (a *App) skipLocal(dir int) (handled bool, err error) {
 	if shown != nil {
 		// Loading first, so the bar takes the song as one loading, at its
 		// start, and never runs its clock.
-		a.emitEvent(SkipShown{URI: shown.Item.URI})
+		if load {
+			a.emitEvent(SkipShown{URI: shown.Item.URI})
+		}
 		a.emitEvent(PlaybackChanged{shown})
 		a.pushMPRISState(shown)
 	}

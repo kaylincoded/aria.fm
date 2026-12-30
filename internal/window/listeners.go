@@ -114,11 +114,20 @@ func listenAll() listenerTable {
 			Kind, Track string
 			PositionMs  string `json:"position_ms"`
 		}
-		if json.Unmarshal([]byte(ev.Data), &p) != nil || p.Kind != "loading" || p.Track == "" {
+		if json.Unmarshal([]byte(ev.Data), &p) != nil || p.Track == "" {
 			return
 		}
-		from, _ := strconv.Atoi(p.PositionMs)
-		e.s.st.playerLoading(p.Track, from, at)
+		from, err := strconv.Atoi(p.PositionMs)
+		switch {
+		case p.Kind == "loading":
+			e.s.st.playerLoading(p.Track, from, at)
+		case p.Kind == "seeked" && err == nil:
+			// A seek from anywhere, and Previous starting the song again,
+			// which says nothing else (aria.fm-dpa4.1).
+			e.s.st.playerSeeked(p.Track, from, at)
+		default:
+			return
+		}
 		e.s.syncGlide(at)
 	}, "player:other")
 	// A press on Next or Previous went to a song the player does not have
