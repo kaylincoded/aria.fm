@@ -125,15 +125,14 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 				})
 				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
 			})
+			// The scroll bar's room is kept whether or not the cards run
+			// past the bar, as a page's is (scrollGutter): the artwork is
+			// square across the body's width, and room taken only while
+			// the cards scroll made a song with a long artist card draw
+			// its artwork 10 smaller, and everything under it 10 higher,
+			// than the song before (aria.fm-89i0).
 			body := ui.ScrollView().Key("now-playing-body")
-			gutter := s.gutterWhileOverflowing("now-playing-body", body, bind(s, func() any {
-				if t := s.st.track; t != nil {
-					return t.URI
-				}
-				return ""
-			}))
-			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
-				style.PaddingRight(func() float32 { return 16 + gutter() }))
+			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16+scrollGutter, 16, 16))
 			body.Children(func() {
 				ui.DynamicOn(s.text(func() string {
 					if t := s.st.track; t != nil {
