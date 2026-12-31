@@ -5,8 +5,7 @@ package window
 const coverColorTitle = "Color from the cover"
 
 // coverColorRow is the switch: on, the window takes its colors from the
-// artwork of the song playing; off, it wears the theme's own ground and
-// accent. The window fades to the change at once, and it is kept with the
+// artwork of the song playing; off, it wears the theme's own ground. The window fades to the change at once, and it is kept with the
 // settings; a save that fails fades back and says so.
 func (s *Shell) coverColorRow(p *prefs) {
 	s.prefsRow("cover-color", coverColorTitle,

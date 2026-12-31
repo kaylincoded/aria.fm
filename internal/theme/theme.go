@@ -72,7 +72,7 @@ type Tokens struct {
 	// from the cover tints the ground (CoverTokens, aria.fm-kw5t.1).
 	Wash style.Color
 	// Glow is the lyrics view's ground under a cover: the wash steeped in
-	// the accent, as deep as the lyrics' text over it allows (CoverTokens).
+	// the cover's own color, as deep as the lyrics' text over it allows (CoverTokens).
 	// Background itself otherwise.
 	Glow style.Color
 }
