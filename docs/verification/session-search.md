@@ -1,7 +1,9 @@
 # Search through the session (aria.fm-q0ea, stages 1 and 2)
 
-**Status: built and unit-tested, NOT YET VERIFIED live.** Gated on
-aria.fm-q0ea until the morning run below has been done.
+**Status: built and unit-tested, NOT YET VERIFIED live.** The work is
+aria.fm-q0ea.1 (stages 1 and 2 of the epic aria.fm-q0ea), held open by gate
+aria.fm-mg1o until the morning run below has been done
+(`bd gate resolve aria.fm-mg1o`, then close aria.fm-q0ea.1 with `Verified:`).
 
 ## What was built
 
