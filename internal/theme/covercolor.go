@@ -43,6 +43,9 @@ const (
 	// coverAccentChroma caps the accent: past it a neon cover's accent
 	// shouts over the whole window.
 	coverAccentChroma = 0.17
+	// coverBrandSlack is how much contrast the brand's rose may lose to the
+	// cover's tint where it is under AA on the theme's own ground already.
+	coverBrandSlack = 0.1
 	// coverAA is AA with a little room, so a rounding step from 8-bit
 	// sRGB can never put a pair under 4.5.
 	coverAA = AAText + 0.1
@@ -76,33 +79,67 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 		gL, gC = g.L, coverGroundChromaLight
 	}
 	gC *= muddyDamp(groundHue)
-	ground := OklchToRgb(oklch{L: gL, C: gC, H: groundHue})
-
 	// The ramp is derive's, from the tinted ground and the theme's own
-	// text, and it must pass the validator every theme passes.
-	derived, warnings, err := Derive(ThemeDoc{Tier: "B", Anchors: ThemeAnchors{
-		Background: ToHex(ground), Foreground: hexOfColor(base.Foreground),
-	}})
-	if err != nil || len(warnings) > 0 || len(ValidateTokens(derived, nil)) > 0 {
-		return base, false
+	// text, and it must pass the validator every theme passes. A tint that
+	// takes the brand's rose under what the theme gives it is eased off
+	// until it does not (aria.fm-kw5t.3).
+	var k Tokens
+	found := false
+	for _, ease := range []float64{1, 0.8, 0.6, 0.45, 0.3, 0.2} {
+		// Eased toward the theme's own lightness as well: a ground lifted
+		// off black is what takes the rose under AA on a dark theme.
+		ground := OklchToRgb(oklch{L: g.L + (gL-g.L)*ease, C: gC * ease, H: groundHue})
+		derived, warnings, err := Derive(ThemeDoc{Tier: "B", Anchors: ThemeAnchors{
+			Background: ToHex(ground), Foreground: hexOfColor(base.Foreground),
+		}})
+		if err != nil || len(warnings) > 0 || len(ValidateTokens(derived, nil)) > 0 {
+			return base, false
+		}
+		if k, err = PaletteFrom(derived); err != nil {
+			return base, false
+		}
+		if brandReads(base, k) {
+			found = true
+			break
+		}
 	}
-	k, err := PaletteFrom(derived)
-	if err != nil {
-		return base, false
+	if !found {
+		// No tint of the ground keeps the brand reading: the theme's own
+		// surfaces stay, and the cover shows in the wash and the glow.
+		k = base
 	}
 	// What derive does not make stays the theme's.
 	k.Destructive, k.DestructiveFg, k.Warning = base.Destructive, base.DestructiveFg, base.Warning
 	k.Mark, k.MarkDot = base.Mark, base.MarkDot
 
 	vib = goldNotOlive(vib, light)
-	k.Wash = coverWash(k, gL, light, vib.H)
+	k.Wash = coverWash(k, base, gL, light, vib.H)
 	accent, fg, hover, ok := coverAccent(k, vib, light)
 	if !ok {
 		return base, false
 	}
-	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk = accent, fg, hover, accent, accent
-	k.Glow = coverGlow(k, light)
+	_, _ = fg, hover
+	// The brand stays: the rose accent, the like heart and the wordmark's
+	// dot are aria.fm's own and mean the same thing under every cover. The
+	// cover sets the room (ground, wash, the lyrics' glow), never the brand
+	// (aria.fm-kw5t.3).
+	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk =
+		base.Primary, base.PrimaryFg, base.PrimaryHover, base.Ring, base.PrimaryInk
+	k.Glow = coverGlow(k, accent, light)
 	return k, true
+}
+
+// brandReads reports whether the brand's rose and its ink read on k's
+// surfaces at AA, or as well as on the theme's own, less coverBrandSlack.
+func brandReads(base, k Tokens) bool {
+	for _, on := range [][2]style.Color{{k.Background, base.Background}, {k.Card, base.Card}, {k.Secondary, base.Secondary}} {
+		for _, ink := range []style.Color{base.Primary, base.PrimaryInk} {
+			if r := contrastColors(ink, on[0]); r < coverAA && r < contrastColors(ink, on[1])-coverBrandSlack {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // muddyDamp is how much of its chroma a dark tint keeps at hue: the
@@ -178,7 +215,11 @@ func coverHue(c Cover) (oklch, bool) {
 // coverWash is the wash's far end: the ground a step toward the accent's
 // hue, pulled back toward the ground until the page's text still reads
 // over it.
-func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
+func coverWash(k, base Tokens, gL float64, light bool, hue float64) style.Color {
+	// The brand's rose sits on the wash (the hero's Shuffle, the heart): it
+	// reads there at AA, or as well as on the theme's own ground, less a
+	// step no eye tells apart (aria.fm-kw5t.3).
+	rose := min(coverAA, contrastColors(base.Primary, base.Background)-coverBrandSlack)
 	step, chroma := coverWashLift, coverWashChromaDark
 	if light {
 		step, chroma = -coverWashLift, coverWashChromaLight
@@ -187,7 +228,8 @@ func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
 	for i := 0; i <= 20; i++ {
 		f := 1 - float64(i)/20
 		w := colorOfRGB(OklchToRgb(oklch{L: gL + step*f, C: chroma * f, H: hue}))
-		if contrastColors(k.Foreground, w) >= coverAA && contrastColors(k.MutedForeground, w) >= coverAA {
+		if contrastColors(k.Foreground, w) >= coverAA && contrastColors(k.MutedForeground, w) >= coverAA &&
+			contrastColors(base.Primary, w) >= rose {
 			return w
 		}
 	}
@@ -198,8 +240,8 @@ func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
 // step lighter and much more colorful, on a light one as light and more
 // colorful, so the text over it keeps its contrast. Backed off toward the
 // wash until the page's text and its secondary text still read over it.
-func coverGlow(k Tokens, light bool) style.Color {
-	w, a := RgbToOklch(rgbOfColor(k.Wash)), RgbToOklch(rgbOfColor(k.Primary))
+func coverGlow(k Tokens, accent style.Color, light bool) style.Color {
+	w, a := RgbToOklch(rgbOfColor(k.Wash)), RgbToOklch(rgbOfColor(accent))
 	lift, chroma := coverGlowLift, coverGlowChromaDark
 	if light {
 		// Lighter, if anything: dark text over it gains contrast.

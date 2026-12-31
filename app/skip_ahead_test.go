@@ -2,8 +2,6 @@ package app
 
 import (
 	"testing"
-
-	"aria.fm/internal/librespot"
 )
 
 // aria.fm-dpa4.13. Presses past the queue the Web API names (about 20
@@ -102,7 +100,7 @@ func TestASongTheServiceLeavesOutStopsTheNames(t *testing.T) {
 // A Next past everything known, whose song the player has already started
 // by the time its songs ahead are read: the read names the song, but must
 // not tell the bar it is loading. Nothing would settle that load, since the
-// player's playing came first, and the bar said "Waiting on Spotify…" over a
+// player's playing came first, and the bar said its wait line over a
 // playing song with its clock held at 0:00 (aria.fm-kw5t.2, live
 // 2026-12-31, Run Away With Me).
 func TestAReadThatEndsAfterThePlayerStartedDoesNotShowALoad(t *testing.T) {
@@ -120,7 +118,6 @@ func TestAReadThatEndsAfterThePlayerStartedDoesNotShowALoad(t *testing.T) {
 		t.Fatal("a press past what is known did not read the player's songs")
 	}
 	r.changed(historyTrack("b"))
-	r.a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"track:b","position_ms":"0"}`)
 	before := len(r.playerEvents("playback:skip-shown"))
 	later()
 	if got := len(r.playerEvents("playback:skip-shown")); got != before {

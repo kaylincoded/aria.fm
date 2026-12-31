@@ -58,6 +58,11 @@ func rgbOf(c style.Color) RGB {
 
 func contrastOf(a, b style.Color) float64 { return Contrast(rgbOf(a), rgbOf(b)) }
 
+// brandSlack is how much contrast the brand may lose to the cover's tint
+// where it is under AA on the theme's own ground already: a step no eye
+// tells apart.
+const brandSlack = 0.15
+
 func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 	for ground, base := range coverGrounds(t) {
 		for _, c := range coverCases {
@@ -72,26 +77,27 @@ func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 					}
 					return
 				}
-				// The accent is text in places (the lyrics' current
-				// line, a link, the brand-on-tint pill), so it is held
-				// to AA against every ground it is set on.
+				// The brand is the theme's own under every cover (aria.fm-kw5t.3):
+				// the rose, its label, its hover, the ring and the rose ink.
+				if k.Primary != base.Primary || k.PrimaryFg != base.PrimaryFg || k.PrimaryHover != base.PrimaryHover ||
+					k.Ring != base.Ring || k.PrimaryInk != base.PrimaryInk {
+					t.Errorf("the cover changed the brand's colors")
+				}
+				// And it reads on the tinted room as well as on the theme's
+				// own: at AA, or no worse than the theme already sets it.
 				for _, on := range []struct {
-					name string
-					c    style.Color
-				}{{"background", k.Background}, {"wash", k.Wash}, {"card", k.Card}, {"secondary", k.Secondary}} {
-					if r := contrastOf(k.Primary, on.c); r < AAText {
-						t.Errorf("accent %v on %s %v is %.2f:1", k.Primary, on.name, on.c, r)
+					name     string
+					c, theme style.Color
+				}{{"background", k.Background, base.Background}, {"card", k.Card, base.Card}, {"secondary", k.Secondary, base.Secondary}, {"wash", k.Wash, base.Background}} {
+					for _, ink := range []struct {
+						name string
+						c    style.Color
+					}{{"accent", k.Primary}, {"accent ink", k.PrimaryInk}} {
+						r, was := contrastOf(ink.c, on.c), contrastOf(ink.c, on.theme)
+						if r < AAText && r < was-brandSlack {
+							t.Errorf("%s on %s is %.2f:1, on the theme's own %.2f:1", ink.name, on.name, r, was)
+						}
 					}
-					if r := contrastOf(k.PrimaryInk, on.c); r < AAText {
-						t.Errorf("accent ink on %s is %.2f:1", on.name, r)
-					}
-				}
-				// A label on the accent, and on its hover.
-				if r := contrastOf(k.PrimaryFg, k.Primary); r < AAText {
-					t.Errorf("text on the accent is %.2f:1", r)
-				}
-				if r := contrastOf(k.PrimaryFg, k.PrimaryHover); r < AAText {
-					t.Errorf("text on the hovered accent is %.2f:1", r)
 				}
 				// The page's own text over the wash's far end.
 				if r := contrastOf(k.Foreground, k.Wash); r < AAText {
@@ -121,7 +127,8 @@ func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 }
 
 // The tint follows the cover: a warm cover warms the ground, a cold one
-// cools it, and the accent takes the cover's hue.
+// cools it, and the lyrics' glow takes the cover's hue. The accent stays the
+// brand's (aria.fm-kw5t.3).
 func TestCoverTintFollowsTheCoversHue(t *testing.T) {
 	warm, _ := CoverTokens(AriaTokens, coverCases[0].cover)
 	cold, _ := CoverTokens(AriaTokens, coverCases[1].cover)
@@ -131,8 +138,8 @@ func TestCoverTintFollowsTheCoversHue(t *testing.T) {
 	if cold.Background.B <= cold.Background.R {
 		t.Errorf("a cold cover's ground %v is not cold", cold.Background)
 	}
-	if warm.Primary.R <= warm.Primary.B || cold.Primary.B <= cold.Primary.R {
-		t.Errorf("the accents do not take the covers' hues: warm %v, cold %v", warm.Primary, cold.Primary)
+	if warm.Glow.R <= warm.Glow.B || cold.Glow.B <= cold.Glow.R {
+		t.Errorf("the glows do not take the covers' hues: warm %v, cold %v", warm.Glow, cold.Glow)
 	}
 }
 
@@ -164,12 +171,12 @@ func TestCoverTintKeepsThePolarity(t *testing.T) {
 	}
 }
 
-// A yellow or olive cover's accent reads as gold, not as acid. Yellow is
-// only yellow when it is very light: fitted at the middle lightness an
-// accent needs on a dark ground it came out chartreuse, and on a light
-// ground, where the accent has to be dark, olive drab (aria.fm-4vgw). The
-// accent is turned toward gold and amber, and on a dark ground what stays
-// yellow is lifted and softened; a true chartreuse keeps its green.
+// A yellow or olive cover's glow reads as gold, not as olive drab: a dark
+// or muted yellow is olive to the eye (aria.fm-4vgw), so its hue is turned
+// toward gold and amber (a very light one, cream, reads as yellow and may
+// stay), while a true chartreuse keeps its green. Since the
+// accent stays the brand's, the glow is where the cover's color shows
+// (aria.fm-kw5t.3).
 func TestCoverYellowsReadAsGold(t *testing.T) {
 	cases := map[string]Cover{}
 	for _, c := range coverCases {
@@ -182,18 +189,13 @@ func TestCoverYellowsReadAsGold(t *testing.T) {
 				t.Errorf("%s/%s: no palette", ground, name)
 				continue
 			}
-			a := RgbToOklch(rgbOf(k.Primary))
-			dark := RgbToOklch(rgbOf(base.Background)).L <= 0.5
-			// The olive band is 95 to 118 degrees. In it, a dark ground's
-			// accent is lifted to where yellow reads as yellow; a light
-			// ground's never is, so it must leave the band.
-			if a.H > 95 && a.H < 118 && (!dark || a.L < 0.84) {
-				t.Errorf("%s/%s: accent %s (L%.2f C%.3f H%.0f) is olive", ground, name, hexOfColor(k.Primary), a.L, a.C, a.H)
+			if g := RgbToOklch(rgbOf(k.Glow)); g.C > 0.02 && g.H > 95 && g.H < 118 && g.L < 0.84 {
+				t.Errorf("%s/%s: glow %s (L%.2f C%.3f H%.0f) is olive", ground, name, hexOfColor(k.Glow), g.L, g.C, g.H)
 			}
 		}
 		k, _ := CoverTokens(base, cases["chartreuse"])
-		if a := RgbToOklch(rgbOf(k.Primary)); a.H < 118 {
-			t.Errorf("%s/chartreuse: accent %s (H%.0f) lost the cover's green", ground, hexOfColor(k.Primary), a.H)
+		if g := RgbToOklch(rgbOf(k.Glow)); g.H < 118 {
+			t.Errorf("%s/chartreuse: glow %s (H%.0f) lost the cover's green", ground, hexOfColor(k.Glow), g.H)
 		}
 	}
 }

@@ -59,15 +59,19 @@ func playCoverTrack(s *Shell, tt *ui.Tester, tr *types.Track) {
 func coverURLOf(tr *types.Track) string { return artURL(tr.Album.Images, "small") }
 
 // The window wears the playing song's cover, and the next song's once it
-// plays: the accent, the ground and the wash all move.
+// plays: the ground, the wash and the lyrics' glow move, and the brand's
+// rose stays (aria.fm-kw5t.3).
 func TestCoverColorFollowsTheSong(t *testing.T) {
 	s, tt, _ := coverShell(t, 1280, 800)
 	pale := &fixtureSongs[3]
 	if want := coverWanted(t, s, coverURLOf(pale)); s.k != want {
-		t.Fatalf("playing %s the window wears %v as its accent, want %v", pale.Name, s.k.Primary, want.Primary)
+		t.Fatalf("playing %s the window wears %v as its ground, want %v", pale.Name, s.k.Background, want.Background)
 	}
-	if s.k.Primary == theme.AriaTokens.Primary || s.k.Background == theme.AriaTokens.Background {
-		t.Fatal("the window still wears the theme's own accent and ground")
+	if s.k.Background == theme.AriaTokens.Background {
+		t.Fatal("the window still wears the theme's own ground")
+	}
+	if s.k.Primary != theme.AriaTokens.Primary || s.k.Ring != theme.AriaTokens.Ring {
+		t.Errorf("the cover took the brand's rose: accent %v, ring %v", s.k.Primary, s.k.Ring)
 	}
 	if s.k.Wash == s.k.Background {
 		t.Error("the ground has no wash")
@@ -81,10 +85,10 @@ func TestCoverColorFollowsTheSong(t *testing.T) {
 	settle(tt)
 	want := coverWanted(t, s, coverURLOf(next))
 	if s.k != want {
-		t.Fatalf("after the song changed the accent is %v, want %v", s.k.Primary, want.Primary)
+		t.Fatalf("after the song changed the ground is %v, want %v", s.k.Background, want.Background)
 	}
-	if want.Primary.B <= want.Primary.R {
-		t.Errorf("a blue cover's accent %v is not blue", want.Primary)
+	if want.Glow.B <= want.Glow.R {
+		t.Errorf("a blue cover's glow %v is not blue", want.Glow)
 	}
 	shot(t, tt, "cover-blue-1280")
 }
@@ -126,10 +130,9 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 		"background": {from.Background, to.Background},
 		"wash":       {from.Wash, to.Wash},
 		"card":       {from.Card, to.Card},
-		"primary":    {from.Primary, to.Primary},
-		"ring":       {from.Ring, to.Ring},
+		"glow":       {from.Glow, to.Glow},
 	}
-	got := map[string]style.Color{"background": s.k.Background, "wash": s.k.Wash, "card": s.k.Card, "primary": s.k.Primary, "ring": s.k.Ring}
+	got := map[string]style.Color{"background": s.k.Background, "wash": s.k.Wash, "card": s.k.Card, "glow": s.k.Glow}
 	var shares []float64
 	for name, pr := range pairs {
 		for _, f := range share(pr[0], got[name], pr[1]) {

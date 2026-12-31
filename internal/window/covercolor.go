@@ -11,12 +11,12 @@ import (
 
 // Color from the cover (aria.fm-kw5t.1): while a song plays, the window
 // wears its cover's colors. The ground takes the cover's hue, washing
-// toward its brightest color down the window, and the accent (the play
-// button, the seek line, the playing row, the active tab, the lyrics'
-// current line) becomes the cover's own, fitted so every text over it and
-// in it clears WCAG AA (theme.CoverTokens). A gray cover, or one that
-// cannot be fitted, leaves the theme as it is. Preferences > Appearance
-// turns it off.
+// toward its brightest color down the window, and the lyrics view sits on
+// a glow of it. The brand stays aria.fm's: the rose accent, the like heart
+// and the wordmark never take the cover's color, and a tint is eased off
+// wherever it would read the rose worse than the theme does
+// (theme.CoverTokens, aria.fm-kw5t.3). A gray cover leaves the theme as it
+// is. Preferences > Appearance turns it off.
 //
 // Fast by construction: the palette is the one the album hero already
 // extracts beside the main thread and caches per cover (albumpalette.go),
