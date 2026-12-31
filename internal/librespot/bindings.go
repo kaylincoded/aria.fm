@@ -90,6 +90,9 @@ type raw struct {
 	loadTracks func(uris string, startIndex int32, positionMs uint32) int32
 	getLyrics  func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	authedGet  func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (aria.fm-q0ea): any method, the answer's status, body and
+	// Retry-After kept whatever the status.
+	authedRequest func(method, url, headers string, body unsafe.Pointer, bodyLen uint64, outBuf unsafe.Pointer, outCap uint64, outLen, outStatus, outRetryAfter unsafe.Pointer) int32
 	// Optional (ffi >= 0.1.16, aria.fm-c7r6): comma-separated track URIs.
 	checkPlayback      func(uris string) int32
 	playerCommand      func(device, command string) int32
@@ -163,6 +166,9 @@ func bind(handle uintptr) *raw {
 	optionalBind(&r.queuedTracks, handle, "lrs_queued_tracks")
 	optionalBind(&r.setQueue, handle, "lrs_set_queue")
 	optionalBind(&r.registerPCMMarks, handle, "lrs_register_pcm_mark_callback")
+	// Signed requests with their status (aria.fm-q0ea). Absent, the reads
+	// that need it stay on the Web API.
+	optionalBind(&r.authedRequest, handle, "lrs_authed_request")
 	return r
 }
 

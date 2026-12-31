@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -230,5 +231,123 @@ func TestPCMMarksAreOptionalAndReachTheHandler(t *testing.T) {
 	}
 	if !s.RegisterPCMMarks(nil) || registered != 0 {
 		t.Fatal("clearing did not reach the engine")
+	}
+}
+
+// AuthedRequest against a stub fn pointer (aria.fm-q0ea): the answer's
+// status and Retry-After must come through as themselves, because search
+// tells a retired hash (412) and a rate limit (429) apart by them.
+
+type stubAnswer struct {
+	code   int32
+	status int32
+	retry  uint32
+	body   string
+}
+
+func stubRequestSession(answers ...stubAnswer) (*Session, *[]string) {
+	var seen []string
+	calls := 0
+	s := &Session{r: &raw{
+		authedRequest: func(method, url, headers string, body unsafe.Pointer, bodyLen uint64, outBuf unsafe.Pointer, outCap uint64, outLen, outStatus, outRetry unsafe.Pointer) int32 {
+			sent := ""
+			if bodyLen > 0 {
+				sent = string(unsafe.Slice((*byte)(body), bodyLen))
+			}
+			seen = append(seen, method+" "+url+"\n"+headers+"\n"+sent)
+			a := answers[min(calls, len(answers)-1)]
+			calls++
+			*(*int32)(outStatus) = a.status
+			*(*uint32)(outRetry) = a.retry
+			if uint64(len(a.body)) > outCap {
+				*(*uint64)(outLen) = uint64(len(a.body))
+				return ffiErrInvalidArg
+			}
+			copy(unsafe.Slice((*byte)(outBuf), outCap), a.body)
+			*(*uint64)(outLen) = uint64(len(a.body))
+			return a.code
+		},
+	}}
+	return s, &seen
+}
+
+func TestAuthedRequestKeepsStatusBodyAndRetryAfter(t *testing.T) {
+	for _, a := range []stubAnswer{
+		{ffiOK, 200, 0, `{"data":{}}`},
+		{ffiOK, 412, 0, `{"errors":[{"message":"PersistedQueryNotFound"}]}`},
+		{ffiOK, 429, 7, ``},
+	} {
+		s, seen := stubRequestSession(a)
+		status, body, retry, err := s.AuthedRequest("POST", "https://partner.example/query",
+			map[string]string{"content-type": "application/json", "accept": "application/json"}, []byte(`{"q":1}`))
+		if err != nil {
+			t.Fatalf("status %d: %v", a.status, err)
+		}
+		if status != int(a.status) || string(body) != a.body || retry != time.Duration(a.retry)*time.Second {
+			t.Errorf("got %d %q %v, want status %d body %q retry %ds", status, body, retry, a.status, a.body, a.retry)
+		}
+		want := "POST https://partner.example/query\naccept: application/json\ncontent-type: application/json\n\n{\"q\":1}"
+		if (*seen)[0] != want {
+			t.Errorf("sent %q, want %q", (*seen)[0], want)
+		}
+	}
+}
+
+// An answer bigger than the first buffer is asked for again at its size.
+func TestAuthedRequestGrowsTheBufferOnce(t *testing.T) {
+	big := strings.Repeat("x", authedRequestBuf+10)
+	s, seen := stubRequestSession(stubAnswer{ffiOK, 200, 0, big})
+	_, body, _, err := s.AuthedRequest("GET", "https://partner.example/", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != len(big) || len(*seen) != 2 {
+		t.Errorf("body %d bytes after %d calls, want %d after 2", len(body), len(*seen), len(big))
+	}
+}
+
+func TestAuthedRequestMapsEveryFailure(t *testing.T) {
+	cases := []struct {
+		code int32
+		want error
+	}{
+		{ffiErrNotInitialized, ErrSessionNotReady},
+		{ffiErrInvalidArg, ErrRequestRefused},
+	}
+	for _, tc := range cases {
+		s, _ := stubRequestSession(stubAnswer{code: tc.code})
+		if _, _, _, err := s.AuthedRequest("GET", "https://partner.example/", nil, nil); !errors.Is(err, tc.want) {
+			t.Errorf("code %d: got %v, want %v", tc.code, err, tc.want)
+		}
+	}
+	s, _ := stubRequestSession(stubAnswer{code: ffiErrInternal})
+	if _, _, _, err := s.AuthedRequest("GET", "https://partner.example/", nil, nil); err == nil ||
+		errors.Is(err, ErrRequestRefused) || errors.Is(err, ErrSessionNotReady) {
+		t.Errorf("internal: got %v, want a plain error", err)
+	}
+	old := &Session{r: &raw{}}
+	if old.CanAuthedRequest() {
+		t.Error("an engine without the call says it can")
+	}
+	if _, _, _, err := old.AuthedRequest("GET", "https://partner.example/", nil, nil); !errors.Is(err, ErrAuthedRequestUnsupported) {
+		t.Errorf("older engine: got %v", err)
+	}
+}
+
+// A header carrying a line break would forge another header; it never
+// reaches the engine.
+func TestAuthedRequestRefusesHeaderInjection(t *testing.T) {
+	s, seen := stubRequestSession(stubAnswer{ffiOK, 200, 0, ""})
+	for _, h := range []map[string]string{
+		{"accept": "x\nauthorization: Bearer y"},
+		{"a\nb": "x"},
+		{"a:b": "x"},
+	} {
+		if _, _, _, err := s.AuthedRequest("GET", "https://partner.example/", h, nil); !errors.Is(err, ErrRequestRefused) {
+			t.Errorf("%q: got %v", h, err)
+		}
+	}
+	if len(*seen) != 0 {
+		t.Errorf("sent %d requests", len(*seen))
 	}
 }

@@ -1,6 +1,10 @@
 package app
 
-import "aria.fm/internal/librespot"
+import (
+	"time"
+
+	"aria.fm/internal/librespot"
+)
 
 // player is the librespot surface app uses. It exists so tests can drive the
 // reconnect lifecycle, which a concrete *librespot.Session made unreachable
@@ -59,6 +63,11 @@ type player interface {
 	// itself with "" (player_command.go).
 	SendCommand(device string, command map[string]any) error
 	AuthedGet(url string) ([]byte, error)
+	// CanAuthedRequest and AuthedRequest: a signed request of any method
+	// whose answer keeps its status (session_search.go, aria.fm-q0ea); an
+	// older engine says CanAuthedRequest false.
+	CanAuthedRequest() bool
+	AuthedRequest(method, url string, headers map[string]string, body []byte) (status int, answer []byte, retryAfter time.Duration, err error)
 	GetLyricsJSON(trackIDB62 string) ([]byte, error)
 	// GetTrackCreditsJSON fetches the spclient credits view for a track
 	// (aria.fm-mtcj). Same authenticated-GET door as lyrics.

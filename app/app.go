@@ -186,6 +186,10 @@ type App struct {
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
 	overviewFlight singleflight.Group
+	// The session's search (session_search.go, aria.fm-q0ea), made on the
+	// first search once the engine can sign requests.
+	pathSearchOnce sync.Once
+	pathSearch     *pathSearch
 	// artistReadsRefused is set once the Web API has said this Client ID may
 	// not read an artist's songs or releases as we ask (artist_catalog.go).
 	artistReadsRefused atomic.Bool
