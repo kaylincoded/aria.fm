@@ -534,8 +534,8 @@ func (a *App) ClearCache() error {
 	return a.requestSessionRestart(true)
 }
 
-// clearNonAudioCaches empties the cover-art directory and the metadata
-// database. Best-effort: failures are logged, not returned, because the
+// clearNonAudioCaches empties the cover-art directory, the metadata
+// database and the engine's database (aria.fm-9abh). Best-effort: failures are logged, not returned, because the
 // audio cache is already gone by now and most of the clear happened
 // (aria.fm-5eld). Both re-populate on demand.
 func (a *App) clearNonAudioCaches() {
@@ -549,6 +549,11 @@ func (a *App) clearNonAudioCaches() {
 	if a.metaStore != nil {
 		if err := a.metaStore.Clear(); err != nil {
 			cacheLog.Warn("ClearCache: clear metadata cache", "err", err)
+		}
+	}
+	for _, f := range cache.EngineDBFiles(a.cacheRoot) {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			cacheLog.Warn("ClearCache: remove the engine database", "file", f, "err", err)
 		}
 	}
 }

@@ -45,6 +45,17 @@ func AudioDir(root string) string {
 
 // ImagesDir returns the cover-art cache subdir under root, the one
 // internal/imgproxy writes (aria.fm-5eld).
+// EngineDBFiles are the engine's database in root and the files SQLite
+// keeps beside it: song metadata, all of it fetchable again (aria.fm-9abh).
+// Nil for an empty root.
+func EngineDBFiles(root string) []string {
+	if root == "" {
+		return nil
+	}
+	db := filepath.Join(root, "engine.db")
+	return []string{db, db + "-wal", db + "-shm"}
+}
+
 func ImagesDir(root string) string {
 	if root == "" {
 		return ""
