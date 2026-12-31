@@ -62,13 +62,19 @@ const maxPositionMs = 24 * 60 * 60 * 1000
 // noteLocalPosition records a position reading from a paused/playing
 // event. Caller must NOT hold mu.
 func (a *App) noteLocalPosition(payload string, playing bool) {
+	a.noteLocalPositionAt(payload, playing, 0)
+}
+
+// noteLocalPositionAt is noteLocalPosition for a position heard lead from
+// now: before then the reading holds at it (resolve never goes below it).
+func (a *App) noteLocalPositionAt(payload string, playing bool, lead time.Duration) {
 	uri, ms, ok := parsePlayerPosition(payload)
 	if !ok {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.localPos = localPosition{uri: uri, ms: ms, at: a.now(), playing: playing, valid: true}
+	a.localPos = localPosition{uri: uri, ms: ms, at: a.now().Add(lead), playing: playing, valid: true}
 }
 
 // pinLocalPosition collapses a running reading to a still one: it resolves

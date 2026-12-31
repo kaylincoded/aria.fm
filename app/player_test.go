@@ -39,6 +39,8 @@ func TestNewKeepsANonNilSession(t *testing.T) {
 // the starts are recorded under mu, and a test that waits for one reads
 // started, or the fields with mu held (aria.fm-i24e.26).
 type fakePlayer struct {
+	// marks is whether the fake engine tells PCM marks (crossfade.go).
+	marks   bool
 	sent    []sentCommand
 	sendErr error
 
@@ -232,6 +234,12 @@ func (f *fakePlayer) KeysHeld() bool { return f.keysHeld.Load() }
 
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
+
+// CanMarkPCM is marks, which the fake has when marks is set.
+func (f *fakePlayer) CanMarkPCM() bool { return f.marks }
+
+// RegisterPCMMarks takes a handler when the fake has marks.
+func (f *fakePlayer) RegisterPCMMarks(librespot.MarkHandler) bool { return f.marks }
 
 // SendCommand keeps what it is given, or answers sendErr.
 func (f *fakePlayer) SendCommand(device string, command map[string]any) error {
