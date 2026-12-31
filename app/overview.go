@@ -149,6 +149,9 @@ func buildOverviewURL(id string) string {
 	})
 }
 
+// pathfinderBase is the GraphQL service the artist page and search ask.
+const pathfinderBase = "https://api-partner.spotify.com/pathfinder"
+
 func pathfinderURL(op, hash string, variables map[string]any) string {
 	vars, _ := json.Marshal(variables)
 	ext, _ := json.Marshal(map[string]any{
@@ -157,7 +160,7 @@ func pathfinderURL(op, hash string, variables map[string]any) string {
 			"sha256Hash": hash,
 		},
 	})
-	return "https://api-partner.spotify.com/pathfinder/v1/query?operationName=" + url.QueryEscape(op) +
+	return pathfinderBase + "/v1/query?operationName=" + url.QueryEscape(op) +
 		"&variables=" + url.QueryEscape(string(vars)) +
 		"&extensions=" + url.QueryEscape(string(ext))
 }
