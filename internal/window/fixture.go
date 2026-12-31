@@ -46,6 +46,8 @@ type fixture struct {
 	integState *fixtureIntegrations
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
+	// crossfadeNote is what CrossfadeNote says (aria.fm-0hrx.12).
+	crossfadeNote string
 	// noMediaControls stands for a platform with no bridge to the system's
 	// media controls (aria.fm-0hrx.22).
 	noMediaControls bool

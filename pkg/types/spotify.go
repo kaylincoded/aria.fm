@@ -223,6 +223,16 @@ type Queue struct {
 	QueuedAt []int `json:"queued_at,omitempty"`
 	// Context is what the rest of Queue comes from, when that is known.
 	Context *QueueContext `json:"context,omitempty"`
+	// Editable is that the hand-queued tracks can be removed, moved and
+	// cleared here: this computer's own player is playing them
+	// (aria.fm-0hrx.9).
+	Editable bool `json:"editable,omitempty"`
+	// QueueIDs names the hand-queued tracks while Editable, parallel to
+	// QueuedAt: an edit keeps each by its id, so a song queued twice is two.
+	QueueIDs []string `json:"queue_ids,omitempty"`
+	// EditNote says why the queue cannot be changed here, where that is
+	// worth saying: it plays on another device, or through Soloist.
+	EditNote string `json:"edit_note,omitempty"`
 }
 
 // QueueContext is the album, playlist or artist a queue goes on from once
