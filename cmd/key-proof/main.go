@@ -26,7 +26,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"aria.fm/app"
@@ -62,7 +61,6 @@ type Run struct {
 }
 
 type recorder struct {
-	mu      sync.Mutex
 	playing chan string
 }
 
