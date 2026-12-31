@@ -174,7 +174,7 @@ func (s *Shell) soloistOverlay() {
 			s.modalKeys(modal)
 			modal.Children(func() {
 				scrim := ui.ButtonBase().Key("soloist-scrim").Style(fill).Label("Close Soloist setup").TabStop(false)
-				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				backdropBlur(scrim, 8, s.modalScrim(0.75), 0)
 				scrim.OnClick(s.act(s.closeSoloist))
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(s.closeSoloist))
 				s.body(ui.Row()).Key("soloist-center").Style(fill, style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
