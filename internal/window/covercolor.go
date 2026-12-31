@@ -32,11 +32,14 @@ import (
 
 const (
 	// coverFadeDur is how long a song's colors take to become the next
-	// song's: slow enough to read as the room changing, not a cut, and fast
-	// enough that the colors move on nearly every frame. Two rooms are only
-	// some thirty 8-bit steps apart, and over 1800ms each step stood for
-	// several frames and showed as one (aria.fm-vgth).
-	coverFadeDur = 800 * time.Millisecond
+	// song's: long enough to read as a fade, short enough to land with the
+	// skip that asked for it (aria.fm-vgth). At 1800ms each 8-bit step of
+	// the change stood for several frames and showed, and 800ms still
+	// trailed the song.
+	coverFadeDur = 400 * time.Millisecond
+	// coverAhead is how many songs up next have their covers read before
+	// they play.
+	coverAhead = 2
 	// coverCacheLimit is how many cover palettes' tokens are kept; each is
 	// a few hundred bytes and costs microseconds to make again.
 	coverCacheLimit = 64
@@ -46,10 +49,11 @@ const (
 	coverWashStart = 0.32
 )
 
-// coverFadeEase is CSS's ease-in-out: the colors leave and land slowly. The
-// hero cross-fade's curve, which it was, made four fifths of the change in
-// its first quarter, and a slow fade read as a cut (aria.fm-vgth).
-var coverFadeEase = ui.CubicBezier(0.42, 0, 0.58, 1)
+// coverFadeEase leaves with a touch of ease and lands softly. A symmetric
+// ease-in-out moved a fiftieth of the way in its first tenth, which read as
+// lag after a skip; one that makes most of the change at once read as a cut
+// (aria.fm-vgth).
+var coverFadeEase = ui.CubicBezier(0.25, 0.05, 0.5, 1)
 
 // coverColor is what the feature keeps: whether it is off, and the cover
 // whose colors the window wears.
@@ -159,6 +163,30 @@ func (s *Shell) followCover() {
 		c.url, c.pal, c.has = w.url, w.pal, w.has
 		s.retint()
 		s.touch()
+	})
+	// The covers up next are read while the song before them plays, so the
+	// fade starts with the song: one not seen before had to download first,
+	// and the window sat in the last song's colors meanwhile.
+	next := bind(s, func() [coverAhead]string {
+		var urls [coverAhead]string
+		// Nothing playing, the queue's state is not asked for: asking makes
+		// it, and it must not outlive the session that ended.
+		if s.st.track == nil || c.off || !s.theme().native {
+			return urls
+		}
+		q := queueState(s).q
+		if q == nil {
+			return urls
+		}
+		for i := range min(coverAhead, len(q.Queue)) {
+			urls[i] = artURL(q.Queue[i].Album.Images, "small")
+		}
+		return urls
+	})
+	ui.Watch(next, func(urls, _ [coverAhead]string) {
+		for _, url := range urls {
+			s.art.palette(url)
+		}
 	})
 }
 

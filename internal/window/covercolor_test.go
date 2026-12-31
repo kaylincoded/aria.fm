@@ -120,9 +120,11 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 		}
 		return out
 	}
-	// A quarter of the way in, where the curve has done an eighth of the
-	// change (aria.fm-vgth): a linear fade, an instant one, one that hurries
-	// at the start or a token on a clock of its own all show here.
+	// A quarter of the way in, where the curve has done a little over a
+	// quarter of the change (aria.fm-vgth): an instant fade, one that hurries
+	// at the start or a token on a clock of its own all show here. The bound
+	// was a fifth while the fade was slow and symmetric, and that start read
+	// as lag; the first build made four fifths by here, and read as a cut.
 	for testNow(tt).Sub(start) < coverFadeDur/4 {
 		tt.Frame()
 	}
@@ -131,7 +133,7 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 	// test's reading.
 	frame := float32(16*time.Millisecond) / float32(coverFadeDur)
 	lo, hi := float64(coverFadeEase(p-2*frame)), float64(coverFadeEase(p+frame))
-	if hi > 0.2 {
+	if hi > 0.4 {
 		t.Errorf("a quarter of the way in, %.2f of the change is made: too abrupt", hi)
 	}
 	pairs := map[string][2]style.Color{
@@ -358,5 +360,37 @@ func TestAPaleCoverGivesAPaleRoom(t *testing.T) {
 	}
 	if wash[false] > 0.6*wash[true] {
 		t.Errorf("the pale cover's wash (C%.3f) is nearly as colorful as the vivid one's (C%.3f)", wash[false], wash[true])
+	}
+}
+
+// The covers up next are read before their songs play, so the fade starts
+// with the song and not with its cover's download (aria.fm-vgth).
+func TestCoversUpNextAreReadAhead(t *testing.T) {
+	s, tt, _ := coverShell(t, 1280, 800)
+	urls := []string{"fixture:cover:next:0", "fixture:cover:next:1", "fixture:cover:next:2"}
+	q := &types.Queue{}
+	poke(s, func() {
+		for i, url := range urls {
+			s.art.putImage(url, warmCover("#101030", "#3040c0"))
+			tr := fixtureSongs[0]
+			tr.ID, tr.Album.Images = fmt.Sprint("next-", i), []types.Image{{URL: url}}
+			q.Queue = append(q.Queue, tr)
+		}
+		s.setQueue(q)
+	})
+	settle(tt)
+	for i, url := range urls {
+		_, read := s.art.palettes[url]
+		if want := i < coverAhead; read != want {
+			t.Errorf("cover %d up next read = %v, want %v", i, read, want)
+		}
+	}
+	// The song plays: its fade is under way on the next frame.
+	poke(s, func() {
+		s.st.apply(&types.PlaybackState{Item: &q.Queue[0], IsPlaying: true, RepeatState: "off"}, s.now)
+	})
+	tt.Frame()
+	if s.theme().fade == nil && s.k != coverWanted(t, s, urls[0]) {
+		t.Error("the song plays and its colors have not started")
 	}
 }
