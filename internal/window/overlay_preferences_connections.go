@@ -448,7 +448,7 @@ func presenceSummary(v presenceView) string {
 	if v.on {
 		return "Your Discord profile shows the song, artist, cover and time left."
 	}
-	return "Your Discord profile shows the song, artist, cover and time left. Off at first, since Discord's own Spotify connection may already show it."
+	return "Your Discord profile shows the song, artist, cover and time left. Off at first: Discord may already show what you play through its own link to your music service."
 }
 
 func presenceLine(v presenceView) (string, bool) {
