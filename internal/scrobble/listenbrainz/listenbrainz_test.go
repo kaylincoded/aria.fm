@@ -148,9 +148,9 @@ func TestStatusesAreClassified(t *testing.T) {
 
 func TestServerAddress(t *testing.T) {
 	cases := map[string]string{
-		"":                           DefaultServer,
-		"lb.example.org":             "https://lb.example.org",
-		"http://10.0.0.2:8100/":      "http://10.0.0.2:8100",
+		"":                          DefaultServer,
+		"lb.example.org":            "https://lb.example.org",
+		"http://10.0.0.2:8100/":     "http://10.0.0.2:8100",
 		" https://lb.example.org/ ": "https://lb.example.org",
 	}
 	for in, want := range cases {
