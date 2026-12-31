@@ -2,6 +2,8 @@ package app
 
 import (
 	"testing"
+
+	"aria.fm/internal/librespot"
 )
 
 // aria.fm-dpa4.13. Presses past the queue the Web API names (about 20
@@ -94,5 +96,37 @@ func TestASongTheServiceLeavesOutStopsTheNames(t *testing.T) {
 	r.press(1)
 	if got := r.shown(); got == "Track f" {
 		t.Error("the song after the one left out was put in its place")
+	}
+}
+
+// A Next past everything known, whose song the player has already started
+// by the time its songs ahead are read: the read names the song, but must
+// not tell the bar it is loading. Nothing would settle that load, since the
+// player's playing came first, and the bar said "Waiting on Spotify…" over a
+// playing song with its clock held at 0:00 (aria.fm-kw5t.2, live
+// 2026-12-31, Run Away With Me).
+func TestAReadThatEndsAfterThePlayerStartedDoesNotShowALoad(t *testing.T) {
+	r := newSkipRig(t, true)
+	r.tt = t
+	var later func()
+	r.a.skipAheadGo = func(f func()) { later = f }
+	r.playing(historyTrack("a"), 30_000)
+	r.player.mu.Lock()
+	r.player.upcoming = []string{"track:a", "track:b", "track:c"}
+	r.player.mu.Unlock()
+	r.api.ret["GetTracks"] = tracks("b", "c")
+	r.press(1)
+	if later == nil {
+		t.Fatal("a press past what is known did not read the player's songs")
+	}
+	r.changed(historyTrack("b"))
+	r.a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"track:b","position_ms":"0"}`)
+	before := len(r.playerEvents("playback:skip-shown"))
+	later()
+	if got := len(r.playerEvents("playback:skip-shown")); got != before {
+		t.Errorf("the read told the bar Track b is loading after the player played it")
+	}
+	if got := r.shown(); got != "Track b" {
+		t.Errorf("the bar shows %q, want Track b", got)
 	}
 }
