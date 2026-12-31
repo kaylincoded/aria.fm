@@ -410,7 +410,9 @@ func TestTheCalendarStaysInTheWindow(t *testing.T) {
 		// A press on the month's heading, as v0.11's Click pressed any
 		// text: 1.0's Click refuses a text inside the panel that takes the
 		// presses, so it is pressed where it is (aria.fm-gt8g).
-		head := place(t, tt, ago(0).AddDate(0, -1, 0).Format("January 2006"))
+		// From the month's first day: a month back from the 31st is the
+		// 1st of this month, not the last (aria.fm-36b4).
+		head := place(t, tt, monthOf(ago(0)).AddDate(0, -1, 0).Format("January 2006"))
 		tt.ClickAt(ui.Point{X: head.X + head.W/2, Y: head.Y + head.H/2})
 		arrive(tt)
 		if got := place(t, tt, "Choose a date").H; got != high {
