@@ -45,3 +45,6 @@ Thumbs.db
 # perf-harness run reports (scripts/perf-harness.sh)
 /artifacts/
 /go-test.log
+
+# Console logs the Playwright MCP writes at the repo root (aria.fm-1r75)
+/.playwright-mcp/
