@@ -292,13 +292,16 @@ Colour values are not copyrightable — these licences cover the theme *files*
 and the *names*. aria.fm hand-authors its token sets rather than vendoring
 anyone's files, so what is actually taken is a palette and a name. MIT notice
 plus attribution in `docs/THEME-CREDITS.md` is the clean posture, and it is
-ten short entries. The credits are part of the third-party notices the app
+seventeen short entries. The credits are part of the third-party notices the app
 carries, which Preferences ▸ About opens.
 
-Seven have official light siblings under the same licence, which is the light
-catalog: Catppuccin Latte, Solarized Light, Rosé Pine Dawn, Everforest Light,
-One Light, Tokyo Night Day, Gruvbox Light. Nord, Dracula and Kanagawa have no
-official light variant — do not invent one.
+Seven have official light siblings under the same licence, and they are the
+light catalog (aria.fm-4nmh): Catppuccin Latte, Solarized Light, Rosé Pine
+Dawn, Everforest Light, One Light, Tokyo Night Light (upstream's name; the
+folke port's "Day" is Apache-2.0), Gruvbox Light. Each is read from its
+upstream's own file, recorded in `docs/THEME-CREDITS.md`, and held to the same
+validator. Nord, Dracula and Kanagawa have no official light variant — do not
+invent one.
 
 ## Custom themes
 
