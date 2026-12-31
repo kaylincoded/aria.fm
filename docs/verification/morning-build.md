@@ -23,9 +23,9 @@ which then say they are unavailable or fall back.
 ## 1. Color from the cover (gate aria.fm-bno3)
 Play something warm, something cold, something near-gray and something vivid. The window
 should retint in one smooth fade per song: the background, its wash and the lyrics glow.
-The playing row takes the cover's color: its tint, edge and bars (aria.fm-kw5t.4). The brand
-never changes: the rose play button, seek line, hearts, Shuffle and the wordmark stay rose
-under every cover (aria.fm-kw5t.3). A gray cover leaves the theme as it is; yellows read as
+The playing row's tint takes the cover's color (aria.fm-kw5t.4). The brand never changes:
+the rose play button, seek line, the playing row's edge and bars, hearts, Shuffle and the
+wordmark stay rose under every cover (aria.fm-kw5t.3). A gray cover leaves the theme as it is; yellows read as
 gold, not olive. Preferences ▸ Appearance ▸ "Color from the cover" turns it off and
 it stays off after a restart.
 

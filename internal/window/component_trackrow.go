@@ -221,7 +221,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			// `absolute left-0 top-1 bottom-1` on the ROW. This box is
 			// placed from the row's content box, so the row's own padding
 			// comes off each inset (aria.fm-i24e.19.48).
-			ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Playing })), style.Shadow(playingBoxShadow))
+			ui.Box().Style(style.Position(style.Absolute), style.Left(-padX), style.Top(4-padY), style.Bottom(4-padY), style.Width(2), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.Primary })), style.Shadow(playingBoxShadow))
 		})
 		// The ring of the row the keys are on, over the row's edge, as the
 		// menu's keyed row has it (aria.fm-q8sq).
@@ -638,7 +638,7 @@ func (s *Shell) eqGlyph(playing func() bool) {
 			h := eqH * g
 			bar := ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}
 			p.Shadow(bar, eqBar/2, playingShadowX, playingShadowY, playingShadowBlur, 0, playingShadowColor)
-			p.Fill(bar, k.Playing, eqBar/2)
+			p.Fill(bar, k.Primary, eqBar/2)
 		}
 		if live {
 			p.RepaintNext()
