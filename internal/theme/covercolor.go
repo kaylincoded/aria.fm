@@ -49,9 +49,10 @@ const (
 	// coverTint is how much of the accent the brand-on-tint pill's ground
 	// takes (the See in Stats pill, Primary at 18%).
 	coverTint = 0.18
-	// coverGlowMax is the most of the accent the lyrics view's ground
-	// takes: enough to read as the cover's color, short of a poster.
-	coverGlowMax = 0.24
+	// The glow's step above the wash on a dark ground, and its chroma:
+	// enough to read as the cover's color, short of a poster.
+	coverGlowLift                             = 0.07
+	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.06
 )
 
 // CoverTokens returns the palette base wears under cover, and whether the
@@ -99,7 +100,7 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 		return base, false
 	}
 	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk = accent, fg, hover, accent, accent
-	k.Glow = coverGlow(k)
+	k.Glow = coverGlow(k, light)
 	return k, true
 }
 
@@ -153,13 +154,21 @@ func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
 	return k.Background
 }
 
-// coverGlow is the wash steeped in the accent, as far as coverGlowMax,
-// backed off until the page's text and its secondary text still read
-// over it.
-func coverGlow(k Tokens) style.Color {
+// coverGlow is the wash steeped in the accent's hue: on a dark ground a
+// step lighter and much more colorful, on a light one as light and more
+// colorful, so the text over it keeps its contrast. Backed off toward the
+// wash until the page's text and its secondary text still read over it.
+func coverGlow(k Tokens, light bool) style.Color {
+	w, a := RgbToOklch(rgbOfColor(k.Wash)), RgbToOklch(rgbOfColor(k.Primary))
+	lift, chroma := coverGlowLift, coverGlowChromaDark
+	if light {
+		// Lighter, if anything: dark text over it gains contrast.
+		lift, chroma = 0.02, coverGlowChromaLight
+	}
+	chroma = min(chroma, a.C)
 	for i := 0; i <= 20; i++ {
-		t := coverGlowMax * (1 - float64(i)/20)
-		g := mixColors(k.Wash, k.Primary, t)
+		f := 1 - float64(i)/20
+		g := colorOfRGB(OklchToRgb(oklch{L: w.L + lift*f, C: w.C + (chroma-w.C)*f, H: a.H}))
 		if contrastColors(k.Foreground, g) >= coverAA && contrastColors(k.MutedForeground, g) >= coverAA {
 			return g
 		}
