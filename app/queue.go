@@ -21,13 +21,13 @@ import (
 // GetQueue returns the now-playing track plus the upcoming queue, or nil
 // if there is no active playback context and nothing is parked.
 //
-// Parked adds are appended after whatever Spotify holds, matching the order
+// Parked adds are appended after whatever the service holds, matching the order
 // they go out on flush.
 func (a *App) GetQueue() (*types.Queue, error) {
 	a.mu.RLock()
 	retired := a.queueRetired
 	a.mu.RUnlock()
-	// A finished list is not a queue, whatever Spotify still says about it.
+	// A finished list is not a queue, whatever the service still says about it.
 	// Parked adds made since then are, so they still come through.
 	if retired {
 		return a.withCounts(a.withPending(nil)), nil
