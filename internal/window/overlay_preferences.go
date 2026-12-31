@@ -190,7 +190,7 @@ func (s *Shell) preferences() {
 				// (aria.fm-owz3).
 				scrim := ui.ButtonBase().Key("prefs-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
 					Label("Close preferences").TabStop(false) // the pointer's; Escape is the keyboard's
-				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				backdropBlur(scrim, 8, s.modalScrim(0.75), 0)
 				scrim.OnClick(s.act(s.closePreferences))
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
 					// Escape closes the preset listbox before the modal, as the

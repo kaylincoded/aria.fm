@@ -174,7 +174,7 @@ func (s *Shell) dialog(open *ui.Signal[bool], label string, width float32, body 
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		s.opened(underToasts)
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+		backdropBlur(backdrop, 8, s.modalScrim(0.75), 0)
 		s.body(panel).Style(style.Width(bind(s, func() float32 { return min(width, s.winW*0.9) })), style.Padding(20), style.Gap(16), style.Radius(rounded),
 			style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1),
 			style.BorderColor(s.color(func() style.Color { return k.Border })),
