@@ -188,6 +188,7 @@ func (a *App) keepAudioKey(n keyNote) {
 	var err error
 	if n.learned {
 		err = k.Learned(note.File, note.Key)
+		sessionLog.Info("kept a new audio key", "file", note.File)
 	} else {
 		err = k.Forgotten(note.File)
 		sessionLog.Info("a kept audio key did not open its file; dropped", "file", note.File)
