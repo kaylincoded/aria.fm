@@ -27,6 +27,7 @@ var prefsTabs = []struct{ id, glyph, label string }{
 	{"library", "library", "Library"},
 	{"playback", "music", "Playback"},
 	{"history", "database", "History"},
+	{"connections", "radio", "Connections"},
 	{"account", "user", "Account"},
 	{"cache", "hard-drive", "Cache"},
 	{"about", "info", "About"},
@@ -245,6 +246,8 @@ func (s *Shell) preferences() {
 											s.libraryPrefsTab(p)
 										case "playback":
 											s.playbackTab(p)
+										case "connections":
+											s.connectionsTab(p)
 										case "history":
 											s.historyTab(p)
 										case "account":
