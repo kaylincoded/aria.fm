@@ -52,6 +52,16 @@ func (f *fixture) SetTheme(ref string) error {
 	return nil
 }
 
+func (f *fixture) SetCoverColor(on bool) error {
+	f.record("set-cover-color:" + map[bool]string{true: "on", false: "off"}[on])
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.UI.CoverColorOff = !on
+	return nil
+}
+
 func (f *fixture) SetAllowExplicit(on bool) error {
 	f.record("set-allow-explicit:" + map[bool]string{true: "on", false: "off"}[on])
 	if f.failSet {

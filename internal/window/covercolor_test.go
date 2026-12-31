@@ -1,0 +1,240 @@
+package window
+
+import (
+	"image"
+	"slices"
+	"image/color"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
+)
+
+// Every window test written before color from the cover (aria.fm-kw5t.1)
+// reads the theme's own palette while the fixture plays a song. Their
+// fixture stores the feature off, as a listener who turned it off would,
+// so each keeps its meaning; the tests below turn it on
+// (newTestShellCover). The fixture the app draws with -fixture keeps the
+// product's default, on.
+func init() { fixtureSettings.UI.CoverColorOff = true }
+
+// coverShell is a shell playing Pale Moonlight with color from the cover
+// on, its first fade played out.
+func coverShell(t *testing.T, w, h int) (*Shell, *ui.Tester, chan string) {
+	t.Helper()
+	s, tt, calls := newTestShellCover(t, w, h, false, true)
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	return s, tt, calls
+}
+
+// coverWanted is what the window should wear for the cover at url over
+// the theme's own palette, as the theme package makes it.
+func coverWanted(t *testing.T, s *Shell, url string) theme.Tokens {
+	t.Helper()
+	p := s.art.palette(url)
+	if p == nil {
+		t.Fatalf("no palette for %s", url)
+	}
+	k, ok := theme.CoverTokens(s.theme().base, coverOf(*p))
+	if !ok {
+		t.Fatalf("the cover at %s gives no palette", url)
+	}
+	return k
+}
+
+// playCoverTrack makes tr the song playing, as a state from the player would.
+func playCoverTrack(s *Shell, tt *ui.Tester, tr *types.Track) {
+	poke(s, func() {
+		s.st.apply(&types.PlaybackState{Item: tr, IsPlaying: true, ProgressMs: 1_000, RepeatState: "off"}, s.now)
+	})
+	settle(tt)
+}
+
+func coverURLOf(tr *types.Track) string { return artURL(tr.Album.Images, "small") }
+
+// The window wears the playing song's cover, and the next song's once it
+// plays: the accent, the ground and the wash all move.
+func TestCoverColorFollowsTheSong(t *testing.T) {
+	s, tt, _ := coverShell(t, 1280, 800)
+	pale := &fixtureSongs[3]
+	if want := coverWanted(t, s, coverURLOf(pale)); s.k != want {
+		t.Fatalf("playing %s the window wears %v as its accent, want %v", pale.Name, s.k.Primary, want.Primary)
+	}
+	if s.k.Primary == theme.AriaTokens.Primary || s.k.Background == theme.AriaTokens.Background {
+		t.Fatal("the window still wears the theme's own accent and ground")
+	}
+	if s.k.Wash == s.k.Background {
+		t.Error("the ground has no wash")
+	}
+	shot(t, tt, "cover-rose-1280")
+
+	// Sleeptalk's cover is blue.
+	next := &fixtureSongs[0]
+	playCoverTrack(s, tt, next)
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	want := coverWanted(t, s, coverURLOf(next))
+	if s.k != want {
+		t.Fatalf("after the song changed the accent is %v, want %v", s.k.Primary, want.Primary)
+	}
+	if !(want.Primary.B > want.Primary.R) {
+		t.Errorf("a blue cover's accent %v is not blue", want.Primary)
+	}
+	shot(t, tt, "cover-blue-1280")
+}
+
+// One clock, one curve: halfway through a change every token has moved by
+// the same eased share of its way, and the change ends on time, not
+// before.
+func TestCoverColorMovesOnOneClock(t *testing.T) {
+	s, tt, _ := coverShell(t, 1280, 800)
+	from := s.k
+	next := &fixtureSongs[0]
+	poke(s, func() {
+		s.st.apply(&types.PlaybackState{Item: next, IsPlaying: true, ProgressMs: 1_000, RepeatState: "off"}, s.now)
+	})
+	// The first frame after the change starts the fade.
+	tt.Frame()
+	start := testNow(tt)
+	to := coverWanted(t, s, coverURLOf(next))
+	share := func(a, b, c style.Color) []float64 {
+		var out []float64
+		for _, ch := range [][3]uint8{{a.R, b.R, c.R}, {a.G, b.G, c.G}, {a.B, b.B, c.B}} {
+			if d := float64(ch[2]) - float64(ch[0]); math.Abs(d) >= 24 {
+				out = append(out, (float64(ch[1])-float64(ch[0]))/d)
+			}
+		}
+		return out
+	}
+	// An eighth of the way in, where the curve is steep: a linear fade, an
+	// instant one or a token on a clock of its own all show here.
+	for testNow(tt).Sub(start) < coverFadeDur/8 {
+		tt.Frame()
+	}
+	p := float32(testNow(tt).Sub(start)) / float32(coverFadeDur)
+	// The fade's step reads the frame's clock, a frame either side of the
+	// test's reading.
+	frame := float32(16*time.Millisecond) / float32(coverFadeDur)
+	lo, hi := float64(coverFadeEase(p-2*frame)), float64(coverFadeEase(p+frame))
+	pairs := map[string][2]style.Color{
+		"background": {from.Background, to.Background},
+		"wash":       {from.Wash, to.Wash},
+		"card":       {from.Card, to.Card},
+		"primary":    {from.Primary, to.Primary},
+		"ring":       {from.Ring, to.Ring},
+	}
+	got := map[string]style.Color{"background": s.k.Background, "wash": s.k.Wash, "card": s.k.Card, "primary": s.k.Primary, "ring": s.k.Ring}
+	var shares []float64
+	for name, pr := range pairs {
+		for _, f := range share(pr[0], got[name], pr[1]) {
+			shares = append(shares, f)
+			if f < lo-0.03 || f > hi+0.03 {
+				t.Errorf("%s is %.2f of its way at %.1f%% of the fade; the curve puts every token at %.2f–%.2f", name, f, p*100, lo, hi)
+			}
+		}
+	}
+	if len(shares) < 3 {
+		t.Fatalf("only %d channels moved far enough to measure", len(shares))
+	}
+	if spread := slices.Max(shares) - slices.Min(shares); spread > 0.04 {
+		t.Errorf("the tokens are %.2f apart on their ways: they are not on one clock (%v)", spread, shares)
+	}
+	if s.k == to {
+		t.Fatal("the change was already over an eighth of the way in")
+	}
+	for testNow(tt).Sub(start) < coverFadeDur-50*time.Millisecond {
+		tt.Frame()
+	}
+	// The curve lands within a step of 8-bit color well before its end,
+	// so what ends on time is the fade itself.
+	if s.theme().fade == nil {
+		t.Error("the change ended early")
+	}
+	tt.Advance(100 * time.Millisecond)
+	settle(tt)
+	if s.k != to || s.theme().fade != nil {
+		t.Error("the change had not ended on time")
+	}
+}
+
+// The switch in Appearance turns it off and back to the theme's own accent
+// and ground, at once and kept, and on again.
+func TestCoverColorSwitchTurnsItOff(t *testing.T) {
+	s, tt, calls := coverShell(t, 1280, 800)
+	edit(s, tt, func() { s.prefs().tab = "appearance"; s.preferencesOpen = true })
+	settle(tt)
+	if !tt.HasText(coverColorTitle) {
+		t.Fatalf("no %q in Appearance: %q", coverColorTitle, tt.Texts())
+	}
+	shot(t, tt, "cover-prefs-1280")
+	drain(calls)
+	clickToggle(t, tt, 1280, coverColorTitle)
+	if got := next(t, calls); got != "set-cover-color:off" {
+		t.Fatalf("the switch called %q", got)
+	}
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	if s.k != s.theme().base {
+		t.Errorf("switched off, the window wears accent %v on %v, not the theme's %v on %v", s.k.Primary, s.k.Background, s.theme().base.Primary, s.theme().base.Background)
+	}
+	if !s.b.(*fixture).settings.UI.CoverColorOff {
+		t.Error("the setting was not kept")
+	}
+	clickToggle(t, tt, 1280, coverColorTitle)
+	if got := next(t, calls); got != "set-cover-color:on" {
+		t.Fatalf("the switch called %q", got)
+	}
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	if want := coverWanted(t, s, coverURLOf(&fixtureSongs[3])); s.k != want {
+		t.Error("switched on again, the window does not wear the cover")
+	}
+}
+
+// A listener who turned it off opens the app in the theme's colors.
+func TestCoverColorOffAtLaunch(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	if s.k != theme.AriaTokens {
+		t.Errorf("stored off, the window wears accent %v", s.k.Primary)
+	}
+}
+
+// A gray cover has no color to give: the theme's own accent and ground.
+func TestCoverColorLeavesAGrayCoverToTheTheme(t *testing.T) {
+	s, tt, _ := coverShell(t, 1280, 800)
+	const url = "fixture:cover:gray"
+	poke(s, func() { s.art.putImage(url, grayCover()) })
+	gray := fixtureSongs[0]
+	gray.Album.Images = []types.Image{{URL: url}}
+	playCoverTrack(s, tt, &gray)
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	if s.k != theme.AriaTokens {
+		t.Errorf("a gray cover tinted the window: accent %v on %v", s.k.Primary, s.k.Background)
+	}
+	shot(t, tt, "cover-gray-1280")
+}
+
+// grayCover is a cover with no color: a gray ramp with a pale disc.
+func grayCover() image.Image {
+	const n = 160
+	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		for x := range n {
+			v := uint8(30 + 90*y/n)
+			if math.Hypot(float64(x-n/2), float64(y)-n*0.4) < 26 {
+				v = 230
+			}
+			img.Set(x, y, color.RGBA{v, v, v + 2, 255})
+		}
+	}
+	return img
+}

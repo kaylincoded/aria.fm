@@ -210,13 +210,16 @@ type themeEngine struct {
 	// like nothing is selected.
 	fallback string
 	booted   bool
+	// base is the theme's own palette, before color from the cover tints
+	// it (covercolor.go): what the window wears with the feature off.
+	base theme.Tokens
 	// stopOmarchy ends the desktop follower; nil when it is not running.
 	stopOmarchy chan struct{}
 }
 
 func (s *Shell) theme() *themeEngine {
 	return featureState(s, "theme", func() *themeEngine {
-		return &themeEngine{ref: nativeTheme, mode: "dark"}
+		return &themeEngine{ref: nativeTheme, mode: "dark", base: theme.AriaTokens}
 	})
 }
 
@@ -228,7 +231,8 @@ func (s *Shell) applyTheme(ref string) {
 	t := s.theme()
 	r := resolveTheme(ref, t.ctx)
 	t.ref, t.mode, t.fallback = ref, r.application.mode, r.fallbackReason
-	s.k = r.application.k
+	t.base = r.application.k
+	s.k = s.withCover(t.base)
 	s.followDesktop(ref == "omarchy")
 }
 
@@ -286,6 +290,7 @@ func (s *Shell) bootTheme() {
 		}
 		cfg, _ := settingsLoad()
 		t.booted = true
+		s.cover().off = cfg.UI.CoverColorOff
 		s.applyTheme(cfg.UI.Theme)
 		if !mounting {
 			s.touch()
