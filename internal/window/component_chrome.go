@@ -29,6 +29,21 @@ func (s *Shell) sidebar(rail func() bool, drawer bool) {
 	})
 }
 
+// sidebarRows is what the sidebar's three rows and its whole footer take
+// below the brand band.
+const sidebarRows = 252
+
+// roomForDiagnostics is whether the sidebar is tall enough for the footer's
+// readouts below every row. Shorter, they go first: the rows, Sign out and
+// Preferences are what the sidebar is for (aria.fm-305e).
+func (s *Shell) roomForDiagnostics() bool {
+	band := float32(bandH)
+	if s.lightsOn {
+		band = titleBandH
+	}
+	return s.winH-s.barTop() >= band+sidebarRows
+}
+
 // sidebarIn is what the sidebar holds, as a rail or with its labels.
 func (s *Shell) sidebarIn(rail, drawer bool) {
 	k := &s.k
@@ -97,7 +112,9 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 		}
 	})
 
-	nav := ui.Column().Style(style.Grow(1), style.Padding(12, 0, 12, 0), style.Gap(2))
+	// In a short window the rows scroll rather than run under the footer
+	// (aria.fm-305e).
+	nav := ui.ScrollView().Key("nav").Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Padding(12, 0, 12, 0), style.Gap(2))
 	if rail {
 		nav.Style(style.PaddingX(6))
 	} else {
@@ -129,14 +146,14 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 		})
 	})
 
-	foot := ui.Column().Style(style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0))
+	foot := ui.Column().Style(style.NoShrink(true), style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0))
 	if rail {
 		foot.Style(style.PaddingX(8), style.Align(style.Center))
 	} else {
 		foot.Style(style.PaddingX(16))
 	}
 	foot.Children(func() {
-		if !rail {
+		diagnostics := func() {
 			diag := func(t func() string, a float32) {
 				text10.on(ui.Text(s.text(func() string { return strings.ToUpper(t()) }))).Style(style.Font(fontMono)).
 					Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, a) })), style.SingleLine(true))
@@ -153,6 +170,9 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 			})
 			text10.on(ui.Text(s.text(func() string { return "v" + strings.TrimPrefix(s.acct.version, "v") }))).Style(style.Font(fontMono)).
 				Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })))
+		}
+		if !rail {
+			ui.Show(s.when(s.roomForDiagnostics), diagnostics)
 		}
 		// One element, a column in the rail: a row built first and
 		// then replaced stayed in the footer, empty, and the footer's

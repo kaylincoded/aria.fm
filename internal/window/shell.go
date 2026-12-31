@@ -143,12 +143,13 @@ func (s *Shell) view() {
 	if viewMade != nil {
 		viewMade(s)
 	}
-	// The window's width is Shell state: what branches on it follows it
+	// The window's size is Shell state: what branches on it follows it
 	// through the revision (PORTING.md, aria.fm-gt8g).
 	size := c.Size()
-	s.winW = ui.Untrack(func() float32 { return size.Get().Width })
-	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
-		s.winW = w
+	at := ui.Untrack(size.Get)
+	s.winW, s.winH = at.Width, at.Height
+	ui.Watch(size.Get, func(at, _ ui.Size) {
+		s.winW, s.winH = at.Width, at.Height
 		s.touch()
 	})
 	// The stored theme is the app's, whoever is signed in: it is applied
