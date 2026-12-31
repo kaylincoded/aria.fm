@@ -2,8 +2,10 @@ package librespot
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // The credential and discovery calls, driven against stub fn pointers rather
@@ -127,5 +129,70 @@ func TestDiscoveryStopToleratesNotRunning(t *testing.T) {
 	s, _ := stubSession(ffiErrInternal)
 	if err := s.DiscoveryStop(); err == nil {
 		t.Error("an internal failure mapped to nil")
+	}
+}
+
+// Queue editing against stub fn pointers (aria.fm-0hrx.9): what the app
+// rolls an edit back on is these mappings.
+
+func TestQueueEditWithoutTheSymbolsSaysSo(t *testing.T) {
+	s := &Session{r: &raw{}} // a cdylib older than queue editing
+	if s.CanEditQueue() {
+		t.Fatal("CanEditQueue with no symbols")
+	}
+	if _, err := s.QueuedTracks(); !errors.Is(err, ErrQueueEditUnsupported) {
+		t.Fatalf("QueuedTracks: %v", err)
+	}
+	if err := s.SetQueue(nil); !errors.Is(err, ErrQueueEditUnsupported) {
+		t.Fatalf("SetQueue: %v", err)
+	}
+}
+
+func TestQueuedTracksReadsUidAndUriPerLine(t *testing.T) {
+	text := "q1\tx:track:a\nq7\tx:episode:b\nbroken\n\tx:track:c"
+	s := &Session{r: &raw{
+		queuedTracks: func(buf unsafe.Pointer, capacity uint64, outLen unsafe.Pointer) int32 {
+			n := copy(unsafe.Slice((*byte)(buf), capacity), text)
+			*(*uint64)(outLen) = uint64(n)
+			return ffiOK
+		},
+		setQueue: func(string) int32 { return ffiOK },
+	}}
+	if !s.CanEditQueue() {
+		t.Fatal("CanEditQueue with both symbols")
+	}
+	got, err := s.QueuedTracks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []QueuedTrack{{"q1", "x:track:a"}, {"q7", "x:episode:b"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestSetQueueSendsOneEntryALineAndMapsCodes(t *testing.T) {
+	var sent string
+	code := int32(ffiOK)
+	s := &Session{r: &raw{setQueue: func(e string) int32 { sent = e; return code }}}
+	if err := s.SetQueue([]string{"q3", "x:track:a", "q1"}); err != nil {
+		t.Fatal(err)
+	}
+	if sent != "q3\nx:track:a\nq1" {
+		t.Fatalf("sent %q", sent)
+	}
+	if err := s.SetQueue(nil); err != nil || sent != "" {
+		t.Fatalf("clear: %v, sent %q", err, sent)
+	}
+	if err := s.SetQueue([]string{"q1\nq2"}); err == nil {
+		t.Fatal("an entry holding a newline went through")
+	}
+	code = ffiErrNotInitialized
+	if err := s.SetQueue([]string{"q1"}); !errors.Is(err, ErrSessionNotReady) {
+		t.Fatalf("not initialized: %v", err)
+	}
+	code = ffiErrInvalidArg
+	if err := s.SetQueue([]string{"q1"}); err == nil {
+		t.Fatal("a refused edit reported success")
 	}
 }
