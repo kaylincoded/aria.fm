@@ -40,7 +40,7 @@ func TestLightPagesSheet(t *testing.T) {
 				shot(t, tt, name("stats"))
 				onShell(s, tt, func() { s.nav.reset("search") })
 				settle(tt)
-				typeSearch(tt, "da", searchDebounce)
+				typeSearch(tt, "night", searchDebounce)
 				tt.Advance(time.Second)
 				settle(tt)
 				shot(t, tt, name("search"))
