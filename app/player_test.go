@@ -1,10 +1,12 @@
 package app
 
 import (
+	"errors"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"aria.fm/internal/librespot"
 )
@@ -252,6 +254,13 @@ func (f *fakePlayer) SendCommand(device string, command map[string]any) error {
 	return nil
 }
 func (f *fakePlayer) AuthedGet(string) ([]byte, error) { return nil, nil }
+
+// CanAuthedRequest is an engine without signed requests unless a test
+// embeds fakePlayer in one that has them (session_search_test.go).
+func (f *fakePlayer) CanAuthedRequest() bool { return false }
+func (f *fakePlayer) AuthedRequest(string, string, map[string]string, []byte) (int, []byte, time.Duration, error) {
+	return 0, nil, 0, errors.New("fakePlayer: no signed requests")
+}
 
 // creditsJSON is the raw spclient body a test wants returned; creditsErr
 // drives the failure path (aria.fm-mtcj).
