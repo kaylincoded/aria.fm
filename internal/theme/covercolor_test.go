@@ -301,9 +301,12 @@ func TestACoverShowsOnTheLightPage(t *testing.T) {
 				t.Errorf("%s/%s: no palette", c.name, what)
 				continue
 			}
-			page, wash := 0.02, 0.05
+			// The page moves little, as the dark one does
+			// (TestTheLightPageTintsNoMoreThanTheDark); the wash is where
+			// the cover shows.
+			page, wash := 0.008, 0.04
 			if what == "dusty" {
-				page, wash = 0.012, 0.035
+				page, wash = 0.005, 0.022
 			}
 			if d := apart(k.Background, AriaLightTokens.Background); d < page {
 				t.Errorf("%s/%s: the page %s is %.3f from the untinted one", c.name, what, hexOfColor(k.Background), d)
@@ -334,6 +337,72 @@ func TestTheLightTintsKeepTheirHue(t *testing.T) {
 			if d > 8 {
 				t.Errorf("cover hue %.0f: the %s %s is hue %.0f, want %.0f", mean, name, hexOfColor(got), o.H, want)
 			}
+		}
+	}
+}
+
+// labOf is a color in CIELAB, whose distances are close to what the eye
+// makes of a difference near black and near white alike, where OKLab's
+// overstate the dark end.
+func labOf(c style.Color) [3]float64 {
+	lin := func(v uint8) float64 {
+		x := float64(v) / 255
+		if x <= 0.04045 {
+			return x / 12.92
+		}
+		return math.Pow((x+0.055)/1.055, 2.4)
+	}
+	f := func(v float64) float64 {
+		if v > 0.008856 {
+			return math.Cbrt(v)
+		}
+		return 7.787*v + 16.0/116
+	}
+	r, g, b := lin(c.R), lin(c.G), lin(c.B)
+	x, y, z := f((0.4124*r+0.3576*g+0.1805*b)/0.9505), f(0.2126*r+0.7152*g+0.0722*b), f((0.0193*r+0.1192*g+0.9505*b)/1.089)
+	return [3]float64{116*y - 16, 500 * (x - y), 200 * (y - z)}
+}
+
+func deltaE(a, b style.Color) float64 {
+	x, y := labOf(a), labOf(b)
+	return math.Sqrt((x[0]-y[0])*(x[0]-y[0]) + (x[1]-y[1])*(x[1]-y[1]) + (x[2]-y[2])*(x[2]-y[2]))
+}
+
+// The two themes wear a cover to the same degree. The first light tint moved
+// the page and the sidebar five times as far from neutral as the dark
+// theme's under the same cover, and the whole window read as painted
+// (aria.fm-kw5t.7, seen live).
+func TestTheLightPageTintsNoMoreThanTheDark(t *testing.T) {
+	for _, m := range []struct{ name, mean, vibrant, light string }{
+		{"red", "#7d0103", "#d01010", "#e06060"}, {"orange", "#fe5e12", "#fe5e12", "#ffb080"},
+		{"green", "#afdaa3", "#3cc060", "#a0e0a0"}, {"blue", "#89b3f5", "#89b3f5", "#c0d8ff"},
+		{"purple", "#c9a1f0", "#c060f0", "#e0c0ff"}, {"dark", "#30201a", "#a04020", "#d0a080"},
+		{"deep green", "#3f6b52", "#30b070", "#a0d8b0"},
+	} {
+		c := Cover{Base: ParseHex("#101512"), Mean: ParseHex(m.mean), Vibrant: ParseHex(m.vibrant), Light: ParseHex(m.light)}
+		d, okD := CoverTokens(AriaTokens, c)
+		l, okL := CoverTokens(AriaLightTokens, c)
+		if !okD || !okL {
+			t.Fatalf("%s: no palette", m.name)
+		}
+		// The frame is the most a dark theme's flat surfaces move; its page
+		// is near black, where hardly any color shows.
+		most := deltaE(d.Chrome, AriaTokens.Chrome) + 2.5
+		for name, got := range map[string]float64{
+			"page": deltaE(l.Background, AriaLightTokens.Background), "frame": deltaE(l.Chrome, AriaLightTokens.Chrome),
+		} {
+			if got > most {
+				t.Errorf("%s: the light %s moves %.1f, the dark frame %.1f", m.name, name, got, most-2.5)
+			}
+		}
+		if got, dark := deltaE(l.Wash, AriaLightTokens.Wash), deltaE(d.Wash, AriaTokens.Wash); got > dark {
+			t.Errorf("%s: the light wash moves %.1f, the dark one %.1f", m.name, got, dark)
+		}
+		if testing.Verbose() {
+			t.Logf("%-10s dark page %4.1f frame %4.1f wash %4.1f glow %4.1f | light page %4.1f frame %4.1f wash %4.1f glow %4.1f  %s %s %s", m.name,
+				deltaE(d.Background, AriaTokens.Background), deltaE(d.Chrome, AriaTokens.Chrome), deltaE(d.Wash, AriaTokens.Wash), deltaE(d.Glow, AriaTokens.Glow),
+				deltaE(l.Background, AriaLightTokens.Background), deltaE(l.Chrome, AriaLightTokens.Chrome), deltaE(l.Wash, AriaLightTokens.Wash), deltaE(l.Glow, AriaLightTokens.Glow),
+				hexOfColor(l.Background), hexOfColor(l.Chrome), hexOfColor(l.Wash))
 		}
 	}
 }

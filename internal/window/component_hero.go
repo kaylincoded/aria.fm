@@ -231,7 +231,7 @@ func (s *Shell) heroBackdrop(r func() route) {
 
 // heroPose is how a light ground's hero stands behind the page of route key:
 // how far across its print is whole, and how far the page's scroll has
-// settled the photo into it (drawHero).
+// settled the photo into it (heroMasks).
 func (s *Shell) heroPose(key string) (hold, settled float32) {
 	seat := s.hero().seats[key]
 	hold = 1
@@ -314,7 +314,6 @@ func (s *Shell) heroMedia(src string, routeKey func() string) {
 		ui.Effect(func() {
 			bmp()
 			print()
-			stands()
 			slot.Repaint()
 		})
 		// object-cover at object-position center 20%, which ui.Cover
@@ -325,16 +324,38 @@ func (s *Shell) heroMedia(src string, routeKey func() string) {
 			if b == nil {
 				return
 			}
+			opts := ui.ImageOptions{Tint: style.RGBA(255, 255, 255, photoOpacity)}
 			if s.lightGround() {
-				if pr := ui.Untrack(print); pr != nil {
-					at := ui.Untrack(stands)
-					drawHero(p, r, b, pr, keyPaper(k), at.hold, at.settled)
+				if ui.Untrack(print) == nil {
+					return
 				}
-				return
+				opts = ui.ImageOptions{}
 			}
 			iw, ih := b.Size()
 			p.Clip(r, 0, func() {
-				p.ImageRegion(b, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), ui.ImageOptions{Tint: style.RGBA(255, 255, 255, photoOpacity)})
+				p.ImageRegion(b, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), opts)
+			})
+		})
+		// On a light ground the print goes over the photo in two coats, each
+		// masked to where it covers (heroMasks).
+		slot.Children(func() {
+			coat := func(key string) ui.Element {
+				c := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+				ui.Effect(func() { print(); c.Repaint() })
+				ui.Watch(bind(s, func() style.Color { return k.Background }), func(style.Color, style.Color) { c.Repaint() })
+				c.Draw(func(p *ui.Painter, r ui.Rect) {
+					if pr := ui.Untrack(print); pr != nil && ui.Untrack(bmp) != nil {
+						drawHeroPrint(p, r, pr, keyPaper(k))
+					}
+				})
+				return c
+			}
+			across, down := coat("across"), coat("down")
+			ui.Effect(func() {
+				at := stands()
+				a, d := heroMasks(at.hold, at.settled)
+				across.Mask(a)
+				down.Mask(d)
 			})
 		})
 		if photoBlur > 0 {

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"aria.fm/internal/imgproxy"
-	"aria.fm/internal/theme"
 )
 
 // TestHeroPhotosSheet writes the artist and album pages over real photos,
@@ -31,15 +30,15 @@ func TestHeroPhotosSheet(t *testing.T) {
 		t.Fatalf("no .jpg in %s: %v", dir, err)
 	}
 	only := os.Getenv("ARIA_LIGHT_ONLY")
-	for _, e := range theme.Catalog {
-		slug := e.Doc.Slug
+	for _, ref := range themeChoices(resolveContext{}) {
+		slug, mode := strings.TrimPrefix(ref.ref, "builtin:"), ref.mode
 		if only != "" && !strings.Contains(","+only+",", ","+slug+",") ||
-			only == "" && e.Doc.Mode != "light" && slug != "catppuccin-mocha" {
+			only == "" && mode != "light" && slug != "catppuccin-mocha" {
 			continue
 		}
 		for _, sz := range []struct{ w, h int }{{940, 710}, {420, 800}} {
 			s, tt, _ := newTestShell(t, sz.w, sz.h, false)
-			edit(s, tt, func() { s.applyTheme("builtin:" + slug) })
+			edit(s, tt, func() { s.applyTheme(ref.ref) })
 			settle(tt)
 			for _, f := range files {
 				data, err := os.ReadFile(f)
@@ -91,5 +90,51 @@ func TestHeroPhotosSheet(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The print leaves a header by an even slope to the photo's own color at the
+// far edge. Two ways it did not (aria.fm-4vgw.4): laid in 3px strips a black
+// photo showed fine vertical lines, and as a mask of more stops than MyGo
+// draws the slope ended halfway and the far side stayed washed out.
+func TestLightHeroPrintFadesEvenly(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	black := image.NewRGBA(image.Rect(0, 0, 640, 640))
+	for i := range black.Pix {
+		black.Pix[i] = 20
+		if i%4 == 3 {
+			black.Pix[i] = 255
+		}
+	}
+	edit(s, tt, func() { s.applyTheme(nativeLightTheme) })
+	poke(s, func() {
+		delete(s.art.m, "print:"+fixtureHeroURL)
+		s.art.putImage(fixtureHeroURL, black)
+	})
+	edit(s, tt, func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
+	tt.Advance(2 * time.Second)
+	settle(tt)
+	shot(t, tt, "hero-black-fade-1280")
+	img := tt.Image()
+	// A row over the header's text, across the page right of the sidebar.
+	b := img.Bounds()
+	y := int(58 * float32(b.Dy()) / 800)
+	at := func(x int) int { return int(img.RGBAAt(x*b.Dx()/1280, y).G) }
+	if far, near := at(1270), at(240); far > 50 || near < 150 {
+		t.Errorf("the photo is %d at the far edge and %d by the sidebar; want near its own 20 and a light print", far, near)
+	}
+	steps, wide := 0, 0
+	for x := 241; x < 1270; x++ {
+		switch d := at(x-1) - at(x); {
+		case d < 0:
+			t.Fatalf("the slope turns back at %d: %d to %d", x, at(x-1), at(x))
+		case d > 1:
+			wide++
+		case d > 0:
+			steps++
+		}
+	}
+	if wide > 0 || steps < 60 {
+		t.Errorf("the slope has %d steps of more than one level and %d small ones; want none and at least 60", wide, steps)
 	}
 }

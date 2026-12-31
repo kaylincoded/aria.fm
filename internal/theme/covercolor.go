@@ -41,16 +41,18 @@ const (
 	// can carry a hue at all: pure black has none to give.
 	coverGroundFloor = 0.16
 	// The ground's chroma: enough to name the cover's hue, not enough to
-	// color the text over it. A light ground needs more to show any: at
-	// 0.018 a red cover's page was white to the eye (aria.fm-kw5t.7).
-	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.045
+	// color the text over it. A light ground takes less than a dark one:
+	// the same chroma reads several times stronger near white than near
+	// black, and a page lit in the cover's color is far louder than a dark
+	// one tinted with it (aria.fm-kw5t.7).
+	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.014
 	// coverGroundLight is how light a light ground is while it carries a
 	// hue: white has none to give either.
-	coverGroundLight = 0.938
+	coverGroundLight = 0.955
 	// The wash's far end sits this much lighter (darker on a light ground)
 	// than the ground, at this chroma, toward the accent's hue.
 	coverWashLift                             = 0.05
-	coverWashChromaDark, coverWashChromaLight = 0.06, 0.075
+	coverWashChromaDark, coverWashChromaLight = 0.06, 0.042
 	// coverAccentChroma caps the accent: past it a neon cover's accent
 	// shouts over the whole window.
 	coverAccentChroma = 0.17
@@ -66,7 +68,7 @@ const (
 	// The glow's step above the wash on a dark ground, and its chroma:
 	// enough to read as the cover's color, short of a poster.
 	coverGlowLift                             = 0.07
-	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.09
+	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.055
 	// coverRoomSat is how far past the cover's own saturation (chroma over
 	// lightness) the room may go: a little, so a soft cover still names its
 	// color on a dark ground (coverRoomColor).
@@ -83,7 +85,7 @@ const (
 	coverVividChroma = 0.13
 	// coverRoomMinStrength keeps a cover with any color from vanishing
 	// into the theme entirely; near white it takes more to be seen.
-	coverRoomMinStrength, coverRoomMinStrengthLight = 0.2, 0.45
+	coverRoomMinStrength, coverRoomMinStrengthLight = 0.2, 0.4
 	// coverBrandLight is what the rose keeps on a light page's surfaces, as
 	// a mark and a control's fill: WCAG 1.4.11's 3:1. As text the page has
 	// its ink (PrimaryInk), held to AA.

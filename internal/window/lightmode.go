@@ -2,7 +2,6 @@ package window
 
 import (
 	"image"
-	"math"
 	"slices"
 
 	"github.com/egoist/mygo/style"
@@ -155,53 +154,41 @@ func smooth(f float32) float32 {
 	return f * f * (3 - 2*f)
 }
 
-// drawHero paints the photo and its print over it in r, both cropped as the
-// hero is. hold is how far across the header's text runs (heroHold) and
-// settled how far the page is scrolled past showing the photo. The painter
-// has no gradient mask, so the print goes over in strips a few pixels wide,
-// each at one strength: once across, and once down for what that left.
-// paper tints the print (keyPaper).
-func drawHero(p *ui.Painter, r ui.Rect, photo, print *ui.Bitmap, paper style.Color, hold, settled float32) {
-	place := func(b *ui.Bitmap) ui.Rect {
-		w, h := b.Size()
-		return coverAnchored(r, w, h, 0.2)
-	}
-	at := place(print)
-	pass := func(clip ui.Rect, a float32) {
-		if a <= 0 {
-			return
-		}
-		p.Clip(clip, 0, func() {
-			p.ImageRegion(print, ui.Rect{}, at, ui.ImageOptions{Tint: theme.WithAlpha(paper, a)})
-		})
-	}
+// drawHeroPrint paints the print in r, cropped as the photo under it is and
+// tinted with paper (keyPaper).
+func drawHeroPrint(p *ui.Painter, r ui.Rect, print *ui.Bitmap, paper style.Color) {
+	w, h := print.Size()
 	p.Clip(r, 0, func() {
-		if hold >= 1 || settled >= 1 {
-			pass(r, 1)
-			return
-		}
-		p.ImageRegion(photo, ui.Rect{}, place(photo), ui.ImageOptions{})
-		// The strips' edges are whole pixels, or they show as hairlines.
-		px := 1 / max(p.Scale(), 0.5)
-		snap := func(v float32) float32 { return float32(math.Round(float64(v/px))) * px }
-		pass(ui.Rect{X: r.X, Y: r.Y, W: snap(r.X+hold*r.W) - r.X, H: r.H}, 1)
-		// Narrow ones: over a black photo a wider step shows as a stripe.
-		const strip = 3
-		n := max(1, int((1-hold)*r.W/strip))
-		for i := range n {
-			lo, hi := float32(i)/float32(n), float32(i+1)/float32(n)
-			x0, x1 := snap(r.X+(hold+(1-hold)*lo)*r.W), snap(r.X+(hold+(1-hold)*hi)*r.W)
-			pass(ui.Rect{X: x0, Y: r.Y, W: x1 - x0, H: r.H}, heroAcross(hold, hold+(1-hold)*(lo+hi)/2))
-		}
-		x := snap(r.X + hold*r.W)
-		n = max(1, int(r.H/strip))
-		for i := range n {
-			lo, hi := float32(i)/float32(n), float32(i+1)/float32(n)
-			y0, y1 := snap(r.Y+lo*r.H), snap(r.Y+hi*r.H)
-			pass(ui.Rect{X: x, Y: y0, W: r.X + r.W - x, H: y1 - y0}, 1-(1-heroDown((lo+hi)/2))*(1-settled))
-		}
+		p.ImageRegion(print, ui.Rect{}, coverAnchored(r, w, h, 0.2), ui.ImageOptions{Tint: paper})
 	})
 }
+
+// heroMasks are what shows of the print's two coats over the photo: hold is
+// how far across the header's text runs (heroHold) and settled how far the
+// page is scrolled past showing the photo. One coat goes across, the other
+// down over what the first left. As masks they run pixel by pixel; laid in
+// strips a few pixels wide, a black photo showed them as fine vertical lines
+// (aria.fm-4vgw.4, seen live).
+func heroMasks(hold, settled float32) (across, down ui.Mask) {
+	// The curve's samples lie where it bends, from lo to hi, and it is flat
+	// outside them. A gradient holds 32 stops and drops the rest without a
+	// word: 48 left the far half of the photo washed out.
+	ramp := func(angle, lo, hi float32, a func(float32) float32) ui.Mask {
+		const n = heroMaskStops
+		stops := make([]ui.GradientStop, n)
+		for i := range stops {
+			at := lo + (hi-lo)*float32(i)/(n-1)
+			stops[i] = ui.GradientStop{Color: style.RGBA(0, 0, 0, a(at)), At: at}
+		}
+		return ui.Mask{Image: ui.LinearGradient{Angle: angle, Stops: stops}}
+	}
+	return ramp(90, hold, hold+(1-hold)*0.8, func(x float32) float32 { return heroAcross(hold, x) }),
+		ramp(180, 0.25, 0.65, func(y float32) float32 { return 1 - (1-heroDown(y))*(1-settled) })
+}
+
+// heroMaskStops is how many samples of its curve a mask takes, under MyGo's
+// cap of 32 to a gradient.
+const heroMaskStops = 25
 
 // heroForeground is a light theme's text over a photo: its own, deepened
 // until it stands at heroInkOn on the bare ground. A theme with soft gray
