@@ -94,6 +94,7 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	k.Destructive, k.DestructiveFg, k.Warning = base.Destructive, base.DestructiveFg, base.Warning
 	k.Mark, k.MarkDot = base.Mark, base.MarkDot
 
+	vib = goldNotOlive(vib, light)
 	k.Wash = coverWash(k, gL, light, vib.H)
 	accent, fg, hover, ok := coverAccent(k, vib, light)
 	if !ok {
@@ -119,6 +120,45 @@ func muddyDamp(hue float64) float64 {
 		return 1 - (1-keep)*((hi+edge)-hue)/edge
 	}
 	return keep
+}
+
+// goldNotOlive keeps a yellow or olive cover's accent from reading as
+// acid (aria.fm-4vgw). Yellow is only yellow when it is very light: at the
+// middle lightness an accent takes on a dark ground it is chartreuse, and
+// on a light ground, where the accent must be dark, olive drab. So the
+// yellows (OKLCH 94 to 108 degrees, easing out to 84 and 120) turn most of
+// the way to gold, as a cover in those colors reads warm to the eye, and on
+// a dark ground what is still yellow after the turn is lifted and softened
+// to a butter. A true chartreuse, past 120, keeps its green; the edges of
+// both bands ease, so neighboring covers do not jump.
+func goldNotOlive(v oklch, light bool) oklch {
+	if s := easedBand(v.H, 84, 94, 108, 120); s > 0 {
+		v.H += (goldHue - v.H) * s * 0.8
+	}
+	if !light {
+		if y := easedBand(v.H, 86, 96, 118, 130); y > 0 {
+			v.L = max(v.L, 0.68+0.18*y)
+			v.C *= 1 - 0.15*y
+		}
+	}
+	return v
+}
+
+// goldHue is the OKLCH hue the yellows turn toward: a deep gold, short of
+// amber.
+const goldHue = 78.0
+
+// easedBand is 1 inside [b, c], 0 outside (a, d), and linear between.
+func easedBand(h, a, b, c, d float64) float64 {
+	switch {
+	case h <= a || h >= d:
+		return 0
+	case h < b:
+		return (h - a) / (b - a)
+	case h > c:
+		return (d - h) / (d - c)
+	}
+	return 1
 }
 
 // coverHue is the cover's color: the most chromatic of its swatches,

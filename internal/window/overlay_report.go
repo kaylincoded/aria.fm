@@ -299,7 +299,7 @@ func (s *Shell) reportOverlay() {
 				// The scrim and the centered dialog, as Preferences draws them.
 				scrim := ui.ButtonBase().Key("report-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
 					Label("Close the report").TabStop(false) // the pointer's; Escape is the keyboard's
-				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				backdropBlur(scrim, 8, s.modalScrim(0.75), 0)
 				scrim.OnClick(s.act(s.closeReport))
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
 					if f.view != "" {

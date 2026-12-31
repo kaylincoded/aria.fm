@@ -62,7 +62,7 @@ func (s *Shell) whatsNewModal() {
 			return
 		}
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+		backdropBlur(backdrop, 8, s.modalScrim(0.75), 0)
 		// Height is bounded too: notes can be any length, and in a short
 		// window the centered modal would clip at both ends.
 		s.body(panel).Style(style.Width(440), style.MaxWidth(bind(s, func() float32 { return 0.9 * s.winW })),

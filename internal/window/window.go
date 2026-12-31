@@ -1,6 +1,7 @@
 package window
 
 import (
+	"fmt"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
@@ -88,7 +89,8 @@ func keepRunningWithoutWindows(goos string, app appLifecycle, f *Front) {
 	})
 }
 
-// newMainWindow is electron/main.js's createWindow: 1280×800 on black,
+// newMainWindow is electron/main.js's createWindow: 1280×800 on the
+// theme's ground (black for aria.fm's own, aria.fm-4vgw.1),
 // and on macOS no title bar, the traffic lights over the content
 // (darwin.go). The 360×480 minimum is the native app's own.
 func newMainWindow(s *Shell) *mygo.Window {
@@ -98,7 +100,7 @@ func newMainWindow(s *Shell) *mygo.Window {
 		Height:          800,
 		MinWidth:        360,
 		MinHeight:       480,
-		BackgroundColor: "#000000",
+		BackgroundColor: windowGround(s),
 		// Hidden and inset on macOS, as the Electron shell's
 		// titleBarStyle "hiddenInset" was: no title bar, the traffic
 		// lights over the content (darwin.go).
@@ -111,4 +113,11 @@ func newMainWindow(s *Shell) *mygo.Window {
 	s.windowOpening = true
 	s.clip = systemClipboard{}
 	return w
+}
+
+// windowGround is the color the window is made on, before its first frame
+// paints: the theme the shell starts in (aria.fm-4vgw.1).
+func windowGround(s *Shell) string {
+	c := s.k.Background
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }

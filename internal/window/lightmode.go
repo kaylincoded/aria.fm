@@ -61,3 +61,23 @@ const (
 	// A hair over 4.5, for the 8-bit rounding of the drawn gradient.
 	heroScrimLightAA = 4.6
 )
+
+// modalScrim is the tint behind a dialog, at alpha a of the theme's scrim:
+// the TSX's bg-black/75 and its kin on a dark ground. On a light one that
+// much black turns the page near-charcoal and reads as dirt around the
+// dialog, so it takes lightScrimShare of it, which still dims the page
+// well past the dialog's own ground (aria.fm-4vgw). A binding, so a theme
+// picked while Preferences is open re-tints it.
+func (s *Shell) modalScrim(a float32) func() style.Color {
+	k := &s.k
+	return s.color(func() style.Color {
+		if s.lightGround() {
+			return theme.WithAlpha(k.Scrim, a*lightScrimShare)
+		}
+		return theme.WithAlpha(k.Scrim, a)
+	})
+}
+
+// lightScrimShare is how much of a dialog's scrim a light ground wears:
+// black/75 becomes black/40, the dim light-mode dialogs commonly use.
+const lightScrimShare = 0.533
