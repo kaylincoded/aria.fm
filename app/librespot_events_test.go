@@ -49,8 +49,9 @@ func TestLibrespotEventNames(t *testing.T) {
 // evidence anyone would have.
 func TestLibrespotEventUnknownHasNoName(t *testing.T) {
 	// Every tag the pinned FFI defines is bound (2 and 4 are discovery,
-	// aria.fm-d15g), so these are tags no version emits.
-	for _, e := range []int{0, 18, 42, -1, 1000} {
+	// aria.fm-d15g), so these are tags no version emits. 18 was one until it
+	// became KEY_LEARNED (aria.fm-dpa4.9); 20 is the next free one.
+	for _, e := range []int{0, 20, 42, -1, 1000} {
 		if got := librespotEventName(e); got != "" {
 			t.Errorf("librespotEventName(%d) = %q, want \"\"", e, got)
 		}
@@ -117,6 +118,8 @@ func allLibrespotEvents() []int {
 		librespot.EventSessionDisconnected,
 		librespot.EventPlayerPaused,
 		librespot.EventPlayerPlaying,
+		keyLearned,
+		keyForgotten,
 		librespot.EventPlayerStopped,
 		librespot.EventPlayerEndOfTrack,
 		librespot.EventPlayerUnavailable,

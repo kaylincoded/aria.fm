@@ -50,6 +50,10 @@ func librespotEventName(eventType int) string {
 		return "player:track-changed"
 	case librespot.EventPlayerOther:
 		return "player:other"
+	case keyLearned:
+		return "player:key-learned"
+	case keyForgotten:
+		return "player:key-forgotten"
 	case librespot.EventError:
 		return "connect:error"
 	default:
@@ -81,6 +85,10 @@ func credentialBearing(eventType int) bool {
 func safePayload(eventType int, payload string) string {
 	if librespotEventName(eventType) == "" {
 		return fmt.Sprintf("<unknown event: %d byte(s) withheld>", len(payload))
+	}
+	if eventType == keyLearned {
+		// The key itself (audio_keys.go); onEngineEvent keeps it from here.
+		return fmt.Sprintf("<audio key: %d byte(s) withheld>", len(payload))
 	}
 	if !credentialBearing(eventType) {
 		return payload

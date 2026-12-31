@@ -132,6 +132,7 @@ func (a *App) openConsent(u string) error {
 // launch and any credential that is missing or refused.
 func (a *App) startSessionAsync() {
 	a.setSessionState(SessionConnecting, 0, 0)
+	a.seedAudioKeys()
 
 	credentials := a.storedSessionCredentials()
 
@@ -366,6 +367,8 @@ func (a *App) SignOut() error {
 			sessionLog.Warn("SignOut: librespot.Stop", "err", err)
 		}
 	}
+	// Kept audio keys leave with the account (aria.fm-dpa4.9).
+	a.clearAudioKeys()
 
 	// An App built without a provider (tests, tools) signs out its grants
 	// directly.

@@ -571,6 +571,26 @@ func (s *Session) KeysHeld() bool {
 	return s.r.audioKeyBackingOff() == 1
 }
 
+// ErrRememberKeysUnsupported is a cdylib that cannot take kept audio keys
+// (aria.fm-dpa4.9).
+var ErrRememberKeysUnsupported = errors.New("this player build cannot take kept audio keys")
+
+// RememberKeys hands over audio keys kept from earlier sessions: records of
+// a 20-byte file id followed by its 16-byte key. The engine checks each
+// against its file before use (aria.fm-dpa4.9).
+func (s *Session) RememberKeys(records []byte) error {
+	if s.r.rememberKeys == nil {
+		return ErrRememberKeysUnsupported
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	if code := s.r.rememberKeys(unsafe.Pointer(&records[0]), uint64(len(records))); code != ffiOK {
+		return errors.New(ffiErrorString(code))
+	}
+	return nil
+}
+
 // UpcomingTracks is the uri of the track the player has, then those of up
 // to 80 tracks after it, as it last told the service: what a run of skips walks
 // through, past what the Web API's queue names (aria.fm-dpa4.13). Nil with

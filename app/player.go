@@ -45,6 +45,9 @@ type player interface {
 	// the songs after it: what a run of skips walks past the queue the Web
 	// API names (skip_ahead.go).
 	UpcomingTracks() []string
+	// RememberKeys hands the engine audio keys kept from earlier sessions
+	// (audio_keys.go).
+	RememberKeys(records []byte) error
 	// CanEditQueue, QueuedTracks and SetQueue read and set the hand-queued
 	// tracks (queue_edit.go, aria.fm-0hrx.9); a cdylib without them says
 	// CanEditQueue false.
