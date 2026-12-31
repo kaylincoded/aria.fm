@@ -98,6 +98,13 @@ type raw struct {
 	// out a refused audio key, 0 otherwise, or an error code.
 	audioKeyBackingOff func() int32
 	upcomingTracks     func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (aria.fm-0hrx.9): the hand-queued tracks, one uid<TAB>uri a
+	// line, and setting them, a uid or a uri a line.
+	queuedTracks func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	setQueue     func(entries string) int32
+	// registerPCMMarks is optional: where in the samples a track starts,
+	// ends or jumps (aria.fm-0hrx.12).
+	registerPCMMarks func(uintptr)
 }
 
 func bind(handle uintptr) *raw {
@@ -151,6 +158,11 @@ func bind(handle uintptr) *raw {
 	optionalBind(&r.audioKeyBackingOff, handle, "lrs_audio_key_backing_off")
 	// ffi >= 0.1.21: the tracks the player has ahead (aria.fm-dpa4.13).
 	optionalBind(&r.upcomingTracks, handle, "lrs_upcoming_tracks")
+	// Queue editing (aria.fm-0hrx.9). Absent, the queue panel says the
+	// queue cannot be changed here and draws no edit controls.
+	optionalBind(&r.queuedTracks, handle, "lrs_queued_tracks")
+	optionalBind(&r.setQueue, handle, "lrs_set_queue")
+	optionalBind(&r.registerPCMMarks, handle, "lrs_register_pcm_mark_callback")
 	return r
 }
 

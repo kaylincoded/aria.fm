@@ -344,6 +344,7 @@ func (a *App) Startup() {
 			a.librespot.RegisterPCMCallback(func(pcm []byte) {
 				_, _ = a.audio.Write(pcm)
 			})
+			a.librespot.RegisterPCMMarks(a.markPCM)
 		}
 		if err := a.librespot.Init(); err != nil {
 			appLog.Error("librespot.Init failed", "err", err)
@@ -361,6 +362,7 @@ func (a *App) Startup() {
 		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
 		a.applyEQ(s.Audio.EQ)
 		a.applyMono(s.Audio.Mono)
+		a.applyCrossfade(s.Playback.Crossfade)
 	}
 	a.applyMediaControls(a.mediaControlsOn())
 	// The loops live as long as the app: a panic in one ends it rather
@@ -1344,8 +1346,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.setPlayerStopped(false)
 		a.notePlaybackStarted()
 		// The point playback resumed from; it advances from here until the
-		// next state change, so noteLocalPosition timestamps it.
-		a.noteLocalPosition(payload, true)
+		// next state change, so noteLocalPosition timestamps it. A song a
+		// crossfade starts is told before it sounds, by the output's lead
+		// (aria.fm-0hrx.12).
+		a.noteLocalPositionAt(payload, true, a.outputLead())
 		if out := a.ownOutput(); out != nil {
 			out.Resume()
 		}

@@ -143,6 +143,8 @@ type Session struct {
 	mu         sync.Mutex
 	handler    EventHandler
 	pcmHandler PCMHandler
+	// markHandler takes PCM marks (pcm.go).
+	markHandler MarkHandler
 }
 
 // global is used so the C trampoline (which has no closure state) can
@@ -511,6 +513,71 @@ func (s *Session) UpcomingTracks() []string {
 		return nil
 	}
 	return strings.Split(string(buf[:outLen]), "\n")
+}
+
+// ErrQueueEditUnsupported is a cdylib without queue editing (aria.fm-0hrx.9).
+var ErrQueueEditUnsupported = errors.New("this player build cannot change the queue")
+
+// CanEditQueue reports whether the loaded library can read and set the queue.
+func (s *Session) CanEditQueue() bool {
+	return s.r.queuedTracks != nil && s.r.setQueue != nil
+}
+
+// QueuedTracks is the hand-queued tracks in the order they play, as the
+// player last told the service (aria.fm-0hrx.9): each one's id, which names
+// the one entry (a song queued twice is two), and its uri. Nil with nothing
+// queued.
+func (s *Session) QueuedTracks() (ids, uris []string, err error) {
+	if s.r.queuedTracks == nil {
+		return nil, nil, ErrQueueEditUnsupported
+	}
+	buf := make([]byte, 16*1024)
+	var outLen uint64
+	switch code := s.r.queuedTracks(unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen)); code {
+	case ffiOK:
+	case ffiErrNotInitialized:
+		return nil, nil, ErrSessionNotReady
+	default:
+		return nil, nil, fmt.Errorf("queued tracks: %s", ffiErrorString(code))
+	}
+	ids, uris = parseQueued(string(buf[:outLen]))
+	return ids, uris, nil
+}
+
+// parseQueued reads QueuedTracks' lines; one without its tab is no entry.
+func parseQueued(text string) (ids, uris []string) {
+	for _, line := range strings.Split(text, "\n") {
+		id, uri, ok := strings.Cut(line, "\t")
+		if !ok || id == "" || uri == "" {
+			continue
+		}
+		ids, uris = append(ids, id), append(uris, uri)
+	}
+	return ids, uris
+}
+
+// SetQueue sets the hand-queued tracks to entries, in that order
+// (aria.fm-0hrx.9): a queued track by its QueuedTrack.ID, or a new one by
+// its uri. Queued tracks left out are removed; one that started playing
+// meanwhile is skipped. The player applies it only while it is the device
+// playing, so the caller checks that, and reads QueuedTracks to see it land.
+func (s *Session) SetQueue(entries []string) error {
+	if s.r.setQueue == nil {
+		return ErrQueueEditUnsupported
+	}
+	for _, e := range entries {
+		if strings.ContainsAny(e, "\n\x00") {
+			return fmt.Errorf("queue entry %q", e)
+		}
+	}
+	switch code := s.r.setQueue(strings.Join(entries, "\n")); code {
+	case ffiOK:
+		return nil
+	case ffiErrNotInitialized:
+		return ErrSessionNotReady
+	default:
+		return fmt.Errorf("set queue: %s", ffiErrorString(code))
+	}
 }
 
 // SetHidden keeps this device out of the lists the service's apps show, or

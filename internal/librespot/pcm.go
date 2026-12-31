@@ -59,3 +59,70 @@ func pcmTrampoline(ptr unsafe.Pointer, n uintptr) uintptr {
 	handler(buf)
 	return 0
 }
+
+// Kinds of PCMMark, as the sink numbers them.
+const (
+	MarkStart = 1 // a track starts: its first bytes follow
+	MarkEnd   = 2 // the track playing has no more bytes
+	MarkSeek  = 3 // the track playing jumps to PositionMs
+)
+
+// PCMMark is where in the samples a track starts, ends or jumps, told on
+// the PCM thread in order with the samples, so it falls between the bytes
+// it is about (aria.fm-0hrx.12). URI, Album (the key two tracks of one
+// album share) and DurationMs are a start's; PositionMs is where a start
+// or a seek begins in the track.
+type PCMMark struct {
+	Kind       int
+	URI        string
+	Album      string
+	DurationMs uint32
+	PositionMs uint32
+}
+
+// MarkHandler receives PCM marks: a PCMMark's kind, album, duration and
+// position (the uri stays here; nothing past the engine needs it). It runs
+// on the PCM thread, between two PCM callbacks, and must not block for
+// long. A plain func, so a caller names no type of this package.
+type MarkHandler = func(kind int, album string, durationMs, positionMs uint32)
+
+// CanMarkPCM reports whether the loaded engine tells PCM marks; the
+// v0.1.21 release does not.
+func (s *Session) CanMarkPCM() bool { return s.r.registerPCMMarks != nil }
+
+// RegisterPCMMarks installs (or, with nil, clears) the mark consumer.
+// Returns false, installing nothing, when the engine has no marks.
+func (s *Session) RegisterPCMMarks(fn MarkHandler) bool {
+	if !s.CanMarkPCM() {
+		return false
+	}
+	s.mu.Lock()
+	s.markHandler = fn
+	s.mu.Unlock()
+	if fn == nil {
+		s.r.registerPCMMarks(0)
+		return true
+	}
+	s.r.registerPCMMarks(purego.NewCallback(markTrampoline))
+	return true
+}
+
+// markTrampoline is the C-ABI shim for marks: kind, two NUL-terminated
+// strings valid only during the call, the duration and the position.
+func markTrampoline(kind int32, uri, album unsafe.Pointer, durationMs, positionMs uint32) uintptr {
+	globalMu.RLock()
+	s := global
+	globalMu.RUnlock()
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	handler := s.markHandler
+	s.mu.Unlock()
+	if handler == nil {
+		return 0
+	}
+	m := PCMMark{Kind: int(kind), URI: cString(uri), Album: cString(album), DurationMs: durationMs, PositionMs: positionMs}
+	handler(m.Kind, m.Album, m.DurationMs, m.PositionMs)
+	return 0
+}

@@ -100,6 +100,9 @@ type playbackTrack struct {
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.
 	cloudActive bool
+	// queueMeta is the tracks queue snapshots have named, by URI
+	// (queue_edit.go).
+	queueMeta sync.Map
 	// playerStopped tracks whether the LOCAL player is stopped rather than
 	// paused, as when librespot runs off the end of its track list. The cloud
 	// still reports a track, but a plain resume has nothing loaded and plays
