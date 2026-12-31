@@ -67,11 +67,10 @@ type Tokens struct {
 	// pill's words on Primary at 18% (aria.fm-0hrx.30). Not themeable,
 	// like the brand; a light palette takes a deeper rose.
 	PrimaryInk style.Color
-	// Playing marks what plays now: the playing row's tint, its edge and its
-	// bars, and the seek line. It is the brand rose, unless color from the
+	// Playing marks the playing row: its tint, its edge and its bars. It is the brand rose, unless color from the
 	// cover gives it the cover's own color, fitted to AA: it describes the
 	// song, where the brand (Primary: the heart, the wordmark, the Play
-	// button) is aria.fm's and never changes (aria.fm-kw5t.4).
+	// button, the seek line) is aria.fm's and never changes (aria.fm-kw5t.4).
 	Playing style.Color
 	// Wash is the far end of the ground's wash, the window's background
 	// blending to it top to bottom. It is Background itself unless color
