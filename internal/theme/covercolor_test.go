@@ -24,6 +24,13 @@ var coverCases = []struct {
 	{"neon", Cover{Base: RGB{0.10, 0.20, 0.02}, Vibrant: RGB{0.80, 1.00, 0.10}, Light: RGB{0.92, 1.00, 0.60}}, true},
 	{"deep", Cover{Base: RGB{0.03, 0.00, 0.06}, Vibrant: RGB{0.30, 0.05, 0.45}, Light: RGB{0.45, 0.20, 0.60}}, true},
 	{"rose", Cover{Base: RGB{0.20, 0.03, 0.08}, Vibrant: RGB{0.95, 0.20, 0.40}, Light: RGB{1.00, 0.70, 0.80}}, true},
+	// The yellows and olives (aria.fm-4vgw): the fixture's warm cover,
+	// which fades from brown to olive, a lemon, a mustard and a true
+	// chartreuse.
+	{"olive", Cover{Base: ParseHex("#2a1e10"), Vibrant: ParseHex("#b4b43c"), Light: ParseHex("#d8d070")}, true},
+	{"lemon", Cover{Base: ParseHex("#3a3410"), Vibrant: ParseHex("#f0e040"), Light: ParseHex("#f8f0a0")}, true},
+	{"mustard", Cover{Base: ParseHex("#302408"), Vibrant: ParseHex("#d4a017"), Light: ParseHex("#e8d090")}, true},
+	{"chartreuse", Cover{Base: ParseHex("#1e2808"), Vibrant: ParseHex("#a0c030"), Light: ParseHex("#d0e890")}, true},
 }
 
 // coverGrounds are the palettes a cover is laid over: aria.fm's own and
@@ -153,6 +160,40 @@ func TestCoverTintKeepsThePolarity(t *testing.T) {
 			if IsLight(rgbOf(k.Wash)) != IsLight(rgbOf(base.Background)) {
 				t.Errorf("%s/%s: the wash changed polarity", name, c.name)
 			}
+		}
+	}
+}
+
+// A yellow or olive cover's accent reads as gold, not as acid. Yellow is
+// only yellow when it is very light: fitted at the middle lightness an
+// accent needs on a dark ground it came out chartreuse, and on a light
+// ground, where the accent has to be dark, olive drab (aria.fm-4vgw). The
+// accent is turned toward gold and amber, and on a dark ground what stays
+// yellow is lifted and softened; a true chartreuse keeps its green.
+func TestCoverYellowsReadAsGold(t *testing.T) {
+	cases := map[string]Cover{}
+	for _, c := range coverCases {
+		cases[c.name] = c.cover
+	}
+	for ground, base := range coverGrounds(t) {
+		for _, name := range []string{"olive", "lemon", "mustard"} {
+			k, ok := CoverTokens(base, cases[name])
+			if !ok {
+				t.Errorf("%s/%s: no palette", ground, name)
+				continue
+			}
+			a := RgbToOklch(rgbOf(k.Primary))
+			dark := RgbToOklch(rgbOf(base.Background)).L <= 0.5
+			// The olive band is 95 to 118 degrees. In it, a dark ground's
+			// accent is lifted to where yellow reads as yellow; a light
+			// ground's never is, so it must leave the band.
+			if a.H > 95 && a.H < 118 && (!dark || a.L < 0.84) {
+				t.Errorf("%s/%s: accent %s (L%.2f C%.3f H%.0f) is olive", ground, name, hexOfColor(k.Primary), a.L, a.C, a.H)
+			}
+		}
+		k, _ := CoverTokens(base, cases["chartreuse"])
+		if a := RgbToOklch(rgbOf(k.Primary)); a.H < 118 {
+			t.Errorf("%s/chartreuse: accent %s (H%.0f) lost the cover's green", ground, hexOfColor(k.Primary), a.H)
 		}
 	}
 }
