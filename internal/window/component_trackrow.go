@@ -42,6 +42,16 @@ type trackRowOpts struct {
 	listKey string
 	// option is the row's place in list, which trackRow fills in.
 	option *trackOption
+	// onRemove takes the row out of the list it is in (the queue's,
+	// aria.fm-0hrx.9): a cross over the duration while the row is
+	// hovered, in the duration's place so nothing moves.
+	onRemove func()
+	// menuTop are items the row's menu starts with, above the track's own.
+	menuTop func() []menuItem
+	// dragRow, when set, makes the row's button a drag source: the button,
+	// not the list row around it, since a press finds the first source or
+	// pointer handler above what it hit, and the button has the menu's.
+	dragRow func(row ui.Element)
 }
 
 // pointerOnly makes el, inside a track list's row, the pointer's: no stop
@@ -156,6 +166,18 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 		}
 	})
 	menu := func(at ui.Point) { s.openTrackMenu(at, t) }
+	if o.menuTop != nil {
+		menu = func(at ui.Point) {
+			tc := *t
+			s.openMenu(at, func() []menuItem {
+				top := o.menuTop()
+				if len(top) == 0 {
+					return s.trackMenu(&tc)
+				}
+				return append(append(top, menuSep()), s.trackMenu(&tc)...)
+			})
+		}
+	}
 	if o.list != nil {
 		// One option of the list's, which a screen reader reads for the
 		// row: the button is the pointer's.
@@ -169,6 +191,9 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 		row.OnClick(play)
 	}
 	s.onRightClick(row, menu)
+	if o.dragRow != nil {
+		o.dragRow(row)
+	}
 	layout := bind(s, func() rowLayout {
 		sm, md := s.winW >= bpSM, s.winW >= bpMD
 		px, gap, size, dw, trail := rowMetrics(o, sm)
@@ -322,8 +347,24 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				})
 			})
 		}
-		textXS.on(ui.Text(fmtClock(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
+		clock := textXS.on(ui.Text(fmtClock(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
 			Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true))
+		if o.onRemove != nil {
+			s.removeOverClock(clock, t, o, trail)
+		}
+	})
+}
+
+// removeOverClock puts a row's remove button where its duration is,
+// shown while the row is hovered with the duration hidden under it, so
+// neither the title nor the heart moves (aria.fm-0hrx.9).
+func (s *Shell) removeOverClock(clock ui.Element, t *types.Track, o trackRowOpts, trail float32) {
+	k := &s.k
+	clock.Style(style.GroupHover(style.Opacity(0)))
+	ui.Row().Key("remove-box").Style(style.Position(style.Absolute), style.Right(trail-6), style.Top(0), style.Bottom(0), style.Align(style.Center),
+		style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
+		b := o.pointerOnly(s.glyphPad("remove", "x", "Remove "+t.Name+" from the queue", 14, 6, s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+		b.OnClick(s.act(o.onRemove))
 	})
 }
 

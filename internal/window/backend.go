@@ -110,6 +110,9 @@ type Backend interface {
 	PlayOn(deviceID string) error
 	PlayFromLibrary(trackURI string) error
 	PlayQueueAt(uri string) error
+	// EditQueue sets the songs the listener queued, by id or URI
+	// (panel_queue_edit.go, aria.fm-0hrx.9).
+	EditQueue(entries []string) error
 	PlayStation(seedURI string, trackURIs []string) error
 	QueueTracks(tracks []types.Track) (int, error)
 	Previous() error
