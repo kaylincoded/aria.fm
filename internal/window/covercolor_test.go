@@ -1,6 +1,7 @@
 package window
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -267,5 +268,56 @@ func TestThemeAppliedMidCoverFadeLands(t *testing.T) {
 	}
 	if !theme.IsLight(theme.RGB{float64(s.k.Background.R) / 255, float64(s.k.Background.G) / 255, float64(s.k.Background.B) / 255}) {
 		t.Error("a light theme applied mid-fade left the window dark")
+	}
+}
+
+// sageCover is a pale, dusty cover drawn in a darker green line: most of it
+// is a light sage, as Copacetic's is, and its most colorful swatch is the
+// line, not what the eye takes the cover to be. vivid paints the field in
+// the line's own green instead.
+func sageCover(vivid bool) image.Image {
+	const n = 160
+	field := color.RGBA{0xa9, 0xc9, 0xa4, 255}
+	if vivid {
+		field = color.RGBA{0x2f, 0x9a, 0x40, 255}
+	}
+	line := color.RGBA{0x3c, 0x8c, 0x46, 255}
+	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		for x := range n {
+			c := field
+			if d := math.Hypot(float64(x-n/2), float64(y-n/2)); d > 40 && d < 46 || x%23 == 0 {
+				c = line
+			}
+			img.Set(x, y, c)
+		}
+	}
+	return img
+}
+
+// A pale cover gives the window a pale room, not the deep green of its
+// line (aria.fm-kw5t.5, live 2026-12-31 on Knuckle Puck's Copacetic).
+func TestAPaleCoverGivesAPaleRoom(t *testing.T) {
+	s, tt, _ := coverShell(t, 1280, 800)
+	wash := map[bool]float64{}
+	for _, vivid := range []bool{false, true} {
+		url := fmt.Sprintf("fixture:cover:sage:%v", vivid)
+		img := sageCover(vivid)
+		poke(s, func() { s.art.putImage(url, img) })
+		song := fixtureSongs[0]
+		song.Album.Images = []types.Image{{URL: url}}
+		playCoverTrack(s, tt, &song)
+		tt.Advance(2 * coverFadeDur)
+		settle(tt)
+		want := coverWanted(t, s, url)
+		if s.k != want {
+			t.Fatalf("vivid=%v: the window does not wear the cover", vivid)
+		}
+		c := s.k.Wash
+		wash[vivid] = theme.RgbToOklch(theme.RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255}).C
+		shot(t, tt, fmt.Sprintf("cover-sage-vivid-%v-1280", vivid))
+	}
+	if wash[false] > 0.6*wash[true] {
+		t.Errorf("the pale cover's wash (C%.3f) is nearly as colorful as the vivid one's (C%.3f)", wash[false], wash[true])
 	}
 }

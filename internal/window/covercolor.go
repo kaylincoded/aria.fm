@@ -77,7 +77,7 @@ func coverOf(p palette) theme.Cover {
 	rgb := func(c [3]float32) theme.RGB { return theme.RGB{float64(c[0]), float64(c[1]), float64(c[2])} }
 	// paletteStops darkened the base for the hero's depth; the hue is what
 	// is read from it, which darkening keeps.
-	return theme.Cover{Base: rgb(p.a), Vibrant: rgb(p.b), Light: rgb(p.c)}
+	return theme.Cover{Base: rgb(p.a), Vibrant: rgb(p.b), Light: rgb(p.c), Mean: rgb(p.mean)}
 }
 
 // withCover is base as the window wears it now: tinted by the cover
