@@ -83,6 +83,16 @@ func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 					k.Ring != base.Ring || k.PrimaryInk != base.PrimaryInk {
 					t.Errorf("the cover changed the brand's colors")
 				}
+				// What plays now takes the cover's accent, held to AA on
+				// every surface it is set on (aria.fm-kw5t.4).
+				for _, on := range []struct {
+					name string
+					c    style.Color
+				}{{"background", k.Background}, {"wash", k.Wash}, {"card", k.Card}, {"secondary", k.Secondary}} {
+					if r := contrastOf(k.Playing, on.c); r < AAText {
+						t.Errorf("the playing color %v on %s is %.2f:1", k.Playing, on.name, r)
+					}
+				}
 				// And it reads on the tinted room as well as on the theme's
 				// own: at AA, or no worse than the theme already sets it.
 				for _, on := range []struct {
@@ -137,6 +147,9 @@ func TestCoverTintFollowsTheCoversHue(t *testing.T) {
 	}
 	if cold.Background.B <= cold.Background.R {
 		t.Errorf("a cold cover's ground %v is not cold", cold.Background)
+	}
+	if warm.Playing.R <= warm.Playing.B || cold.Playing.B <= cold.Playing.R {
+		t.Errorf("what plays does not take the covers' hues: warm %v, cold %v", warm.Playing, cold.Playing)
 	}
 	if warm.Glow.R <= warm.Glow.B || cold.Glow.B <= cold.Glow.R {
 		t.Errorf("the glows do not take the covers' hues: warm %v, cold %v", warm.Glow, cold.Glow)
