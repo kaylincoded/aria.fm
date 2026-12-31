@@ -40,6 +40,7 @@ type soloistForm struct {
 	again, wrong bool
 	// hid is that it was closed while it waited to be picked.
 	hid bool
+	soloistWall
 }
 
 func soloistSetup(s *Shell) *soloistForm {
@@ -50,7 +51,7 @@ func soloistSetup(s *Shell) *soloistForm {
 func (s *Shell) openSoloist() {
 	f := soloistSetup(s)
 	s.preferencesOpen = false
-	*f = soloistForm{open: true, st: f.st}
+	*f = soloistForm{open: true, st: f.st, soloistWall: f.soloistWall}
 	s.loadSoloist()
 }
 
@@ -225,6 +226,7 @@ func (s *Shell) soloistStep(f *soloistForm, at app.SoloistStage) {
 				s.soloistPairing(f, say)
 			case app.SoloistReady:
 				say("Press play in aria.fm and Soloist plays it on this computer. You can close the Spotify app.")
+				s.soloistWallUndo(f)
 			case app.SoloistFailed:
 				textSM.on(ui.Text(s.text(func() string { return soloistProblem(f.st.Err) }))).Style(style.LineHeight(1.5), style.TextColor(quiet))
 			}
@@ -288,7 +290,7 @@ func (s *Shell) soloistKey(f *soloistForm, say func(string)) {
 			textXS.on(ui.Text("That doesn't look like a Soloist key. Copy it again from Spotify's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
 	})
-	next := "Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify desktop app."
+	next := "Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify app."
 	if !soloistSetup(s).st.Shaped {
 		next += " The equalizer and mono audio don't work with Soloist on this computer."
 	}
@@ -318,13 +320,23 @@ func (s *Shell) soloistBar(f *soloistForm) {
 func (s *Shell) soloistPairing(f *soloistForm, say func(string)) {
 	k := &s.k
 	say("This signs Soloist in to your account. You only do it once.")
-	s.soloistSay(1, "Open the Spotify desktop app on this computer, signed in to the same account.", nil)
+	// Only another device can choose it here, so the firewall comes first.
+	phone := f.st.PhoneOnly
+	where := "desktop app on this computer, signed in to the same account."
+	if phone {
+		where = "app on your phone or another computer. It has to be on the same network and signed in to the same account."
+		s.soloistWallNotice(f)
+	}
+	s.soloistSay(1, "Open the Spotify "+where, nil)
 	s.soloistSay(2, "Play any song there.", nil)
 	s.soloistSay(3, "Open its list of devices and choose:", func() {
 		textSM.on(ui.Text(s.text(func() string { return f.st.Device }))).Style(style.AlignSelf(style.Start), style.Padding(6, 10, 6, 10), style.Radius(roundSM),
 			style.FontWeight(500), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground })))
 	})
 	s.soloistNote("Music may start playing here when you do.")
+	if !phone {
+		s.soloistWallNotice(f)
+	}
 	s.soloistNote("Not in the list, Unavailable, or stuck connecting? Try a phone on the same Wi-Fi. A firewall, a VPN or guest Wi-Fi can get in the way. If both say Unavailable, it may not be anything on your side: try again later.")
 	textXS.on(ui.Text("Waiting for you to choose it…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }

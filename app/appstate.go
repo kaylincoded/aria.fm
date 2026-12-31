@@ -86,6 +86,12 @@ type playbackTrack struct {
 	// that the account gets no audio here. Guarded by mu.
 	soloState SoloistState
 	refused   bool
+	// soloWall is the firewall in Soloist's way, nil for none known, and
+	// soloShut shuts what the listener had it open, nil when it is not
+	// (soloist_firewall.go). Guarded by mu.
+	soloWall *SoloistFirewall
+	soloShut func()
+	firewall firewalls
 	// soloStop ends the running Soloist, nil while there is none. Guarded by mu.
 	soloStop func()
 	// soloVolumeMu is held while Soloist is given a volume, and

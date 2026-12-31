@@ -124,6 +124,7 @@ type Player struct {
 	DeviceID string
 
 	exe, data string
+	pid       int
 	volumes   volumes
 	done      chan struct{}
 	err       error
@@ -168,7 +169,7 @@ func (h Home) Start(ctx context.Context, b Build, name string, o Options, onStat
 	}
 
 	o.Route.follow(cmd.Process.Pid)
-	p := &Player{volumes: volumes{on: runtime.GOOS == "darwin"}, exe: h.path(b), data: h.data(), done: make(chan struct{}), stop: stop}
+	p := &Player{volumes: volumes{on: runtime.GOOS == "darwin"}, exe: h.path(b), data: h.data(), pid: cmd.Process.Pid, done: make(chan struct{}), stop: stop}
 	go func() {
 		err := cmd.Wait()
 		o.Route.follow(0)

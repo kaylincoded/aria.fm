@@ -23,4 +23,6 @@ func (f *fixture) RetrySoloist() { f.record("retry-soloist") }
 
 func (f *fixture) SkipSoloist() error { f.record("skip-soloist"); return nil }
 
+func (f *fixture) AllowSoloist() error { f.record("allow-soloist"); return f.soloWallErr }
+
 func (f *fixture) RemoveSoloist() { f.record("remove-soloist") }

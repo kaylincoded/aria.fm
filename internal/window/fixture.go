@@ -39,6 +39,8 @@ type fixture struct {
 	settings *settings.Settings
 	// solo is Soloist's stage, which a test moves (fixture_soloist.go).
 	solo app.SoloistState
+	// soloWallErr is how letting the network in goes.
+	soloWallErr error
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
 	// crossfadeNote is what CrossfadeNote says (aria.fm-0hrx.12).
