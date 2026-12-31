@@ -129,15 +129,15 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 				})
 				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
 			})
+			// The body takes no room for the scroll bar, which floats in
+			// its right padding: the artwork is square across the body's
+			// width, and room taken only while the cards scroll made a
+			// song with a long artist card draw its artwork 10 smaller,
+			// and everything under it 10 higher, than the song before.
+			// Room kept all the time left the column off center
+			// (aria.fm-89i0).
 			body := ui.ScrollView().Key("now-playing-body")
-			gutter := s.gutterWhileOverflowing("now-playing-body", body, bind(s, func() any {
-				if t := s.st.track; t != nil {
-					return t.URI
-				}
-				return ""
-			}))
-			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
-				style.PaddingRight(func() float32 { return 16 + gutter() }))
+			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16))
 			body.Children(func() {
 				ui.DynamicOn(s.text(func() string {
 					if t := s.st.track; t != nil {
@@ -484,9 +484,9 @@ func lyricTimes(ly *types.Lyrics) (startMs []int, synced bool) {
 }
 
 // nowLyricRoom is the width a line of the lyrics card has: the panel's,
-// less its border, the body's padding and the scroll bar's room, and the
-// card's padding and border.
-const nowLyricRoom = panelW - 1 - 2*16 - scrollGutter - 2*14 - 2
+// less its border and the body's padding, and the card's padding and
+// border.
+const nowLyricRoom = panelW - 1 - 2*16 - 2*14 - 2
 
 // nowLyricFit is the first of lines, in order, whose wrapped rows (as rows
 // counts them) fill the card's nowLyricLines and no more. The first line

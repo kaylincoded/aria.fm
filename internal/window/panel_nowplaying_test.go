@@ -218,10 +218,10 @@ func TestNowPlayingLyricsFollowTheSong(t *testing.T) {
 	// the cards under it stay where they were.
 	before := place(t, tt, "ABOUT THE ARTIST")
 	playing(s, tt, &fixtureSongs[3], 200_000)
-	if got := nowLines(t, tt); !slices.Equal(got, []string{"And the hallway keeps your shadow still"}) {
+	if got := nowLines(t, tt); !slices.Equal(got, []string{"And the empty hallway keeps your shadow still"}) {
 		t.Errorf("at 3:20 the card holds %q, want the last line alone", got)
 	}
-	if r := found(t, tt, "And the hallway keeps your shadow still"); r.H < 2*nowLyricSize.line-1 {
+	if r := found(t, tt, "And the empty hallway keeps your shadow still"); r.H < 2*nowLyricSize.line-1 {
 		t.Errorf("the long last line is %v high: one row, cut short", r.H)
 	}
 	if after := place(t, tt, "ABOUT THE ARTIST"); after != before {
@@ -829,3 +829,27 @@ type fixedLyrics struct {
 }
 
 func (b fixedLyrics) GetLyrics(string) (*types.Lyrics, error) { return b.ly, nil }
+
+// The artwork is the same size whether the panel's cards fit or scroll:
+// the scroll bar's room is kept free all the time, so a song whose cards
+// run past the bar does not draw smaller artwork, and push everything
+// under it up, than one whose cards fit (aria.fm-89i0).
+func TestNowPlayingArtKeepsItsSizeWhenThePanelScrolls(t *testing.T) {
+	// where gives the heart's place against the panel's close button: its
+	// X follows the width the body leaves its content, its Y the height of
+	// the square artwork over it.
+	where := func(h int) (dx, dy float32) {
+		s, tt, _ := newTestShell(t, 1280, h, false)
+		openNowPlaying(t, s, tt)
+		settle(tt)
+		shot(t, tt, fmt.Sprintf("now-playing-art-%d", h))
+		shut, heart := inNowPanel(t, tt, "Close now playing"), inNowPanel(t, tt, "Remove from Liked Songs")
+		return shut.X - heart.X, heart.Y - shut.Y
+	}
+	fitX, fitY := where(1600) // the cards fit
+	scrollX, scrollY := where(720)
+	if fitX != scrollX || fitY != scrollY {
+		t.Errorf("the heart is %v left of the close button and %v under it with the cards fitting, and %v and %v with them scrolling: the artwork changed size",
+			fitX, fitY, scrollX, scrollY)
+	}
+}

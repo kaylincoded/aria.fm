@@ -96,7 +96,7 @@ var fixtureSyncedLines = synced(
 	line{176_000, "I was never good at it at all"},
 	line{190_000, ""},
 	line{191_000, "Pale moonlight on the water"},
-	line{199_000, "And the hallway keeps your shadow still"},
+	line{199_000, "And the empty hallway keeps your shadow still"},
 )
 
 // fixtureUnsyncedLines are an UNSYNCED blob: every start time 0, so the page
