@@ -118,13 +118,13 @@ func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 func TestCoverTintFollowsTheCoversHue(t *testing.T) {
 	warm, _ := CoverTokens(AriaTokens, coverCases[0].cover)
 	cold, _ := CoverTokens(AriaTokens, coverCases[1].cover)
-	if !(warm.Background.R > warm.Background.B) {
+	if warm.Background.R <= warm.Background.B {
 		t.Errorf("a warm cover's ground %v is not warm", warm.Background)
 	}
-	if !(cold.Background.B > cold.Background.R) {
+	if cold.Background.B <= cold.Background.R {
 		t.Errorf("a cold cover's ground %v is not cold", cold.Background)
 	}
-	if !(warm.Primary.R > warm.Primary.B) || !(cold.Primary.B > cold.Primary.R) {
+	if warm.Primary.R <= warm.Primary.B || cold.Primary.B <= cold.Primary.R {
 		t.Errorf("the accents do not take the covers' hues: warm %v, cold %v", warm.Primary, cold.Primary)
 	}
 }

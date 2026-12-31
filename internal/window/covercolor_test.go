@@ -83,7 +83,7 @@ func TestCoverColorFollowsTheSong(t *testing.T) {
 	if s.k != want {
 		t.Fatalf("after the song changed the accent is %v, want %v", s.k.Primary, want.Primary)
 	}
-	if !(want.Primary.B > want.Primary.R) {
+	if want.Primary.B <= want.Primary.R {
 		t.Errorf("a blue cover's accent %v is not blue", want.Primary)
 	}
 	shot(t, tt, "cover-blue-1280")
