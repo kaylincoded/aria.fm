@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -404,6 +406,76 @@ func (s *Session) AuthedGet(url string) ([]byte, error) {
 		return nil, fmt.Errorf("librespot.AuthedGet: 404: %s", url)
 	default:
 		return nil, fmt.Errorf("librespot.AuthedGet: %s", ffiErrorString(code))
+	}
+}
+
+// ErrAuthedRequestUnsupported is an engine build without AuthedRequest.
+var ErrAuthedRequestUnsupported = errors.New("this engine build cannot send signed requests")
+
+// ErrRequestRefused is a request the engine would not send: a method, a
+// header or a host it does not allow. A caller bug, not the network.
+var ErrRequestRefused = errors.New("engine refused the request")
+
+// CanAuthedRequest reports whether the loaded library has AuthedRequest.
+func (s *Session) CanAuthedRequest() bool { return s.r.authedRequest != nil }
+
+// authedRequestBuf is the first buffer an answer is read into; a larger
+// answer is asked for again at its own size.
+const authedRequestBuf = 1 << 20
+
+// AuthedRequest sends one signed request through the live session (the
+// session's bearer and client token) and returns the answer with its
+// status, so a retired query hash (412) and a rate limit (429) reach the
+// caller as themselves (aria.fm-q0ea). Only the service's own hosts are
+// allowed. headers are sent as given; the engine sets the auth itself.
+//
+// status, body and retryAfter (the service's Retry-After, zero when it sent
+// none) are the answer, whatever its status. An error means no answer: ErrAuthedRequestUnsupported on an older engine,
+// ErrSessionNotReady with no session, ErrRequestRefused for a request the
+// engine will not send, otherwise the network failed.
+func (s *Session) AuthedRequest(method, url string, headers map[string]string, body []byte) (status int, answer []byte, retryAfter time.Duration, err error) {
+	if s.r.authedRequest == nil {
+		return 0, nil, 0, ErrAuthedRequestUnsupported
+	}
+	names := make([]string, 0, len(headers))
+	for k := range headers {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var hdr strings.Builder
+	for _, k := range names {
+		if strings.ContainsAny(k, "\r\n:") || strings.ContainsAny(headers[k], "\r\n") {
+			return 0, nil, 0, fmt.Errorf("AuthedRequest: header %q: %w", k, ErrRequestRefused)
+		}
+		hdr.WriteString(k + ": " + headers[k] + "\n")
+	}
+	var bodyPtr unsafe.Pointer
+	if len(body) > 0 {
+		bodyPtr = unsafe.Pointer(&body[0])
+	}
+	size := authedRequestBuf
+	for attempt := 0; ; attempt++ {
+		buf := make([]byte, size)
+		var outLen uint64
+		var st int32
+		var retry uint32
+		code := s.r.authedRequest(method, url, hdr.String(), bodyPtr, uint64(len(body)),
+			unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen), unsafe.Pointer(&st), unsafe.Pointer(&retry))
+		switch code {
+		case ffiOK:
+			return int(st), append([]byte(nil), buf[:outLen]...), time.Duration(retry) * time.Second, nil
+		case ffiErrNotInitialized:
+			return 0, nil, 0, ErrSessionNotReady
+		case ffiErrInvalidArg:
+			// Too big for the buffer: the answer came, and says how big.
+			if outLen > uint64(len(buf)) && attempt == 0 {
+				size = int(outLen)
+				continue
+			}
+			return 0, nil, 0, fmt.Errorf("AuthedRequest %s: %w", method, ErrRequestRefused)
+		default:
+			return 0, nil, 0, fmt.Errorf("AuthedRequest %s: %s", method, ffiErrorString(code))
+		}
 	}
 }
 
