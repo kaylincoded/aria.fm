@@ -24,7 +24,9 @@ tasks:
       # Seeing it a second time needs last_seen_version reset in
       # ~/.config/aria.fm/settings.json — dismissing the modal writes it.
       - go build -ldflags="-X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria.fm ./cmd/aria.fm
-      - build/bin/aria.fm
+      # PROFILE runs a separate install with its own account, settings and
+      # history (aria.fm-lvd1): task dev PROFILE=test
+      - build/bin/aria.fm{{if .PROFILE}} -profile {{.PROFILE}}{{end}}
 
   build:
     desc: Package the release for this OS (scripts/package-native.sh)

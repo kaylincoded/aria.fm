@@ -1,6 +1,7 @@
 package app
 
 import (
+	"aria.fm/internal/profile"
 	"errors"
 	"strings"
 
@@ -27,7 +28,7 @@ var mprisOpen = mpris.NewServer
 // and non-fatal. Called with mprisMu held.
 func (a *App) startMPRIS() {
 	cbs := a.mprisCallbacks()
-	server, err := mprisOpen("aria", "aria.fm", mpris.State{
+	server, err := mprisOpen(profile.BusSuffix(), profile.Title(), mpris.State{
 		PlaybackStatus: "Stopped",
 		LoopStatus:     "None",
 		Volume:         1.0,
@@ -42,7 +43,7 @@ func (a *App) startMPRIS() {
 		return
 	}
 	a.mpris = server
-	mprisLog.Info("D-Bus service published as org.mpris.MediaPlayer2.aria")
+	mprisLog.Info("D-Bus service published as org.mpris.MediaPlayer2." + profile.BusSuffix())
 }
 
 // mprisCallbacks is what an MPRIS client can ask of the app.

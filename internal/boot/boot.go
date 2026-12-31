@@ -5,6 +5,7 @@ package boot
 
 import (
 	"aria.fm/internal/logx"
+	"aria.fm/internal/profile"
 	"fmt"
 	"os"
 	"os/signal"
@@ -35,6 +36,9 @@ const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a014750
 // cmd/aria.fm and cmd/perf-harness both open it here, so the harness
 // measures the app the window runs (aria.fm-i24e.8).
 func Open() (*app.App, *imgproxy.Service, error) {
+	if err := profile.Check(os.Getenv(profile.Env)); err != nil {
+		return nil, nil, err
+	}
 	// Before the cdylib starts threads of its own (aria.fm-0in3). A no-op on
 	// Windows, which raises no SIGPIPE.
 	signal.Ignore(syscall.SIGPIPE)

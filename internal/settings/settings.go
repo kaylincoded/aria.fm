@@ -4,6 +4,7 @@
 package settings
 
 import (
+	"aria.fm/internal/profile"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -22,8 +23,9 @@ import (
 const DefaultAudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
 
 // dirName is the subdir under os.UserConfigDir() that holds the settings
-// file. Distinct from the cache dir (under UserCacheDir).
-const dirName = "aria.fm"
+// file. Distinct from the cache dir (under UserCacheDir). Each profile has
+// its own (aria.fm-lvd1).
+func dirName() string { return profile.ID() }
 
 // DefaultVolumePercent is the local-playback volume applied when no
 // settings.json exists yet. The cloud-side volume is pinned to max, so local
@@ -289,7 +291,7 @@ func Open(configDir string) *Store {
 			s.recovery = &Recovery{Err: err, Unsaved: true}
 			return s
 		}
-		configDir = filepath.Join(base, dirName)
+		configDir = filepath.Join(base, dirName())
 	}
 	s.path = filepath.Join(configDir, "settings.json")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
@@ -376,7 +378,7 @@ func NewStore(configDir string) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("settings: resolve config dir: %w", err)
 		}
-		configDir = filepath.Join(base, dirName)
+		configDir = filepath.Join(base, dirName())
 	}
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return nil, fmt.Errorf("settings: create config dir %q: %w", configDir, err)

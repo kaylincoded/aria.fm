@@ -7,6 +7,7 @@
 package secretstore
 
 import (
+	"aria.fm/internal/profile"
 	"context"
 	"errors"
 	"fmt"
@@ -16,8 +17,9 @@ import (
 	"aria.fm/sdk/host"
 )
 
-// service is the keyring service every aria.fm secret lives under.
-const service = "aria.fm"
+// service is the keyring service this profile's secrets live under, so
+// each profile is signed in to its own account (aria.fm-lvd1).
+func service() string { return profile.ID() }
 
 // Keyring stores provider secrets in the OS keyring, one entry per
 // (provider, key), under the user name "providers/<id>/<key>". Neither part
@@ -44,7 +46,7 @@ func (Keyring) Get(_ context.Context, provider, key string) ([]byte, bool, error
 func (Keyring) Set(_ context.Context, provider, key string, value []byte) error {
 	// Wrapped for legibility, not to soften it: a save that can't reach the
 	// keyring is a genuine failure and stays an error.
-	if err := keyring.Set(service, user(provider, key), string(value)); err != nil {
+	if err := keyring.Set(service(), user(provider, key), string(value)); err != nil {
 		return classify(err)
 	}
 	return nil
@@ -59,7 +61,7 @@ func (Keyring) GetLegacy(_ context.Context, name string) ([]byte, bool, error) {
 }
 
 func (Keyring) SetLegacy(_ context.Context, name string, value []byte) error {
-	if err := keyring.Set(service, name, string(value)); err != nil {
+	if err := keyring.Set(service(), name, string(value)); err != nil {
 		return classify(err)
 	}
 	return nil
@@ -70,7 +72,7 @@ func (Keyring) DeleteLegacy(_ context.Context, name string) error {
 }
 
 func get(name string) ([]byte, bool, error) {
-	v, err := keyring.Get(service, name)
+	v, err := keyring.Get(service(), name)
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return nil, false, nil
@@ -82,7 +84,7 @@ func get(name string) ([]byte, bool, error) {
 
 // del removes an entry. Absent is success: the caller wanted it gone.
 func del(name string) error {
-	if err := keyring.Delete(service, name); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+	if err := keyring.Delete(service(), name); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return classify(err)
 	}
 	return nil
