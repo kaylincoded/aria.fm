@@ -126,6 +126,9 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk =
 		base.Primary, base.PrimaryFg, base.PrimaryHover, base.Ring, base.PrimaryInk
 	k.Glow = coverGlow(k, accent, light)
+	// What plays now takes the cover's accent, fitted to AA on every
+	// surface (coverAccent): it describes the song (aria.fm-kw5t.4).
+	k.Playing = accent
 	return k, true
 }
 

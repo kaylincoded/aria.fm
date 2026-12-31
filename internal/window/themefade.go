@@ -114,6 +114,7 @@ func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
 		BorderHover:     lerpColor(a.BorderHover, b.BorderHover, t),
 		Input:           lerpColor(a.Input, b.Input, t),
 		Primary:         lerpColor(a.Primary, b.Primary, t),
+		Playing:         lerpColor(a.Playing, b.Playing, t),
 		PrimaryFg:       lerpColor(a.PrimaryFg, b.PrimaryFg, t),
 		PrimaryHover:    lerpColor(a.PrimaryHover, b.PrimaryHover, t),
 		Ring:            lerpColor(a.Ring, b.Ring, t),

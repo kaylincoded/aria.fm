@@ -87,6 +87,9 @@ func TestCoverColorFollowsTheSong(t *testing.T) {
 	if s.k != want {
 		t.Fatalf("after the song changed the ground is %v, want %v", s.k.Background, want.Background)
 	}
+	if want.Playing.B <= want.Playing.R {
+		t.Errorf("a blue cover's playing row %v is not blue", want.Playing)
+	}
 	if want.Glow.B <= want.Glow.R {
 		t.Errorf("a blue cover's glow %v is not blue", want.Glow)
 	}
@@ -131,8 +134,9 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 		"wash":       {from.Wash, to.Wash},
 		"card":       {from.Card, to.Card},
 		"glow":       {from.Glow, to.Glow},
+		"playing":    {from.Playing, to.Playing},
 	}
-	got := map[string]style.Color{"background": s.k.Background, "wash": s.k.Wash, "card": s.k.Card, "glow": s.k.Glow}
+	got := map[string]style.Color{"background": s.k.Background, "wash": s.k.Wash, "card": s.k.Card, "glow": s.k.Glow, "playing": s.k.Playing}
 	var shares []float64
 	for name, pr := range pairs {
 		for _, f := range share(pr[0], got[name], pr[1]) {

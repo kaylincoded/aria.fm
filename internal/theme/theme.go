@@ -67,6 +67,12 @@ type Tokens struct {
 	// pill's words on Primary at 18% (aria.fm-0hrx.30). Not themeable,
 	// like the brand; a light palette takes a deeper rose.
 	PrimaryInk style.Color
+	// Playing marks what plays now: the playing row's tint, its edge and its
+	// bars, and the seek line. It is the brand rose, unless color from the
+	// cover gives it the cover's own color, fitted to AA: it describes the
+	// song, where the brand (Primary: the heart, the wordmark, the Play
+	// button) is aria.fm's and never changes (aria.fm-kw5t.4).
+	Playing style.Color
 	// Wash is the far end of the ground's wash, the window's background
 	// blending to it top to bottom. It is Background itself unless color
 	// from the cover tints the ground (CoverTokens, aria.fm-kw5t.1).
@@ -127,6 +133,7 @@ var AriaTokens = Tokens{
 	NegativeTint:    style.RGBA(255, 122, 107, 0.12),
 	StatStrip:       style.RGBA(10, 10, 12, statStripAlpha),
 	PrimaryInk:      primaryInkDark,
+	Playing:         HSL(350, 80, 60),
 	Wash:            HSL(0, 0, 0),
 	Glow:            HSL(0, 0, 0),
 }
@@ -210,6 +217,7 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 	}
 	k.StatStrip = WithAlpha(k.Background, statStripAlpha)
 	k.Wash, k.Glow = k.Background, k.Background
+	k.Playing = k.Primary
 	if DerivedIsLight(derived) {
 		k.PrimaryInk = primaryInkLight
 		// The brand rose is 2.8:1 on a light card; the ring needs 3:1

@@ -727,7 +727,7 @@ func (s *Shell) seekLine(m *barMotion, idle, parked func() bool) {
 			a = 0.4
 		}
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: lh}, theme.WithAlpha(k.Border, a), 0)
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * at, H: lh}, theme.WithAlpha(k.Primary, a), 0)
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * at, H: lh}, theme.WithAlpha(k.Playing, a), 0)
 		// No dot at rest — a bead riding a hairline reads as debris.
 		if hot {
 			p.Fill(ui.Rect{X: r.X + r.W*at - 5, Y: r.Y + lh/2 - 5, W: 10, H: 10}, k.Foreground, 5)
