@@ -164,6 +164,17 @@ type Backend interface {
 	StatsTrackPlays(refs []string) (map[string]int, error)
 	StatsFirstPlay() (int64, error)
 	SetKeepHistory(on bool) error
+	// Connections (aria.fm-becq, aria.fm-o7x6).
+	IntegrationsStatus() app.IntegrationsStatus
+	ConnectLastFM() (string, error)
+	CancelLastFM()
+	ConnectListenBrainz(token, server string) (string, error)
+	DisconnectScrobble(service string) error
+	SetScrobblePaused(service string, paused bool) error
+	ScrobbleBacklog(service string) (int, error)
+	SendScrobbleBacklog(service string) (int, error)
+	DismissScrobbleBacklog(service string) error
+	SetDiscordPresence(on bool) error
 	HistoryCount() (int, error)
 	ExportHistory(path string) (int, error)
 	ImportHistory(paths []string) (history.ImportResult, error)

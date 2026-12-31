@@ -110,3 +110,26 @@ func ForProvider(id string, legacy map[string]string) host.Secrets {
 	}
 	return s
 }
+
+// Core secrets are aria.fm's own, not a provider's: the scrobbling
+// services' session key and token (aria.fm-becq). Each lives under the
+// user name "core/<name>".
+func coreUser(name string) string { return "core/" + name }
+
+// GetCore reads one of aria.fm's own secrets; ok is false when there is none.
+func GetCore(name string) (value string, ok bool, err error) {
+	v, ok, err := get(coreUser(name))
+	return string(v), ok, err
+}
+
+// SetCore stores one of aria.fm's own secrets.
+func SetCore(name, value string) error {
+	if err := keyring.Set(service, coreUser(name), value); err != nil {
+		return classify(err)
+	}
+	return nil
+}
+
+// DeleteCore removes one of aria.fm's own secrets; one already gone is no
+// error.
+func DeleteCore(name string) error { return del(coreUser(name)) }

@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -39,6 +40,10 @@ type fixture struct {
 	settings *settings.Settings
 	// solo is Soloist's stage, which a test moves (fixture_soloist.go).
 	solo app.SoloistState
+	// integState is the scrobbling services and Discord presence
+	// (fixture_integrations.go), made on first use.
+	integOnce  sync.Once
+	integState *fixtureIntegrations
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
 	// noMediaControls stands for a platform with no bridge to the system's

@@ -15,4 +15,6 @@ var (
 	updateLog   = logx.Area("update")
 	mprisLog    = logx.Area("mpris")
 	settingsLog = logx.Area("settings")
+	scrobbleLog = logx.Area("scrobble")
+	discordLog  = logx.Area("discord")
 )

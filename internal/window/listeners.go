@@ -184,6 +184,11 @@ func listenAll() listenerTable {
 	on(t, func(e *emitter, _ app.PlayRecorded, _ time.Time) {
 		e.s.recorded++
 	})
+	// A scrobbling service or the Discord presence moved: Preferences
+	// reads the status again behind the one it shows (aria.fm-becq).
+	on(t, func(e *emitter, _ app.IntegrationsChanged, _ time.Time) {
+		e.s.refreshIntegrations()
+	})
 	on(t, func(e *emitter, ev app.ReachChanged, _ time.Time) {
 		e.s.conn.reach = ev.ReachStatePayload
 	})
