@@ -1,6 +1,7 @@
 package window
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -34,32 +35,71 @@ func lightPalettes(t *testing.T) map[string]theme.Tokens {
 	return out
 }
 
-// The album and artist header sits on the hero. On every light built-in its
-// title holds AA over a photo of any darkness, an all-black one included,
-// across the side its text is on (aria.fm-feha), and the veil that does it
-// is only as thick as the photo needs: a bright one keeps most of itself,
-// and any photo keeps most of its far side (aria.fm-4vgw.4).
-func TestLightHeroHoldsItsTitle(t *testing.T) {
+// The detail pages' text lies on the hero, scrolled or not. On every light
+// built-in the faintest of it holds AA over the print of any color a photo
+// can hold, black included (aria.fm-feha, aria.fm-4vgw.4).
+func TestLightHeroHoldsItsText(t *testing.T) {
 	for slug, k := range lightPalettes(t) {
-		for shade := float32(0); shade <= 1; shade += 0.05 {
-			veil := heroVeil(&k, shade)
-			for _, st := range heroAcross(&k, veil, 0.4)[:2] {
-				a, bg := float64(st.Color.A)/255, themeRGB(k.Background)
-				var g theme.RGB
-				for i := range g {
-					g[i] = bg[i]*a + float64(shade)*(1-a)
-				}
-				if c := theme.Contrast(themeRGB(heroForeground(&k)), g); c < 4.5 {
-					t.Errorf("%s: the hero title is %.2f:1 over a photo of shade %.2f, want 4.5:1", slug, c, shade)
-				}
+		ink, paper := themeRGB(heroForeground(&k)), themeRGB(keyPaper(&k))
+		worst, of := 99.0, theme.RGB{}
+		for i := range 9 * 9 * 9 {
+			c := theme.RGB{float64(i%9) / 8, float64(i/9%9) / 8, float64(i/81) / 8}
+			// Every color as the photo's darkest, the least light it gets.
+			l := theme.RgbToOklch(c).L
+			g := keyTone(c, l, l+1)
+			var fg theme.RGB
+			for ch := range fg {
+				g[ch] = min(max(g[ch], 0), 1) * paper[ch]
+				fg[ch] = ink[ch]*heroFaint + g[ch]*(1-heroFaint)
+			}
+			if at := theme.Contrast(fg, g); at < worst {
+				worst, of = at, c
 			}
 		}
-		if v := heroVeil(&k, 0.9); v > 0.5 {
-			t.Errorf("%s: a bright photo wears a veil of %.2f, want half of it showing at least", slug, v)
+		if worst < 4.5 {
+			t.Errorf("%s: a caption over the print of %s is %.2f:1, want 4.5:1", slug, theme.ToHex(of), worst)
 		}
-		far := heroAcross(&k, heroVeil(&k, 0), 0.4)
-		if a := float64(far[len(far)-1].Color.A) / 255; a > 0.3 {
-			t.Errorf("%s: the far side of a black photo wears %.2f of the ground, want most of the photo there", slug, a)
+	}
+}
+
+// The photo stays on the page however far it is scrolled: it was washed out
+// to a tenth of itself (aria.fm-4vgw.4). The hero is half black and half
+// red here, and scrolled those halves must still be told apart at a glance,
+// and from the page.
+func TestLightHeroStaysWhenScrolled(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 640, 640))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i+3] = 255
+		if i/4%640 >= 320 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2] = 230, 60, 50
+		}
+	}
+	s, tt, _ := newTestShell(t, 940, 710, false)
+	edit(s, tt, func() { s.applyTheme("builtin:catppuccin-latte") })
+	settle(tt)
+	poke(s, func() { s.art.putImage(fixtureHeroURL, img) })
+	at := route{kind: "artist", id: fixtureArtistID}
+	edit(s, tt, func() { s.navigate(at) })
+	tt.Advance(2 * time.Second)
+	settle(tt)
+	px := func(x, y int) theme.RGB {
+		r, g, b, _ := tt.Image().At(x, y).RGBA()
+		return theme.RGB{float64(r>>8) / 255, float64(g>>8) / 255, float64(b>>8) / 255}
+	}
+	// The page's bare left and right margins, clear of its cards.
+	left, right := int(s.sidebarWidth())+4, 940-22
+	if c := theme.RgbToOklch(px(right, 80)); c.C < 0.12 {
+		t.Errorf("unscrolled, the far side of the photo is %s, want its own red", theme.ToHex(px(right, 80)))
+	}
+	poke(s, func() { pageState(s, at, func() *artistState { return nil }).scroll.ScrollTo(0, 420) })
+	tt.Advance(time.Second)
+	settle(tt)
+	shot(t, tt, "light-hero-scrolled")
+	page := theme.RgbToOklch(themeRGB(s.k.Background))
+	for _, y := range []int{120, 400, 600} {
+		dark, red := theme.RgbToOklch(px(left, y)), theme.RgbToOklch(px(right, y))
+		if page.L-dark.L < 0.12 || red.C < 0.04 {
+			t.Errorf("scrolled, at %d down the black half is %s and the red %s on a page of %s: the photo is gone", y, theme.ToHex(px(left, y)), theme.ToHex(px(right, y)), theme.ToHex(themeRGB(s.k.Background)))
 		}
 	}
 }

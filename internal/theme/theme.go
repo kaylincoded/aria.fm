@@ -105,7 +105,7 @@ const statStripAlpha = 0.32
 // statStripAlphaLight is the strip's on a light ground, where it is a pane
 // of the card's near-white: dark figures need more of it over a dark photo
 // than light ones need of black (aria.fm-4vgw.4).
-const statStripAlphaLight = 0.62
+const statStripAlphaLight = 0.72
 
 var AriaTokens = Tokens{
 	Background:      HSL(0, 0, 0),

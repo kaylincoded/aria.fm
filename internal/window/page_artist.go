@@ -368,7 +368,7 @@ func (s *Shell) artistSections(st *artistState, rows []artistRow, d *artistData)
 			continue
 		}
 		title, al := grp.title, grp.albums
-		sec := section{key: title, parts: []func(){func() { textLG.on(ui.Text(title)).Style(style.FontWeight(300)) }}, whats: []string{title}, gaps: []float32{16}}
+		sec := section{key: title, parts: []func(){func() { textLG.on(ui.Text(title)).Style(style.FontWeight(300), style.TextColor(s.heroInk(1))) }}, whats: []string{title}, gaps: []float32{16}}
 		grid(&sec, len(al), func(i int) string { return al[i].ID }, func(i int) { s.artistAlbumCard("album-"+itoa(i)+"-"+al[i].ID, &al[i]) })
 		secs = append(secs, sec)
 	}
@@ -611,9 +611,8 @@ func (s *Shell) artistStrip(lead []stat, own []stat, ref string, room float32, s
 // statColumn is one figure: its number over its label, 16 in from either
 // side, and padY over and under.
 func (s *Shell) statColumn(st stat, padY float32) ui.Element {
-	k := &s.k
 	return ui.Column().Style(style.Gap(1), style.Padding(padY, statPadX, padY, statPadX), style.Align(style.Start), style.NoShrink(true)).Children(func() {
-		statValue.on(ui.Text(st.value)).Style(style.FontWeight(400), style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.95) })))
+		statValue.on(ui.Text(st.value)).Style(style.FontWeight(400), style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.heroInk(0.95)))
 		statLabel.on(ui.Text(st.label)).Style(style.NoWrap(true), style.TextColor(s.heroInk(0.7)))
 	})
 }
@@ -863,6 +862,7 @@ func (s *Shell) popularSection(st *artistState, a *types.Artist, top []types.Tra
 // all / Show less control on this page.
 func (s *Shell) outlinePill(key, label string) ui.Element {
 	k := &s.k
+	quiet := s.quietInk(1)
 	b := ui.ButtonBase().Key(key).Group().Style(style.AlignSelf(style.Start), style.Padding(6, 16, 6, 16), style.Radius(roundFull), style.BorderWidth(1),
 		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.25) })),
 		style.Dynamic(bind(s, func() style.Attr {
@@ -870,7 +870,7 @@ func (s *Shell) outlinePill(key, label string) ui.Element {
 		}))).Label(label)
 	b.Children(func() {
 		textXS.on(ui.Text(label)).Style(style.Dynamic(bind(s, func() style.Attr {
-			return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)))
+			return style.Of(style.TextColor(quiet()), style.GroupHover(style.TextColor(k.Foreground)))
 		})))
 	})
 	return b
@@ -935,7 +935,7 @@ func (s *Shell) artistAlbumCard(key string, a *types.Album) {
 					})
 				})
 		})
-		textSM.on(ui.Text(a.Name)).Style(style.SingleLine(true))
+		textSM.on(ui.Text(a.Name)).Style(style.SingleLine(true), style.TextColor(s.heroInk(1)))
 		sub := releaseYear(a.ReleaseDate)
 		switch a.AlbumType {
 		case "single":
@@ -943,7 +943,7 @@ func (s *Shell) artistAlbumCard(key string, a *types.Album) {
 		case "compilation":
 			sub += " · Compilation"
 		}
-		textXS.on(ui.Text(sub)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.SingleLine(true))
+		textXS.on(ui.Text(sub)).Style(style.TextColor(s.quietInk(0.8)), style.SingleLine(true))
 	})
 }
 
@@ -979,7 +979,7 @@ func wholeRows(n, cols, rows int) int {
 // all when four rows show more than two.
 func (s *Shell) relatedArtistsTitle(st *artistState, artists []types.Artist) {
 	ui.Row().Key("related").Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-		textLG.on(ui.Text("Fans also like")).Style(style.FontWeight(300))
+		textLG.on(ui.Text("Fans also like")).Style(style.FontWeight(300), style.TextColor(s.heroInk(1)))
 		if cols := s.pageColumns(); wholeRows(len(artists), cols, 4) > wholeRows(len(artists), cols, 2) {
 			label := "Show all"
 			if st.showAllRelated {
@@ -1021,7 +1021,7 @@ func (s *Shell) relatedArtistCard(key string, a *types.Artist) {
 			avatar.Children(func() {
 				s.pageArt(midArt(a.Images), bind(s, s.cardArtSide), style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)))
 			})
-			textSM.on(ui.Text(a.Name)).Style(style.TextAlign(style.Center), style.SingleLine(true), style.MinWidth(0), style.Margin(12, 0, 0, 0), style.GroupHover(style.Underline(true)))
+			textSM.on(ui.Text(a.Name)).Style(style.TextColor(s.heroInk(1)), style.TextAlign(style.Center), style.SingleLine(true), style.MinWidth(0), style.Margin(12, 0, 0, 0), style.GroupHover(style.Underline(true)))
 		})
 	})
 }

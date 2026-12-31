@@ -142,13 +142,14 @@ func (s *Shell) ownRow(own func() *history.Own, name string, room func() float32
 			})
 			textXS.on(ui.Text(line)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0), style.Shrink(1),
 				style.TextColor(s.heroInk(0.65)))
+			quiet := s.quietInk(1)
 			b := ui.ButtonBase().Key("see-in-stats").Group().Style(style.NoShrink(true)).Label(link)
 			b.OnClick(s.act(func() {
 				s.navigate(route{kind: "stats", id: name})
 			}))
 			b.Children(func() {
 				textXS.on(ui.Text(link)).Style(style.NoWrap(true), s.themed(func() style.Attr {
-					return style.Of(style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+					return style.Of(style.TextColor(quiet()), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
 				}))
 			})
 		})

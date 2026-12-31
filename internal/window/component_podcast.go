@@ -428,7 +428,7 @@ func (s *Shell) podcastCard(key, name, cover, glyph, q string, line func() strin
 			ui.DynamicOn(bind(s, func() style.Color { return k.Foreground }), func(ink style.Color) {
 				textSM.on(emph(name, q, ink, false)).Style(style.SingleLine(true), style.MinWidth(0), style.Margin(8, 0, 0, 0))
 			})
-			textXS.on(ui.Text(s.text(line))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })), style.SingleLine(true), style.MinWidth(0))
+			textXS.on(ui.Text(s.text(line))).Style(style.TextColor(s.quietInk(0.8)), style.SingleLine(true), style.MinWidth(0))
 		})
 	})
 }

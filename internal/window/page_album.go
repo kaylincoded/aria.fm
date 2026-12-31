@@ -591,7 +591,7 @@ func (s *Shell) moreByShelf(st *albumState, by *types.Artist, shown []types.Albu
 	cols := s.pageColumns()
 	ui.Column().Key("more-by").Style(fade, style.Padding(40, 0, 0, 0), style.Gap(16)).Children(func() {
 		ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			textLG.on(ui.Text("More by "+by.Name)).Style(style.FontWeight(300), style.SingleLine(true), style.Grow(1), style.Basis(0), style.MinWidth(0))
+			textLG.on(ui.Text("More by "+by.Name)).Style(style.TextColor(s.heroInk(1)), style.FontWeight(300), style.SingleLine(true), style.Grow(1), style.Basis(0), style.MinWidth(0))
 			if more {
 				s.outlinePill("more-by-all", "Show all").Style(style.AlignSelf(style.Center), style.NoShrink(true)).OnClick(s.act(func() {
 					s.hintArtist(by)

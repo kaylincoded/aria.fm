@@ -22,9 +22,6 @@ const paletteLimit = 256
 type paletteHeld struct {
 	p    *palette
 	tick uint64
-	// shades is how dark the cover is where a hero's text lies
-	// (coverShades), all black until the cover has been read.
-	shades [shadeCells]float32
 }
 
 // palette returns the backdrop palette of the cover at url (lib/palette.ts's
@@ -47,7 +44,6 @@ func (a *artwork) palette(url string) *palette {
 	}
 	a.holdPalette(url, nil)
 	if img, ok := a.sources[url]; ok {
-		defer a.holdShades(url, coverShades(img))
 		p, ok := albumPalette(img)
 		if ok {
 			a.holdPalette(url, &p)
@@ -68,12 +64,10 @@ func (a *artwork) palette(url string) *palette {
 			return nil, false
 		}
 		p, ok := albumPalette(img)
-		shades := coverShades(img)
 		return func() {
 			if ok {
 				a.holdPalette(url, &p)
 			}
-			a.holdShades(url, shades)
 		}, true
 	})
 	return nil
@@ -85,23 +79,6 @@ func (a *artwork) holdPalette(url string, p *palette) {
 	a.tick++
 	a.palettes[url] = paletteHeld{p: p, tick: a.tick}
 	a.trimPalettes()
-}
-
-// holdShades keeps how dark the cover at url is beside its palette, or
-// beside its having none.
-func (a *artwork) holdShades(url string, shades [shadeCells]float32) {
-	if h, ok := a.palettes[url]; ok {
-		h.shades = shades
-		a.palettes[url] = h
-	}
-}
-
-// shade is how dark the cover at url is under text that runs hold of the way
-// across it, 0 black to 1 white, and black until the cover has been read. It
-// only reads: asking for the palette is what loads it.
-func (a *artwork) shade(url string, hold float32) float32 {
-	at := int(hold*shadeCells+0.5) - 1
-	return a.palettes[url].shades[min(max(at, 0), shadeCells-1)]
 }
 
 // trimPalettes drops the palettes asked for longest ago until no more than
@@ -138,6 +115,41 @@ func (a *artwork) trimPalettes() {
 func (a *artwork) putImage(url string, img image.Image) {
 	a.put(url, ui.NewBitmap(img))
 	a.sources[url] = img
+}
+
+// print returns the cover at url printed high-key (highKey), or nil while it
+// is made or when it can't be.
+func (a *artwork) print(url string) *ui.Bitmap {
+	if url == "" {
+		return nil
+	}
+	key := "print:" + url
+	if bmp, ok := a.m[key]; ok {
+		if bmp == nil {
+			a.asking(key)
+		} else {
+			a.used(key)
+		}
+		return bmp
+	}
+	if img, ok := a.sources[url]; ok {
+		a.keep(key, highKey(img), false)
+		return a.m[key]
+	}
+	a.m[key] = nil
+	a.start(key, func() (func(), bool) {
+		data := a.bytes(url)
+		if data == nil {
+			return nil, false
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, false
+		}
+		bmp := highKey(img)
+		return func() { a.keep(key, bmp, false) }, true
+	})
+	return nil
 }
 
 // floor is the hero's palette floor for url (paletteGradient), made once

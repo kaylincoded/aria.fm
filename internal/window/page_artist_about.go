@@ -153,7 +153,6 @@ func (s *Shell) artistAboutRow(st *artistState, d *artistData) artistRow {
 // aboutBio is the biography and who wrote it. With a room given it is
 // shortened to what bioCut says fits, with Read more under it.
 func (s *Shell) aboutBio(st *artistState, about *types.ArtistAbout, name string, room float32) {
-	k := &s.k
 	n, last, long := len(about.Bio), 0, false
 	if room > 0 {
 		var cutN, cutLast int
@@ -165,13 +164,13 @@ func (s *Shell) aboutBio(st *artistState, about *types.ArtistAbout, name string,
 	ui.Column().Key("bio").Style(style.Gap(bioParaGap), style.MaxWidth(aboutBioMax)).Children(func() {
 		for i, p := range about.Bio[:n] {
 			para := bioSize.on(ui.RichText(func() { s.bioRuns(p) }).Key(i)).Style(style.MinWidth(0),
-				style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) })))
+				style.TextColor(s.heroInk(0.85)))
 			if last > 0 && i == n-1 {
 				para.Style(style.MaxLines(last))
 			}
 		}
 		if by := bioBy(about, name); by != "" && last == 0 {
-			text13.on(ui.Text(by)).Style(style.LineHeight(18/text13.px), style.TextColor(s.color(func() style.Color { return k.MutedForeground })))
+			text13.on(ui.Text(by)).Style(style.LineHeight(18/text13.px), style.TextColor(s.quietInk(1)))
 		}
 	})
 	if long {
@@ -254,8 +253,7 @@ func bioCut(bio []types.BioParagraph, lines func(types.BioParagraph) int) (n, la
 // aboutFacts is where people listen, and the artist's links: one under the
 // other, or for flat, where they stand under the biography, in a row.
 func (s *Shell) aboutFacts(about *types.ArtistAbout, flat bool) {
-	k := &s.k
-	muted := s.color(func() style.Color { return k.MutedForeground })
+	muted := s.quietInk(1)
 	head := func(title string) {
 		text13.on(ui.Text(title)).Style(style.LineHeight(18/text13.px), style.TextColor(muted), style.Margin(0, 0, 7, 0))
 	}
@@ -405,7 +403,7 @@ func (s *Shell) nowAbout(st *nowPanel, a *types.Artist) {
 			st.aboutH = h
 		}
 	})
-	muted := s.color(func() style.Color { return k.MutedForeground })
+	muted := s.quietInk(1)
 	part.Children(func() {
 		ui.DynamicOn(shown, func(v nowAboutShown) {
 			if !v.done {

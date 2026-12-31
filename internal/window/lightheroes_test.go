@@ -69,6 +69,7 @@ func TestHeroPhotosSheet(t *testing.T) {
 					poke(s, func() {
 						delete(s.art.palettes, page.url)
 						delete(s.art.m, "floor:"+page.url)
+						delete(s.art.m, "print:"+page.url)
 						s.art.putImage(page.url, img)
 						s.art.m["frost:"+page.url], s.art.glass["frost:"+page.url] = frost, glass
 					})

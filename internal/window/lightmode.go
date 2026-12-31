@@ -2,6 +2,7 @@ package window
 
 import (
 	"image"
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/style"
@@ -29,81 +30,183 @@ func heroScrimStops(k *theme.Tokens) []ui.GradientStop {
 	}
 }
 
-// A light ground's scrim is two gradients of the ground's own color
-// (aria.fm-4vgw.4). The page's text is dark, so what it needs under it is
-// light: heroAcross pales the photo on the side the text is on, only as far
-// as this photo needs, and lets go of it toward the far side, where the
-// photo is itself; heroDown takes the photo into the page below the header.
-// It was one veil over the whole photo, as thick as an all-black cover
-// would need, which left a tenth of any other (aria.fm-feha).
-
-// heroVeil is how much of the ground the text's side of a photo wears for
-// the theme's text to hold AA over it. shade is the photo's dark there
-// (coverShade).
-func heroVeil(k *theme.Tokens, shade float32) float32 {
-	bg, fg := themeRGB(k.Background), themeRGB(heroForeground(k))
-	for a := heroVeilMin; a < 1; a += 0.01 {
-		var g theme.RGB
-		for i := range g {
-			g[i] = bg[i]*a + float64(shade)*(1-a)
-		}
-		if theme.Contrast(fg, g) >= heroVeilAA {
-			return float32(a)
-		}
-	}
-	return 1
-}
+// A light ground has no scrim (aria.fm-4vgw.4). Dark text over a photo needs
+// light under it, and enough of the ground laid over a photo to give it that
+// leaves a gray trace of one. There the photo is printed high-key instead
+// (highKey): its darks lifted until the text reads on them, its colors kept,
+// so it can stay under everything the page scrolls over it. The photo as it
+// is shows through where nothing is read: past the header's text, and until
+// the page is scrolled.
 
 const (
-	// heroVeilMin is what the brightest photo still wears: detail behind
-	// text is noise even where the contrast holds.
-	heroVeilMin = 0.3
-	// heroVeilAA is past AA: the shade is the dark end of the photo, not
-	// its darkest, and the header's quieter lines are not whole ink.
-	heroVeilAA = 5.6
+	// keyDark and keyLight are the OKLCH lightness the photo's darks and
+	// lights are printed at. keyDark is what the header's faintest ink
+	// (heroInk) holds AA over on every light built-in.
+	keyDark, keyLight = 0.805, 0.985
+	// keyChroma is the share of its color the photo keeps there, and
+	// keyMaxC the most: that light, a color at full strength is neon.
+	keyChroma, keyMaxC = 0.8, 0.075
+	// keyRange is the least spread of lightness that is stretched to fill
+	// the print: less is a flat photo, and stretched further, noise.
+	keyRange = 0.4
+	// keyWidth is how wide it is printed: soft beside the photo, which is
+	// easier to read over.
+	keyWidth = 512
+
+	// heroHoldMin is the least of the page's width the print stays whole
+	// over at the header, and heroFar the share of it at the far edge.
+	heroHoldMin, heroFar = 0.35, 0.1
 	// heroInkOn is what the header's ink stands at on the bare ground.
 	heroInkOn = 10.0
 	// glassAA is a hair over AA, for the 8-bit rounding of what is drawn.
 	glassAA = 4.6
-	// heroHoldMin is the least of the page's width the veil stays whole
-	// over, and heroVeilFar the share of it the far edge keeps.
-	heroHoldMin, heroVeilFar = 0.35, 0.15
-	// Scrolled heroSettleOver down, the photo wears heroSettled of the
-	// ground all over: headings and captions then cross any part of it.
-	heroSettled, heroSettleOver = 0.88, 180
+	// heroSettleOver is how far down a page is scrolled when the photo has
+	// given way to its print all over.
+	heroSettleOver = 180
 )
 
-// heroHold is how far across the veil stays whole for text that reaches
+// keyTone is c in the print, lo and hi being the photo's own darks and
+// lights. A color is printed a little under white, where there is room for
+// it, and never darker to the eye than the gray of keyDark: at one lightness
+// a magenta gives text less to stand on than a green.
+func keyTone(c theme.RGB, lo, hi float64) theme.RGB {
+	o := theme.RgbToOklch(c)
+	at := min(max((o.L-lo)/(hi-lo), 0), 1)
+	chroma := min(o.C*keyChroma, keyMaxC)
+	top := keyLight - 0.9*chroma
+	out := theme.Oklch(keyDark+(top-keyDark)*at, chroma, o.H)
+	for l := keyDark + (top-keyDark)*at; l < 1 && luminance(out) < keyFloor; {
+		l += 0.005
+		out = theme.Oklch(l, chroma, o.H)
+	}
+	return out
+}
+
+// keyFloor is the luminance of the gray of keyDark.
+var keyFloor = luminance(theme.Oklch(keyDark, 0, 0))
+
+func luminance(c theme.RGB) float64 {
+	return 0.2126*srgbToLinear(min(max(c[0], 0), 1)) + 0.7152*srgbToLinear(min(max(c[1], 0), 1)) + 0.0722*srgbToLinear(min(max(c[2], 0), 1))
+}
+
+// highKey is the photo printed high-key.
+func highKey(img image.Image) *ui.Bitmap {
+	b := img.Bounds()
+	w := min(keyWidth, max(1, b.Dx()))
+	dst := image.NewNRGBA(image.Rect(0, 0, w, max(1, b.Dy()*w/max(1, b.Dx()))))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	at := func(i int) theme.RGB {
+		return theme.RGB{float64(dst.Pix[i]) / 255, float64(dst.Pix[i+1]) / 255, float64(dst.Pix[i+2]) / 255}
+	}
+	var ls []float64
+	for i := 0; i+3 < len(dst.Pix); i += 4 * 37 {
+		ls = append(ls, theme.RgbToOklch(at(i)).L)
+	}
+	slices.Sort(ls)
+	lo, hi := ls[len(ls)*3/100], ls[len(ls)*97/100]
+	if short := keyRange - (hi - lo); short > 0 {
+		lo, hi = lo-short/2, hi+short/2
+	}
+	for i := 0; i+3 < len(dst.Pix); i += 4 {
+		out := keyTone(at(i), lo, hi)
+		for ch := range 3 {
+			dst.Pix[i+ch] = uint8(min(max(out[ch], 0), 1)*255 + 0.5)
+		}
+	}
+	return ui.NewBitmap(dst)
+}
+
+// keyPaper is what the print is on: the hue of k's ground at full light, so
+// that the grays of a black and white photo are warm on a cream page and
+// cool on a blue one.
+func keyPaper(k *theme.Tokens) style.Color {
+	g := themeRGB(k.Background)
+	most := max(g[0], g[1], g[2])
+	return style.RGB(uint8(g[0]/most*255+0.5), uint8(g[1]/most*255+0.5), uint8(g[2]/most*255+0.5))
+}
+
+// heroHold is how far across the print stays whole for text that reaches
 // reach of the way: a little past it. Near the far edge there is no far
 // side to let go of.
 func heroHold(reach float32) float32 {
-	hold := max(reach+0.06, heroHoldMin)
+	hold := max(reach+0.04, heroHoldMin)
 	if hold > 0.8 {
 		return 1
 	}
 	return hold
 }
 
-// heroAcross is the veil left to right: whole under the text, then easing
-// off to the photo itself.
-func heroAcross(k *theme.Tokens, veil, hold float32) []ui.GradientStop {
-	at := func(share, x float32) ui.GradientStop {
-		return ui.GradientStop{Color: theme.WithAlpha(k.Background, veil*share), At: x}
+// heroAcross is how much of the print covers the photo x of the way across a
+// header: all of it under the text, then easing off to the photo itself.
+func heroAcross(hold, x float32) float32 {
+	if hold >= 1 || x <= hold {
+		return 1
 	}
-	if hold >= 1 {
-		return []ui.GradientStop{at(1, 0), at(1, 1)}
+	return 1 - (1-heroFar)*smooth((x-hold)/(1-hold)/0.8)
+}
+
+// heroDown is how much of it covers what is left y of the way down: the
+// page's own sections start under the header.
+func heroDown(y float32) float32 { return smooth((y - 0.25) / 0.4) }
+
+// smooth eases 0 to 1: a corner in a slope shows as a line in the photo.
+func smooth(f float32) float32 {
+	f = min(max(f, 0), 1)
+	return f * f * (3 - 2*f)
+}
+
+// drawHero paints the photo and its print over it in r, both cropped as the
+// hero is. hold is how far across the header's text runs (heroHold) and
+// settled how far the page is scrolled past showing the photo. The painter
+// has no gradient mask, so the print goes over in strips a few pixels wide,
+// each at one strength: once across, and once down for what that left.
+// paper tints the print (keyPaper).
+func drawHero(p *ui.Painter, r ui.Rect, photo, print *ui.Bitmap, paper style.Color, hold, settled float32) {
+	place := func(b *ui.Bitmap) ui.Rect {
+		w, h := b.Size()
+		return coverAnchored(r, w, h, 0.2)
 	}
-	// Eased, not straight: a corner in the slope shows as a line down the
-	// photo.
-	past := func(f float32) float32 { return hold + (1-hold)*f }
-	share := func(f float32) float32 { return 1 - (1-heroVeilFar)*f }
-	return []ui.GradientStop{at(1, 0), at(1, hold), at(share(0.16), past(0.25)), at(share(0.5), past(0.5)), at(share(0.84), past(0.75)), at(heroVeilFar, 1)}
+	at := place(print)
+	pass := func(clip ui.Rect, a float32) {
+		if a <= 0 {
+			return
+		}
+		p.Clip(clip, 0, func() {
+			p.ImageRegion(print, ui.Rect{}, at, ui.ImageOptions{Tint: theme.WithAlpha(paper, a)})
+		})
+	}
+	p.Clip(r, 0, func() {
+		if hold >= 1 || settled >= 1 {
+			pass(r, 1)
+			return
+		}
+		p.ImageRegion(photo, ui.Rect{}, place(photo), ui.ImageOptions{})
+		// The strips' edges are whole pixels, or they show as hairlines.
+		px := 1 / max(p.Scale(), 0.5)
+		snap := func(v float32) float32 { return float32(math.Round(float64(v/px))) * px }
+		pass(ui.Rect{X: r.X, Y: r.Y, W: snap(r.X+hold*r.W) - r.X, H: r.H}, 1)
+		// Narrow ones: over a black photo a wider step shows as a stripe.
+		const strip = 3
+		n := max(1, int((1-hold)*r.W/strip))
+		for i := range n {
+			lo, hi := float32(i)/float32(n), float32(i+1)/float32(n)
+			x0, x1 := snap(r.X+(hold+(1-hold)*lo)*r.W), snap(r.X+(hold+(1-hold)*hi)*r.W)
+			pass(ui.Rect{X: x0, Y: r.Y, W: x1 - x0, H: r.H}, heroAcross(hold, hold+(1-hold)*(lo+hi)/2))
+		}
+		x := snap(r.X + hold*r.W)
+		n = max(1, int(r.H/strip))
+		for i := range n {
+			lo, hi := float32(i)/float32(n), float32(i+1)/float32(n)
+			y0, y1 := snap(r.Y+lo*r.H), snap(r.Y+hi*r.H)
+			pass(ui.Rect{X: x, Y: y0, W: r.X + r.W - x, H: y1 - y0}, 1-(1-heroDown((lo+hi)/2))*(1-settled))
+		}
+	})
 }
 
 // heroForeground is a light theme's text over a photo: its own, deepened
 // until it stands at heroInkOn on the bare ground. A theme with soft gray
 // text (Solarized Light, Everforest Light) has no contrast to spare for a
-// photo, and its veil hid nearly all of one (aria.fm-4vgw.4).
+// photo (aria.fm-4vgw.4).
 func heroForeground(k *theme.Tokens) style.Color {
 	bg, fg := themeRGB(k.Background), themeRGB(k.Foreground)
 	o := theme.RgbToOklch(fg)
@@ -119,11 +222,26 @@ func heroForeground(k *theme.Tokens) style.Color {
 func (s *Shell) heroInk(a float32) func() style.Color {
 	return s.color(func() style.Color {
 		if s.lightGround() {
-			return theme.WithAlpha(heroForeground(&s.k), 1-(1-a)*0.4)
+			return theme.WithAlpha(heroForeground(&s.k), max(1-(1-a)*0.4, heroFaint))
 		}
 		return theme.WithAlpha(s.k.Foreground, a)
 	})
 }
+
+// quietInk is a caption that may lie over a hero: the theme's muted text at
+// alpha a, and on a light ground the header's faintest ink, as muted gray
+// has no contrast to spare for a photo.
+func (s *Shell) quietInk(a float32) func() style.Color {
+	return s.color(func() style.Color {
+		if s.lightGround() {
+			return theme.WithAlpha(heroForeground(&s.k), heroFaint)
+		}
+		return theme.WithAlpha(s.k.MutedForeground, a)
+	})
+}
+
+// heroFaint is the faintest a light ground's ink over a photo is set.
+const heroFaint = 0.9
 
 // tintOver is the brand at share a over a photo: a tint alone on a dark
 // ground, and on a light one over the card's near-white, which a rose ink
@@ -133,41 +251,6 @@ func (s *Shell) tintOver(a float32) style.Color {
 		return theme.WithAlpha(lerpColor(s.k.Card, s.k.Primary, a), 0.88)
 	}
 	return theme.WithAlpha(s.k.Primary, a)
-}
-
-// heroDown takes the photo into the page: clear over the header, then the
-// ground, whole by the bottom, so there is no seam.
-func heroDown(k *theme.Tokens) []ui.GradientStop {
-	return []ui.GradientStop{
-		{Color: theme.WithAlpha(k.Background, 0), At: 0},
-		{Color: theme.WithAlpha(k.Background, 0.08), At: 0.3},
-		{Color: theme.WithAlpha(k.Background, 0.55), At: 0.6},
-		{Color: k.Background, At: 0.95},
-	}
-}
-
-// shadeCells is how many columns, and rows, a cover's shades are read in.
-const shadeCells = 16
-
-// coverShades is how dark img is where a hero's text lies, as sRGB grays:
-// the entry at x for text that covers the cover's columns up to x. Each is
-// averaged into cells about the size of a few letters, down to where the
-// header ends, and is the dark end of those, not the darkest: one black
-// corner does not set the veil for the whole photo.
-func coverShades(img image.Image) (out [shadeCells]float32) {
-	const down = shadeCells * 11 / 16
-	dst := image.NewNRGBA(image.Rect(0, 0, shadeCells, shadeCells))
-	draw.BiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
-	var cells []float64
-	for x := range shadeCells {
-		for y := range down {
-			c := dst.NRGBAAt(x, y)
-			cells = append(cells, 0.2126*srgbToLinear(float64(c.R)/255)+0.7152*srgbToLinear(float64(c.G)/255)+0.0722*srgbToLinear(float64(c.B)/255))
-		}
-		sorted := slices.Sorted(slices.Values(cells))
-		out[x] = float32(linearToSrgb(sorted[len(sorted)*15/100]))
-	}
-	return out
 }
 
 func themeRGB(c style.Color) theme.RGB {
