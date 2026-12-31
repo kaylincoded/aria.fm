@@ -344,7 +344,7 @@ func (a *App) Startup() {
 			a.librespot.RegisterPCMCallback(func(pcm []byte) {
 				_, _ = a.audio.Write(pcm)
 			})
-			a.librespot.RegisterPCMMarks(a.markPCM)
+			a.engine().RegisterPCMMarks(a.markPCM)
 		}
 		if err := a.librespot.Init(); err != nil {
 			appLog.Error("librespot.Init failed", "err", err)
