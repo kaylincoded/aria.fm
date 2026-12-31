@@ -37,9 +37,28 @@ func (a *App) GetQueue() (*types.Queue, error) {
 		return nil, err
 	}
 	a.noteExplicitAhead(q)
-	q = a.withContext(a.withCounts(a.withPending(q)))
+	a.noteQueueMeta(q)
+	q = a.withContext(a.withEditing(q))
 	a.noteQueueSnap(q)
 	return q, nil
+}
+
+// withEditing is a snapshot with its hand-queued tracks: as the player here
+// holds them, ready to edit, when the queue can be edited here
+// (aria.fm-0hrx.9); otherwise counted as they always were, with the reason
+// editing is not possible where there is one.
+func (a *App) withEditing(q *types.Queue) *types.Queue {
+	p, note := a.queueEditState()
+	if p != nil && q != nil {
+		if held, err := heldQueue(p); err == nil {
+			return withHeldQueue(q, held, p.UpcomingTracks(), a.queueTrackMeta)
+		}
+	}
+	q = a.withCounts(a.withPending(q))
+	if q != nil {
+		q.EditNote = note
+	}
+	return q
 }
 
 // withPending appends the parked queue to a Spotify snapshot, synthesising

@@ -513,10 +513,6 @@ func (s *Session) UpcomingTracks() []string {
 	return strings.Split(string(buf[:outLen]), "\n")
 }
 
-// QueuedTrack is a track queued by hand, as the player holds it: ID names
-// the one entry (a song queued twice is two), URI the song.
-type QueuedTrack struct{ ID, URI string }
-
 // ErrQueueEditUnsupported is a cdylib without queue editing (aria.fm-0hrx.9).
 var ErrQueueEditUnsupported = errors.New("this player build cannot change the queue")
 
@@ -526,34 +522,36 @@ func (s *Session) CanEditQueue() bool {
 }
 
 // QueuedTracks is the hand-queued tracks in the order they play, as the
-// player last told the service (aria.fm-0hrx.9). Nil with nothing queued.
-func (s *Session) QueuedTracks() ([]QueuedTrack, error) {
+// player last told the service (aria.fm-0hrx.9): each one's id, which names
+// the one entry (a song queued twice is two), and its uri. Nil with nothing
+// queued.
+func (s *Session) QueuedTracks() (ids, uris []string, err error) {
 	if s.r.queuedTracks == nil {
-		return nil, ErrQueueEditUnsupported
+		return nil, nil, ErrQueueEditUnsupported
 	}
 	buf := make([]byte, 16*1024)
 	var outLen uint64
 	switch code := s.r.queuedTracks(unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen)); code {
 	case ffiOK:
 	case ffiErrNotInitialized:
-		return nil, ErrSessionNotReady
+		return nil, nil, ErrSessionNotReady
 	default:
-		return nil, fmt.Errorf("queued tracks: %s", ffiErrorString(code))
+		return nil, nil, fmt.Errorf("queued tracks: %s", ffiErrorString(code))
 	}
-	return parseQueued(string(buf[:outLen])), nil
+	ids, uris = parseQueued(string(buf[:outLen]))
+	return ids, uris, nil
 }
 
 // parseQueued reads QueuedTracks' lines; one without its tab is no entry.
-func parseQueued(text string) []QueuedTrack {
-	var out []QueuedTrack
+func parseQueued(text string) (ids, uris []string) {
 	for _, line := range strings.Split(text, "\n") {
 		id, uri, ok := strings.Cut(line, "\t")
 		if !ok || id == "" || uri == "" {
 			continue
 		}
-		out = append(out, QueuedTrack{ID: id, URI: uri})
+		ids, uris = append(ids, id), append(uris, uri)
 	}
-	return out
+	return ids, uris
 }
 
 // SetQueue sets the hand-queued tracks to entries, in that order

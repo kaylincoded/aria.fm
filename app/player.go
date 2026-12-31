@@ -41,6 +41,12 @@ type player interface {
 	// the songs after it: what a run of skips walks past the queue the Web
 	// API names (skip_ahead.go).
 	UpcomingTracks() []string
+	// CanEditQueue, QueuedTracks and SetQueue read and set the hand-queued
+	// tracks (queue_edit.go, aria.fm-0hrx.9); a cdylib without them says
+	// CanEditQueue false.
+	CanEditQueue() bool
+	QueuedTracks() (ids, uris []string, err error)
+	SetQueue(entries []string) error
 
 	RegisterEventHandler(fn librespot.EventHandler)
 	RegisterPCMCallback(fn librespot.PCMHandler)

@@ -140,7 +140,7 @@ func TestQueueEditWithoutTheSymbolsSaysSo(t *testing.T) {
 	if s.CanEditQueue() {
 		t.Fatal("CanEditQueue with no symbols")
 	}
-	if _, err := s.QueuedTracks(); !errors.Is(err, ErrQueueEditUnsupported) {
+	if _, _, err := s.QueuedTracks(); !errors.Is(err, ErrQueueEditUnsupported) {
 		t.Fatalf("QueuedTracks: %v", err)
 	}
 	if err := s.SetQueue(nil); !errors.Is(err, ErrQueueEditUnsupported) {
@@ -161,13 +161,12 @@ func TestQueuedTracksReadsUidAndUriPerLine(t *testing.T) {
 	if !s.CanEditQueue() {
 		t.Fatal("CanEditQueue with both symbols")
 	}
-	got, err := s.QueuedTracks()
+	ids, uris, err := s.QueuedTracks()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []QueuedTrack{{"q1", "x:track:a"}, {"q7", "x:episode:b"}}
-	if !slices.Equal(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
+	if !slices.Equal(ids, []string{"q1", "q7"}) || !slices.Equal(uris, []string{"x:track:a", "x:episode:b"}) {
+		t.Fatalf("got %v %v", ids, uris)
 	}
 }
 

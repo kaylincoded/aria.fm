@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -45,12 +46,21 @@ type fakePlayer struct {
 	checkRefused bool
 	keysHeld     atomic.Bool
 	upcoming     []string
-	checkErr     error
-	checkCalls   int
-	mu           sync.Mutex
-	startErr     error
-	startCalls   int
-	stopCalls    int
+	// queue is the hand-queued tracks (queue_edit.go); canEdit says the
+	// build edits them, and edits are what SetQueue was sent. ignoreEdits
+	// takes an edit and never applies it, setErr refuses it.
+	queue       []queuedTrack
+	canEdit     bool
+	edits       [][]string
+	ignoreEdits bool
+	setErr      error
+	queueN      int
+	checkErr    error
+	checkCalls  int
+	mu          sync.Mutex
+	startErr    error
+	startCalls  int
+	stopCalls   int
 	// stopErr makes the teardown fail, which is the path where a restart is
 	// requested and never happens (aria.fm-hk2b).
 	stopErr error
@@ -175,6 +185,46 @@ func (f *fakePlayer) UpcomingTracks() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.upcoming
+}
+
+// CanEditQueue answers canEdit.
+func (f *fakePlayer) CanEditQueue() bool { return f.canEdit }
+
+// QueuedTracks answers queue.
+func (f *fakePlayer) QueuedTracks() (ids, uris []string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, t := range f.queue {
+		ids, uris = append(ids, t.ID), append(uris, t.URI)
+	}
+	return ids, uris, nil
+}
+
+// SetQueue applies entries as the player does: an id still queued keeps its
+// track, once; a URI is a new entry; the rest leave.
+func (f *fakePlayer) SetQueue(entries []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.edits = append(f.edits, append([]string(nil), entries...))
+	if f.setErr != nil || f.ignoreEdits {
+		return f.setErr
+	}
+	held := make(map[string]queuedTrack, len(f.queue))
+	for _, t := range f.queue {
+		held[t.ID] = t
+	}
+	var out []queuedTrack
+	for _, e := range entries {
+		if t, ok := held[e]; ok {
+			out = append(out, t)
+			delete(held, e)
+		} else if playableURI(e) {
+			f.queueN++
+			out = append(out, queuedTrack{ID: "new" + strconv.Itoa(f.queueN), URI: e})
+		}
+	}
+	f.queue = out
+	return nil
 }
 
 // KeysHeld answers keysHeld (keys_held.go).
