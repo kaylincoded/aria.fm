@@ -20,6 +20,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
+	"aria.fm/internal/secretstore"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/soloist"
 	"aria.fm/internal/store"
@@ -173,6 +174,16 @@ type App struct {
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
+	// Audio keys kept between sessions (audio_keys.go, aria.fm-dpa4.9).
+	// keysMu guards keys, keysTried and keysSeeded; keyNotes is written by
+	// one goroutine, started by keysWriter.
+	keysMu     sync.Mutex
+	keys       keyKeeper
+	keysTried  bool
+	keysSeeded bool
+	masterKeys masterKeys
+	keysWriter sync.Once
+	keyNotes   chan keyNote
 
 	// episodes is how far the listener got in each episode
 	// (episode_progress.go).
@@ -254,6 +265,7 @@ func New(
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
 		metaStore:    metaStore,
+		masterKeys:   secretstore.Keyring{},
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
@@ -344,7 +356,7 @@ func (a *App) audioCacheLimit() uint64 {
 func (a *App) Startup() {
 	appLog.Info("aria.fm starting up")
 	if a.librespot != nil {
-		a.librespot.RegisterEventHandler(a.handleLibrespotEvent)
+		a.librespot.RegisterEventHandler(a.onEngineEvent)
 		if a.audio != nil {
 			a.librespot.RegisterPCMCallback(func(pcm []byte) {
 				_, _ = a.audio.Write(pcm)

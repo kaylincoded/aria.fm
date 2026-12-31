@@ -50,6 +50,8 @@ type fakePlayer struct {
 	checkRefused bool
 	keysHeld     atomic.Bool
 	upcoming     []string
+	// remembered is each batch of kept audio keys handed over (audio_keys.go).
+	remembered [][]byte
 	// queue is the hand-queued tracks (queue_edit.go); canEdit says the
 	// build edits them, and edits are what SetQueue was sent. ignoreEdits
 	// takes an edit and never applies it, setErr refuses it.
@@ -228,6 +230,14 @@ func (f *fakePlayer) SetQueue(entries []string) error {
 		}
 	}
 	f.queue = out
+	return nil
+}
+
+// RememberKeys records the kept keys handed over (audio_keys.go).
+func (f *fakePlayer) RememberKeys(records []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.remembered = append(f.remembered, append([]byte(nil), records...))
 	return nil
 }
 

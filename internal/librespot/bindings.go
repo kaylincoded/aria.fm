@@ -42,7 +42,12 @@ const (
 	// EventAccountRefused: this account is given no audio keys, so the
 	// player stopped (ffi >= 0.1.16, aria.fm-c7r6).
 	EventAccountRefused = 17
-	EventError          = 99
+	// Audio keys kept between sessions (ffi feat/remember-keys,
+	// aria.fm-dpa4.9). EventKeyLearned carries a key in hex: it is handled
+	// before anything is logged or emitted (app/audio_keys.go).
+	EventKeyLearned   = 18
+	EventKeyForgotten = 19
+	EventError        = 99
 )
 
 // FFI return codes. Match LRS_OK + LRS_ERR_* on the Rust side.
@@ -101,6 +106,8 @@ type raw struct {
 	// out a refused audio key, 0 otherwise, or an error code.
 	audioKeyBackingOff func() int32
 	upcomingTracks     func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (aria.fm-dpa4.9): hands over kept audio keys.
+	rememberKeys func(keys unsafe.Pointer, n uint64) int32
 	// Optional (aria.fm-0hrx.9): the hand-queued tracks, one uid<TAB>uri a
 	// line, and setting them, a uid or a uri a line.
 	queuedTracks func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
@@ -161,6 +168,8 @@ func bind(handle uintptr) *raw {
 	optionalBind(&r.audioKeyBackingOff, handle, "lrs_audio_key_backing_off")
 	// ffi >= 0.1.21: the tracks the player has ahead (aria.fm-dpa4.13).
 	optionalBind(&r.upcomingTracks, handle, "lrs_upcoming_tracks")
+	// Kept audio keys (aria.fm-dpa4.9). Absent, every key is asked for.
+	optionalBind(&r.rememberKeys, handle, "lrs_remember_keys")
 	// Queue editing (aria.fm-0hrx.9). Absent, the queue panel says the
 	// queue cannot be changed here and draws no edit controls.
 	optionalBind(&r.queuedTracks, handle, "lrs_queued_tracks")
