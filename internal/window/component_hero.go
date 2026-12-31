@@ -6,8 +6,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"aria.fm/internal/theme"
 )
 
 // HeroBackdrop.tsx: the hero photo behind the detail pages. It is NOT drawn
@@ -100,7 +98,6 @@ func heroRouteKind(kind string) bool {
 // replaces, which is dropped once the fade is over (aria.fm-gt8g).
 func (s *Shell) heroBackdrop(r func() route) {
 	c := ui.Current()
-	k := &s.k
 	h := s.hero()
 	size := c.Size()
 	url := bind(s, func() string {
@@ -201,14 +198,7 @@ func (s *Shell) heroBackdrop(r func() route) {
 			// background, so the hero dissolves into whatever color the page
 			// is with no seam.
 			ui.Box().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), s.themed(func() style.Attr {
-				return ui.GradientFill(ui.LinearGradient{
-					Angle: 180,
-					Stops: []ui.GradientStop{
-						{Color: theme.WithAlpha(k.ScrimArtwork, 0.3), At: 0},
-						{Color: theme.WithAlpha(k.ScrimArtwork, 0.7), At: 0.55},
-						{Color: k.Background, At: 1},
-					},
-				})
+				return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: s.heroScrim()})
 			}))
 		})
 	})

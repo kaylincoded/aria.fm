@@ -74,7 +74,8 @@ type lyricsShowing struct{ cur *lyricsState }
 
 func (s *Shell) lyricsPage(_ route) {
 	k := &s.k
-	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	// Under a cover the lyrics sit on its color (aria.fm-kw5t.1).
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), s.glowFill()).Children(func() {
 		s.lyricsBody()
 		// The visible way out; Escape does the same thing (the shell handles
 		// it, since lyrics is a toggle rather than a nav-stack entry).

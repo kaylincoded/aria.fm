@@ -95,10 +95,11 @@ func TestCatalogEveryBuiltInDerivesWithoutWarning(t *testing.T) {
 
 // the catalog as a whole
 
-// it("has ten themes")
-func TestCatalogHasTenThemes(t *testing.T) {
-	if len(Catalog) != 10 {
-		t.Errorf("%d themes, want 10", len(Catalog))
+// it("has ten themes"), and since light mode (aria.fm-4nmh) the seven
+// official light siblings beside them: seventeen.
+func TestCatalogHasSeventeenThemes(t *testing.T) {
+	if len(Catalog) != 17 {
+		t.Errorf("%d themes, want 17", len(Catalog))
 	}
 }
 
@@ -119,11 +120,28 @@ func TestCatalogHasUniqueSlugsAndFindsThem(t *testing.T) {
 	}
 }
 
-// it("is dark-only until aria.fm-4vgw lands")
-func TestCatalogIsDarkOnlyUntil4vgwLands(t *testing.T) {
+// it("is dark-only until aria.fm-4vgw lands"). It has landed: the ten
+// stay dark, and the light ones are exactly the seven with an official
+// light sibling under the same license. Nord, Dracula and Kanagawa have
+// none, and aria.fm does not invent one (aria.fm-4nmh).
+func TestCatalogIsLightOnlyWhereUpstreamIs(t *testing.T) {
+	light := map[string]bool{
+		"catppuccin-latte": true, "tokyo-night-light": true, "gruvbox-light": true, "rose-pine-dawn": true,
+		"everforest-light": true, "solarized-light": true, "one-light": true,
+	}
 	for _, e := range Catalog {
-		if e.Doc.Mode != "dark" {
-			t.Errorf("%s is %s", e.Doc.Name, e.Doc.Mode)
+		if want := map[bool]string{true: "light", false: "dark"}[light[e.Doc.Slug]]; e.Doc.Mode != want {
+			t.Errorf("%s is %s, want %s", e.Doc.Name, e.Doc.Mode, want)
+		}
+		if e.Doc.Mode == "light" && !DerivedIsLight(map[string]string{"background": e.Doc.Anchors.Background}) {
+			t.Errorf("%s says light over a dark ground %s", e.Doc.Name, e.Doc.Anchors.Background)
+		}
+	}
+	for _, none := range []string{"nord", "dracula", "kanagawa"} {
+		for _, e := range Catalog {
+			if e.Doc.Mode == "light" && strings.HasPrefix(e.Doc.Slug, none) {
+				t.Errorf("%s has no official light variant, and %s is one", none, e.Doc.Slug)
+			}
 		}
 	}
 }

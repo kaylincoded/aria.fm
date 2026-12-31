@@ -51,8 +51,8 @@ func TestDeriveReproducesTheNativePalette(t *testing.T) {
 // Every shipped built-in is held to the same bar as something a user
 // pasted in: one that fails is invisible until somebody selects it.
 func TestCatalogValidates(t *testing.T) {
-	if len(theme.Catalog) != 10 {
-		t.Errorf("the catalog has %d themes, docs/theming.md lists ten", len(theme.Catalog))
+	if len(theme.Catalog) != 17 {
+		t.Errorf("the catalog has %d themes, docs/theming.md lists seventeen", len(theme.Catalog))
 	}
 	for _, e := range theme.Catalog {
 		v, err := theme.ValidateTheme(e.Doc)

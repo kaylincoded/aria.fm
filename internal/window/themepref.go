@@ -210,13 +210,16 @@ type themeEngine struct {
 	// like nothing is selected.
 	fallback string
 	booted   bool
+	// base is the theme's own palette, before color from the cover tints
+	// it (covercolor.go): what the window wears with the feature off.
+	base theme.Tokens
 	// stopOmarchy ends the desktop follower; nil when it is not running.
 	stopOmarchy chan struct{}
 }
 
 func (s *Shell) theme() *themeEngine {
 	return featureState(s, "theme", func() *themeEngine {
-		return &themeEngine{ref: nativeTheme, mode: "dark"}
+		return &themeEngine{ref: nativeTheme, mode: "dark", base: theme.AriaTokens}
 	})
 }
 
@@ -224,12 +227,27 @@ func (s *Shell) theme() *themeEngine {
 // derive's output replacing s.k, which lib/theme/apply.ts does by writing
 // --color-* onto :root. The swap here is instant; a theme picked in
 // Preferences cross-fades around it (fadeTheme, themefade.go).
+//
+// A fade in flight (a song's colors changing) is turned toward the new
+// palette rather than left to land on the old one.
 func (s *Shell) applyTheme(ref string) {
+	to := s.themeTarget(ref)
+	if f := s.theme().fade; f != nil {
+		f.to = to
+		return
+	}
+	s.k = to
+}
+
+// themeTarget resolves a reference, makes it the theme in use, and returns
+// the palette the window should wear for it.
+func (s *Shell) themeTarget(ref string) theme.Tokens {
 	t := s.theme()
 	r := resolveTheme(ref, t.ctx)
 	t.ref, t.mode, t.fallback = ref, r.application.mode, r.fallbackReason
-	s.k = r.application.k
+	t.base = r.application.k
 	s.followDesktop(ref == "omarchy")
+	return s.withCover(t.base)
 }
 
 // followDesktop starts or stops the Omarchy follower, which runs only
@@ -286,6 +304,7 @@ func (s *Shell) bootTheme() {
 		}
 		cfg, _ := settingsLoad()
 		t.booted = true
+		s.cover().off = cfg.UI.CoverColorOff
 		s.applyTheme(cfg.UI.Theme)
 		if !mounting {
 			s.touch()

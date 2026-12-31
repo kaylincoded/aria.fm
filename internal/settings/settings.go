@@ -111,6 +111,11 @@ type UISettings struct {
 	// rejecting an unknown name would make the file unloadable after a
 	// downgrade.
 	Theme string `json:"theme"`
+	// CoverColorOff turns off color from the cover (Preferences >
+	// Appearance, aria.fm-kw5t.1): the window then wears the theme's own
+	// ground and accent whatever plays. Stored as the opt-out so an absent
+	// key, every file written before it, is on.
+	CoverColorOff bool `json:"cover_color_off,omitempty"`
 	// MediaControls is whether the app shows in the system's media
 	// controls and answers its media keys (Preferences > General,
 	// aria.fm-0hrx.22). On unless switched off: false is a real setting,

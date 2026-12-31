@@ -1,0 +1,247 @@
+package theme
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/egoist/mygo/style"
+)
+
+// Color from the cover (aria.fm-kw5t.1): the palette the window wears while
+// a song plays, made from the song's cover and the theme in use.
+//
+// It is a re-tint, not a repaint. The theme keeps its lightness, its text
+// and aria.fm's ramp; the cover gives the ground a hue, a wash for the
+// ground to blend toward, and an accent. Every value is fitted by
+// measurement, the way derive fits a theme, and the result is held to the
+// same validator, so no cover can make the app unreadable: one that cannot
+// be fitted, or that has no color to give (a gray cover), leaves the theme
+// as it was.
+//
+// Pure: no window, no clock. The window extracts the palette beside the
+// main thread and caches it per cover (albumpalette.go).
+
+// Cover is a cover's palette as the window extracts it (vibrant.go): a dark
+// base and two vibrant swatches, each sRGB 0..1.
+type Cover struct{ Base, Vibrant, Light RGB }
+
+const (
+	// coverMinChroma is the OKLCH chroma under which a cover is gray: a
+	// tint made from it is a muddy beige or a dirty blue, and the theme's
+	// own accent reads better.
+	coverMinChroma = 0.04
+	// coverGroundFloor is how light a dark ground is lifted to before it
+	// can carry a hue at all: pure black has none to give.
+	coverGroundFloor = 0.16
+	// The ground's chroma: enough to name the cover's hue, not enough to
+	// color the text over it.
+	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.018
+	// The wash's far end sits this much lighter (darker on a light ground)
+	// than the ground, at this chroma, toward the accent's hue.
+	coverWashLift                             = 0.05
+	coverWashChromaDark, coverWashChromaLight = 0.06, 0.035
+	// coverAccentChroma caps the accent: past it a neon cover's accent
+	// shouts over the whole window.
+	coverAccentChroma = 0.17
+	// coverAA is AA with a little room, so a rounding step from 8-bit
+	// sRGB can never put a pair under 4.5.
+	coverAA = AAText + 0.1
+	// coverTint is how much of the accent the brand-on-tint pill's ground
+	// takes (the See in Stats pill, Primary at 18%).
+	coverTint = 0.18
+	// The glow's step above the wash on a dark ground, and its chroma:
+	// enough to read as the cover's color, short of a poster.
+	coverGlowLift                             = 0.07
+	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.06
+)
+
+// CoverTokens returns the palette base wears under cover, and whether the
+// cover gave one. When it did not, base comes back unchanged.
+func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
+	vib, ok := coverHue(cover)
+	if !ok {
+		return base, false
+	}
+	g := RgbToOklch(rgbOfColor(base.Background))
+	light := g.L > 0.5
+
+	// The ground: the theme's lightness under the cover's darkest color's
+	// hue, so a cover's shadows set the room and its brights the accent.
+	groundHue := vib.H
+	if b := RgbToOklch(cover.Base); b.C >= 0.025 {
+		groundHue = b.H
+	}
+	gL, gC := max(g.L, coverGroundFloor), coverGroundChromaDark
+	if light {
+		gL, gC = g.L, coverGroundChromaLight
+	}
+	gC *= muddyDamp(groundHue)
+	ground := OklchToRgb(oklch{L: gL, C: gC, H: groundHue})
+
+	// The ramp is derive's, from the tinted ground and the theme's own
+	// text, and it must pass the validator every theme passes.
+	derived, warnings, err := Derive(ThemeDoc{Tier: "B", Anchors: ThemeAnchors{
+		Background: ToHex(ground), Foreground: hexOfColor(base.Foreground),
+	}})
+	if err != nil || len(warnings) > 0 || len(ValidateTokens(derived, nil)) > 0 {
+		return base, false
+	}
+	k, err := PaletteFrom(derived)
+	if err != nil {
+		return base, false
+	}
+	// What derive does not make stays the theme's.
+	k.Destructive, k.DestructiveFg, k.Warning = base.Destructive, base.DestructiveFg, base.Warning
+	k.Mark, k.MarkDot = base.Mark, base.MarkDot
+
+	k.Wash = coverWash(k, gL, light, vib.H)
+	accent, fg, hover, ok := coverAccent(k, vib, light)
+	if !ok {
+		return base, false
+	}
+	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk = accent, fg, hover, accent, accent
+	k.Glow = coverGlow(k, light)
+	return k, true
+}
+
+// muddyDamp is how much of its chroma a dark tint keeps at hue: the
+// yellows and yellow-greens (OKLCH 80 to 125 degrees), which in the dark
+// read as olive and mud rather than as the cover, keep less, easing in
+// and out of the band so neighboring hues do not jump.
+func muddyDamp(hue float64) float64 {
+	const lo, hi, edge, keep = 80.0, 125.0, 15.0, 0.45
+	switch {
+	case hue < lo-edge || hue > hi+edge:
+		return 1
+	case hue < lo:
+		return 1 - (1-keep)*(hue-(lo-edge))/edge
+	case hue > hi:
+		return 1 - (1-keep)*((hi+edge)-hue)/edge
+	}
+	return keep
+}
+
+// coverHue is the cover's color: the most chromatic of its swatches,
+// preferring the vibrant one when it is nearly as colorful, as the eye
+// does. False for a gray cover.
+func coverHue(c Cover) (oklch, bool) {
+	vib, lit, base := RgbToOklch(c.Vibrant), RgbToOklch(c.Light), RgbToOklch(c.Base)
+	best := vib
+	for _, o := range []oklch{lit, base} {
+		if o.C > best.C*1.35 {
+			best = o
+		}
+	}
+	return best, best.C >= coverMinChroma
+}
+
+// coverWash is the wash's far end: the ground a step toward the accent's
+// hue, pulled back toward the ground until the page's text still reads
+// over it.
+func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
+	step, chroma := coverWashLift, coverWashChromaDark
+	if light {
+		step, chroma = -coverWashLift, coverWashChromaLight
+	}
+	chroma *= muddyDamp(hue)
+	for i := 0; i <= 20; i++ {
+		f := 1 - float64(i)/20
+		w := colorOfRGB(OklchToRgb(oklch{L: gL + step*f, C: chroma * f, H: hue}))
+		if contrastColors(k.Foreground, w) >= coverAA && contrastColors(k.MutedForeground, w) >= coverAA {
+			return w
+		}
+	}
+	return k.Background
+}
+
+// coverGlow is the wash steeped in the accent's hue: on a dark ground a
+// step lighter and much more colorful, on a light one as light and more
+// colorful, so the text over it keeps its contrast. Backed off toward the
+// wash until the page's text and its secondary text still read over it.
+func coverGlow(k Tokens, light bool) style.Color {
+	w, a := RgbToOklch(rgbOfColor(k.Wash)), RgbToOklch(rgbOfColor(k.Primary))
+	lift, chroma := coverGlowLift, coverGlowChromaDark
+	if light {
+		// Lighter, if anything: dark text over it gains contrast.
+		lift, chroma = 0.02, coverGlowChromaLight
+	}
+	chroma = min(chroma, a.C)
+	for i := 0; i <= 20; i++ {
+		f := 1 - float64(i)/20
+		g := colorOfRGB(OklchToRgb(oklch{L: w.L + lift*f, C: w.C + (chroma-w.C)*f, H: a.H}))
+		if contrastColors(k.Foreground, g) >= coverAA && contrastColors(k.MutedForeground, g) >= coverAA {
+			return g
+		}
+	}
+	return k.Wash
+}
+
+// coverAccent fits the cover's hue as an accent: walked away from the
+// ground until it reads as text on every surface it is set on, and a label
+// in near-white or near-black reads on it and on its hover.
+func coverAccent(k Tokens, vib oklch, light bool) (accent, fg, hover style.Color, ok bool) {
+	chroma := min(vib.C, coverAccentChroma)
+	ink := colorOfRGB(OklchToRgb(oklch{L: 0.17, C: 0.02, H: vib.H}))
+	white := style.RGB(255, 255, 255)
+	surfaces := []style.Color{k.Background, k.Wash, k.Card, k.Secondary}
+	reads := func(c style.Color) bool {
+		for _, s := range surfaces {
+			if contrastColors(c, s) < coverAA || contrastColors(c, mixColors(s, c, coverTint)) < AAText {
+				return false
+			}
+		}
+		return true
+	}
+	// The walk starts at the cover's own lightness, kept to a band that
+	// can carry color: a yellow is only yellow when it is light, and
+	// fitted from a mid-tone it comes out olive. A dark ground walks it
+	// up from there; a light one walks it down.
+	from, to, step := min(max(vib.L, 0.68), 0.88), 0.97, 0.01
+	if light {
+		from, to, step = min(max(vib.L, 0.3), 0.62), 0.25, -0.01
+	}
+	for L := from; (step > 0 && L <= to) || (step < 0 && L >= to); L += step {
+		c := colorOfRGB(OklchToRgb(oklch{L: L, C: chroma, H: vib.H}))
+		if !reads(c) {
+			continue
+		}
+		label, hoverL := ink, L+0.04
+		if contrastColors(white, c) > contrastColors(ink, c) {
+			label, hoverL = white, L-0.04
+		}
+		h := colorOfRGB(OklchToRgb(oklch{L: hoverL, C: chroma, H: vib.H}))
+		if contrastColors(label, c) >= coverAA && contrastColors(label, h) >= coverAA {
+			return c, label, h, true
+		}
+	}
+	return style.Color{}, style.Color{}, style.Color{}, false
+}
+
+// TokensHex is a palette's themeable tokens as hex, the shape derive
+// returns and the validator reads.
+func TokensHex(k Tokens) map[string]string {
+	out := make(map[string]string, len(TokenFields))
+	for name, field := range TokenFields {
+		out[name] = hexOfColor(*field(&k))
+	}
+	return out
+}
+
+func rgbOfColor(c style.Color) RGB {
+	return RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255}
+}
+
+func colorOfRGB(c RGB) style.Color {
+	to := func(v float64) uint8 { return uint8(math.Round(clamp01(v) * 255)) }
+	return style.RGB(to(c[0]), to(c[1]), to(c[2]))
+}
+
+func hexOfColor(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+
+func contrastColors(a, b style.Color) float64 { return Contrast(rgbOfColor(a), rgbOfColor(b)) }
+
+// mixColors is b laid over a at t, as an alpha over an opaque ground.
+func mixColors(a, b style.Color, t float64) style.Color {
+	l := func(x, y uint8) uint8 { return uint8(math.Round(float64(x) + (float64(y)-float64(x))*t)) }
+	return style.RGB(l(a.R, b.R), l(a.G, b.G), l(a.B, b.B))
+}

@@ -137,6 +137,9 @@ type Backend interface {
 	SetRepeat(state string) error
 	SetShuffle(on bool) error
 	SetTheme(ref string) error
+	// SetCoverColor is whether the window takes its colors from the cover
+	// playing (aria.fm-kw5t.1).
+	SetCoverColor(on bool) error
 	// SetVolumeLevel is how loud normalization aims: "loud", "normal" or
 	// "quiet" (aria.fm-0hrx.17).
 	SetVolumeLevel(level string) error

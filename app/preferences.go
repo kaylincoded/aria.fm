@@ -282,6 +282,13 @@ var themeRef = regexp.MustCompile(`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+
 // Validates shape, not slug: the catalog is the UI's, rejecting unknown
 // names would break settings written by a newer build, and an unresolvable
 // theme falls back to the native palette harmlessly.
+// SetCoverColor turns color from the cover on or off (aria.fm-kw5t.1).
+func (a *App) SetCoverColor(on bool) error {
+	return a.updateSettings(func(s *settings.Settings) {
+		s.UI.CoverColorOff = !on
+	})
+}
+
 func (a *App) SetTheme(ref string) error {
 	if !themeRef.MatchString(ref) {
 		return fmt.Errorf("app: invalid theme reference %q", ref)
