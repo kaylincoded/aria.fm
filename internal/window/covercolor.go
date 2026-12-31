@@ -18,6 +18,11 @@ import (
 // (theme.CoverTokens, aria.fm-kw5t.3). A gray cover leaves the theme as it
 // is. Preferences > Appearance turns it off.
 //
+// Only aria.fm and aria.fm (light) wear it. A theme someone picked for its
+// colors keeps them, every surface and the playing row included, whatever
+// plays (aria.fm-kw5t.7); the song is still followed, so going back to one
+// of our own puts its cover on at once.
+//
 // Fast by construction: the palette is the one the album hero already
 // extracts beside the main thread and caches per cover (albumpalette.go),
 // read here from the bar's own small cover, which is already loaded; the
@@ -81,11 +86,11 @@ func coverOf(p palette) theme.Cover {
 }
 
 // withCover is base as the window wears it now: tinted by the cover
-// playing, or base itself with the feature off or nothing to take a color
-// from.
+// playing, or base itself with the feature off, under a theme that is not
+// aria.fm's own, or with nothing to take a color from.
 func (s *Shell) withCover(base theme.Tokens) theme.Tokens {
 	c := s.cover()
-	if c.off || !c.has {
+	if c.off || !c.has || !s.theme().native {
 		return base
 	}
 	key := coverTokensKey{pal: c.pal, background: base.Background, foreground: base.Foreground}

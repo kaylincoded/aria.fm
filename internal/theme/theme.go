@@ -149,6 +149,30 @@ var AriaTokens = Tokens{
 	Glow:            HSL(0, 0, 0),
 }
 
+// AriaLightTokens is "aria.fm (light)", our own palette in daylight
+// (aria.fm-kw5t.7): a neutral page a shade under white, so cards stand off it
+// and a cover's color has something to tint, with aria.fm's ramp around it.
+// Derived rather than hand-set, as the light rules (raiseLight, the inks) are
+// the ones every light theme follows.
+//
+// Its rose is the brand's own hue one notch deeper, AriaTokens' hover, as
+// the brand's exact value is under 3:1 on a tinted light surface.
+var AriaLightTokens = ariaLight()
+
+func ariaLight() Tokens {
+	derived, warnings, err := Derive(ThemeDoc{Tier: "B", Anchors: ThemeAnchors{Background: "#f3f3f4", Foreground: "#17171a"}})
+	if err != nil || len(warnings) > 0 {
+		panic(fmt.Sprintf("theme: aria.fm (light) does not derive: %v %v", err, warnings))
+	}
+	k, err := PaletteFrom(derived)
+	if err != nil {
+		panic(err)
+	}
+	k.Primary, k.PrimaryHover = AriaTokens.PrimaryHover, HSL(350, 80, 50)
+	k.Playing = k.Primary
+	return k
+}
+
 // HSL converts a CSS HSL() triple (degrees, percent, percent) so the tokens
 // above read exactly as globals.css writes them.
 func HSL(h, s, l float64) style.Color {

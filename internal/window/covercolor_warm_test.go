@@ -45,17 +45,17 @@ var warmCovers = []struct{ name, top, bottom string }{
 }
 
 // TestCoverColorWarmCovers writes the Library under each warm cover, on
-// aria.fm's dark ground and a light theme, for the eye (aria.fm-4vgw).
+// aria.fm's dark ground and its light one, for the eye (aria.fm-4vgw).
 func TestCoverColorWarmCovers(t *testing.T) {
 	if os.Getenv("ARIA_SHOTS") == "" {
 		t.Skip("writes screenshots only; set ARIA_SHOTS")
 	}
-	for _, th := range []string{"", "builtin:catppuccin-latte"} {
+	for _, th := range []string{"", nativeLightTheme} {
 		s, tt, _ := coverShell(t, 1280, 800)
 		if th != "" {
 			edit(s, tt, func() { s.applyTheme(th) })
 		}
-		label := map[string]string{"": "aria", "builtin:catppuccin-latte": "latte"}[th]
+		label := map[string]string{"": "aria", nativeLightTheme: "light"}[th]
 		playCoverTrack(s, tt, &fixtureSongs[2])
 		tt.Advance(2 * coverFadeDur)
 		settle(tt)

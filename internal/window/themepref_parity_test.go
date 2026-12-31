@@ -131,8 +131,12 @@ func TestThemeChoicesPutsAriaFirstAndOffersEveryBuiltIn(t *testing.T) {
 	if rows[0].ref != "aria" {
 		t.Errorf("first is %s", rows[0].ref)
 	}
-	if len(rows) != 1+len(theme.Catalog) {
-		t.Errorf("%d rows, want %d", len(rows), 1+len(theme.Catalog))
+	// Ours are two since aria.fm (light) (aria.fm-kw5t.7).
+	if rows[1].ref != "aria-light" || rows[1].name != "aria.fm (light)" || rows[1].mode != "light" {
+		t.Errorf("second is %s, %q, %s", rows[1].ref, rows[1].name, rows[1].mode)
+	}
+	if len(rows) != 2+len(theme.Catalog) {
+		t.Errorf("%d rows, want %d", len(rows), 2+len(theme.Catalog))
 	}
 }
 
@@ -180,7 +184,13 @@ func TestThemeChoicesGivesEveryTileEnoughContrast(t *testing.T) {
 				t.Errorf("%s.%s is unset", row.name, k)
 			}
 		}
-		if p.primary != s.Hex("#eb4763") {
+		// The brand's rose in every tile, a notch deeper in aria.fm
+		// (light)'s, as the theme wears it (aria.fm-kw5t.7).
+		rose := s.Hex("#eb4763")
+		if row.ref == nativeLightTheme {
+			rose = theme.AriaLightTokens.Primary
+		}
+		if p.primary != rose {
 			t.Errorf("%s primary %v", row.name, p.primary)
 		}
 		if c := theme.Contrast(themeColorRGB(p.foreground), themeColorRGB(p.background)); c < theme.AAText {

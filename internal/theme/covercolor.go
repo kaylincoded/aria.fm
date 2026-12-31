@@ -10,6 +10,11 @@ import (
 // Color from the cover (aria.fm-kw5t.1): the palette the window wears while
 // a song plays, made from the song's cover and the theme in use.
 //
+// Only aria.fm's own two palettes wear it, AriaTokens and AriaLightTokens
+// (aria.fm-kw5t.7): a palette someone else drew is that palette, and a red
+// cover over a blue theme would be neither. The window decides which
+// (withCover in internal/window).
+//
 // It is a re-tint, not a repaint. The theme keeps its lightness, its text
 // and aria.fm's ramp; the cover gives the ground a hue, a wash for the
 // ground to blend toward, and an accent. Every value is fitted by
@@ -36,12 +41,16 @@ const (
 	// can carry a hue at all: pure black has none to give.
 	coverGroundFloor = 0.16
 	// The ground's chroma: enough to name the cover's hue, not enough to
-	// color the text over it.
-	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.018
+	// color the text over it. A light ground needs more to show any: at
+	// 0.018 a red cover's page was white to the eye (aria.fm-kw5t.7).
+	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.045
+	// coverGroundLight is how light a light ground is while it carries a
+	// hue: white has none to give either.
+	coverGroundLight = 0.938
 	// The wash's far end sits this much lighter (darker on a light ground)
 	// than the ground, at this chroma, toward the accent's hue.
 	coverWashLift                             = 0.05
-	coverWashChromaDark, coverWashChromaLight = 0.06, 0.035
+	coverWashChromaDark, coverWashChromaLight = 0.06, 0.075
 	// coverAccentChroma caps the accent: past it a neon cover's accent
 	// shouts over the whole window.
 	coverAccentChroma = 0.17
@@ -57,7 +66,7 @@ const (
 	// The glow's step above the wash on a dark ground, and its chroma:
 	// enough to read as the cover's color, short of a poster.
 	coverGlowLift                             = 0.07
-	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.06
+	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.09
 	// coverRoomSat is how far past the cover's own saturation (chroma over
 	// lightness) the room may go: a little, so a soft cover still names its
 	// color on a dark ground (coverRoomColor).
@@ -73,8 +82,12 @@ const (
 	// room takes the full constants, under it a share in proportion.
 	coverVividChroma = 0.13
 	// coverRoomMinStrength keeps a cover with any color from vanishing
-	// into the theme entirely.
-	coverRoomMinStrength = 0.2
+	// into the theme entirely; near white it takes more to be seen.
+	coverRoomMinStrength, coverRoomMinStrengthLight = 0.2, 0.45
+	// coverBrandLight is what the rose keeps on a light page's surfaces, as
+	// a mark and a control's fill: WCAG 1.4.11's 3:1. As text the page has
+	// its ink (PrimaryInk), held to AA.
+	coverBrandLight = 3.0
 )
 
 // CoverTokens returns the palette base wears under cover, and whether the
@@ -95,15 +108,22 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	}
 	// What most of the cover looks like sets the room's hue and how much
 	// color it may carry: a soft cover gives a soft room (aria.fm-kw5t.5).
-	room := coverRoom(cover)
+	room := coverRoom(cover, light)
 	if room.known && room.mean.C >= coverMeanHueChroma {
 		groundHue = room.mean.H
 	}
 	gL, gC := max(g.L, coverGroundFloor), coverGroundChromaDark
 	if light {
-		gL, gC = g.L, coverGroundChromaLight
+		// A pale cover darkens the page less as well as coloring it less,
+		// or it would only gray it.
+		gL, gC = g.L-max(0, g.L-coverGroundLight)*room.strength(), coverGroundChromaLight
+	} else {
+		gC *= muddyDamp(groundHue)
 	}
-	gC = room.cap(gL, gC*muddyDamp(groundHue))
+	gC = room.cap(gL, gC)
+	if light {
+		gC = inGamut(oklch{L: gL, C: gC, H: groundHue}).C
+	}
 	// The ramp is derive's, from the tinted ground and the theme's own
 	// text, and it must pass the validator every theme passes. A tint that
 	// takes the brand's rose under what the theme gives it is eased off
@@ -123,7 +143,7 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 		if k, err = PaletteFrom(derived); err != nil {
 			return base, false
 		}
-		if brandReads(base, k) {
+		if brandReads(base, k, light) {
 			found = true
 			break
 		}
@@ -173,13 +193,14 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 type coverRoomColor struct {
 	mean  oklch
 	known bool
+	light bool
 }
 
-func coverRoom(c Cover) coverRoomColor {
+func coverRoom(c Cover, light bool) coverRoomColor {
 	if c.Mean == (RGB{}) {
 		return coverRoomColor{}
 	}
-	return coverRoomColor{mean: RgbToOklch(c.Mean), known: true}
+	return coverRoomColor{mean: RgbToOklch(c.Mean), known: true, light: light}
 }
 
 // cap is chroma, held to the cover's own saturation at lightness L.
@@ -189,14 +210,47 @@ func (r coverRoomColor) cap(L, chroma float64) float64 {
 	}
 	// As colorful as the cover is, up to a vivid one, which keeps the
 	// constants; and for its lightness no more saturated than the cover.
-	strength := min(1, max(coverRoomMinStrength, r.mean.C/coverVividChroma))
 	sat := r.mean.C / max(r.mean.L, coverRoomMinL)
-	return min(chroma*strength, max(L, coverRoomMinL)*sat*coverRoomSat)
+	return min(chroma*r.strength(), max(L, coverRoomMinL)*sat*coverRoomSat)
+}
+
+// strength is how much of the constants the cover earns, 1 for a vivid one.
+func (r coverRoomColor) strength() float64 {
+	if !r.known {
+		return 1
+	}
+	least := coverRoomMinStrength
+	if r.light {
+		least = coverRoomMinStrengthLight
+	}
+	return min(1, max(least, r.mean.C/coverVividChroma))
+}
+
+// inGamut is c with only as much chroma as sRGB holds at its lightness and
+// hue. Near white that is little, and past it the channels clip: a blue glow
+// came out cyan (aria.fm-kw5t.7).
+func inGamut(c oklch) oklch {
+	for ; c.C > 0.004; c.C -= 0.002 {
+		if got := RgbToOklch(OklchToRgb(c)); math.Abs(got.L-c.L) < 0.004 && math.Abs(got.C-c.C) < 0.004 {
+			break
+		}
+	}
+	return c
 }
 
 // brandReads reports whether the brand's rose and its ink read on k's
-// surfaces at AA, or as well as on the theme's own, less coverBrandSlack.
-func brandReads(base, k Tokens) bool {
+// surfaces at AA, or as well as on the theme's own, less coverBrandSlack. On
+// a light page, where the rose is under AA to begin with and holding it
+// there left no tint at all, it keeps coverBrandLight and its ink AA.
+func brandReads(base, k Tokens, light bool) bool {
+	if light {
+		for _, on := range []style.Color{k.Background, k.Card, k.Chrome, k.Secondary} {
+			if contrastColors(base.Primary, on) < coverBrandLight || contrastColors(base.PrimaryInk, on) < coverAA {
+				return false
+			}
+		}
+		return true
+	}
 	for _, on := range [][2]style.Color{{k.Background, base.Background}, {k.Card, base.Card}, {k.Chrome, base.Chrome}, {k.Secondary, base.Secondary}} {
 		for _, ink := range []style.Color{base.Primary, base.PrimaryInk} {
 			if r := contrastColors(ink, on[0]); r < coverAA && r < contrastColors(ink, on[1])-coverBrandSlack {
@@ -287,13 +341,18 @@ func coverWash(k, base Tokens, room coverRoomColor, gL float64, light bool, hue 
 	rose := min(coverAA, contrastColors(base.Primary, base.Background)-coverBrandSlack)
 	step, chroma := coverWashLift, coverWashChromaDark
 	if light {
-		step, chroma = -coverWashLift, coverWashChromaLight
+		step, chroma, rose = -coverWashLift*room.strength(), coverWashChromaLight, coverBrandLight
+	} else {
+		chroma *= muddyDamp(hue)
 	}
-	chroma *= muddyDamp(hue)
 	for i := 0; i <= 20; i++ {
 		f := 1 - float64(i)/20
 		L := gL + step*f
-		w := colorOfRGB(OklchToRgb(oklch{L: L, C: room.cap(L, chroma) * f, H: hue}))
+		o := oklch{L: L, C: room.cap(L, chroma) * f, H: hue}
+		if light {
+			o = inGamut(o)
+		}
+		w := colorOfRGB(OklchToRgb(o))
 		if contrastColors(k.Foreground, w) >= coverAA && contrastColors(k.MutedForeground, w) >= coverAA &&
 			contrastColors(base.Primary, w) >= rose {
 			return w
@@ -318,7 +377,11 @@ func coverGlow(k Tokens, room coverRoomColor, accent style.Color, hue float64, l
 		f := 1 - float64(i)/20
 		L := w.L + lift*f
 		c := min(w.C+(chroma-w.C)*f, room.cap(L, chroma))
-		g := colorOfRGB(OklchToRgb(oklch{L: L, C: c, H: hue}))
+		o := oklch{L: L, C: c, H: hue}
+		if light {
+			o = inGamut(o)
+		}
+		g := colorOfRGB(OklchToRgb(o))
 		if contrastColors(k.Foreground, g) >= coverAA && contrastColors(k.MutedForeground, g) >= coverAA {
 			return g
 		}

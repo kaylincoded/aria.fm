@@ -8,7 +8,8 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 - **Your own listening stats.** aria.fm keeps a record of what you play, on your computer only, and Stats reads it: an Overview of totals and your top artists, tracks, albums and genres for any period, a Recents feed, a Recap, a calendar of your days, and a page for each artist and genre. Preferences ▸ History pauses the recording, exports it as JSON Lines or CSV, and deletes a range of dates or all of it.
 - **A Now playing panel.** Lyrics, the artist and their biography, the credits and what plays next for the current song, and what autoplay is basing its picks on. Side panels sit beside the page when the window has room and over it when it doesn't.
 - **Instant volume.** Local gain is applied *post-buffer*, so a slider drag is audible inside one frame. Left to librespot's SoftMixer, ~500ms of pre-buffered PCM would keep playing at the old level.
-- **Ten themes.** Catppuccin Mocha, Dracula, Everforest, Gruvbox Dark, Kanagawa, Nord, One Dark, Rosé Pine, Solarized Dark and Tokyo Night, alongside aria.fm's own. Each supplies its ground, text and accent; the ramp between them is derived, so a theme keeps aria.fm's proportions rather than an editor's. None ships until every piece of text clears WCAG AA against it.
+- **Nineteen themes.** aria.fm's own, dark and light, and seventeen you may already know: Catppuccin, Dracula, Everforest, Gruvbox, Nord, Rosé Pine, Solarized, Tokyo Night and more, seven of them light. Each supplies its ground, text and accent; the ramp between them is derived, so a theme keeps aria.fm's proportions rather than an editor's. None ships until every piece of text clears WCAG AA against it.
+- **Color from the cover.** In aria.fm's own two themes the window takes its colors from the artwork of the song playing, fading from one song to the next. Text is held to WCAG AA under every cover, and one switch turns it off.
 - **Synced lyrics.** Pulled from Spotify's `color-lyrics` endpoint, the same source the official client uses, and auto-scrolled in time with playback.
 - **Radio stations.** Start radio on any track, album, artist or playlist for an endless mix that refills as it drains, reached through librespot's autoplay engine rather than assembled as a playlist.
 - **Credits.** Performers, writers and producers for a track, from any right-click menu.
@@ -35,7 +36,7 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 - Radio on any track, album, artist or playlist, with a browsable station page and a now-playing RADIO badge that links to the live queue
 - Like toggle on the now-playing bar and every track row, reading one reactive cache so a toggle anywhere updates everywhere
 - Synced lyrics overlay with auto-scroll; artist pages with monthly listeners and followers, and an About tab: the biography, where people listen, and the artist's links
-- Ten themes under Preferences ▸ Appearance; 10-band equalizer and volume normalization under Playback
+- Nineteen themes under Preferences ▸ Appearance; 10-band equalizer and volume normalization under Playback
 - Offline audio cache and cover-art cache, both capped, both reported and clearable from Preferences
 - Linux MPRIS (media keys, lockscreen, desktop volume); macOS Now Playing widget and media keys
 - Queue panel; a What's New summary after each update, always reachable from Preferences

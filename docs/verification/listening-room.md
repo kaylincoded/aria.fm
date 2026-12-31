@@ -22,9 +22,15 @@ wordmark stay rose under every cover (aria.fm-kw5t.3). A gray cover leaves the t
 gold, not olive. Preferences ▸ Appearance ▸ "Color from the cover" turns it off and
 it stays off after a restart.
 
+Only aria.fm and aria.fm (light) take the cover's color (aria.fm-kw5t.7). Pick aria.fm
+(light) in Appearance and play the same songs: the page, sidebar, bar and lyrics should
+all take each cover's color. Then pick Nord or Catppuccin Latte: the window should not
+change with the song, and the switch should be dimmed and say which themes it works with.
+Go back to aria.fm (light): the cover's color returns at once.
+
 ## 2. Light themes (gates aria.fm-uqxw, aria.fm-i0vn, aria.fm-fykx)
-Preferences ▸ Appearance: seven light themes. Look at Library, an album and artist header,
-Now playing and lyrics, Preferences, with cover color on and off. Pick Catppuccin Latte,
+Preferences ▸ Appearance: aria.fm (light) and seven more. Look at Library, an album and artist header,
+Now playing and lyrics, Preferences. Pick Catppuccin Latte,
 quit, relaunch: no black flash at launch. Open a dialog on a light theme: the page dims, it
 does not go charcoal.
 

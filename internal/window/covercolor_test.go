@@ -264,7 +264,7 @@ func TestThemeAppliedMidCoverFadeLands(t *testing.T) {
 	if s.theme().fade == nil {
 		t.Fatal("no fade in flight to apply a theme over")
 	}
-	edit(s, tt, func() { s.applyTheme("builtin:rose-pine-dawn") })
+	edit(s, tt, func() { s.applyTheme(nativeLightTheme) })
 	tt.Advance(2 * coverFadeDur)
 	settle(tt)
 	if want := coverWanted(t, s, coverURLOf(&fixtureSongs[0])); s.k != want {

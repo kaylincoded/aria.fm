@@ -13,6 +13,7 @@ import (
 func TestSetThemeAcceptsShapeNotSlug(t *testing.T) {
 	ok := []string{
 		"aria",
+		"aria-light",
 		"omarchy",
 		"builtin:catppuccin-mocha",
 		"builtin:nord",
