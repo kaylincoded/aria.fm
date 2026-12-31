@@ -122,3 +122,7 @@ aria.fm/internal/whatsnew	95
 # for the container's statement counting, per the rule at the top. The two
 # uncovered statements are the sort helpers' empty branches.
 aria.fm/internal/signinproof	94
+aria.fm/internal/scrobble	82
+aria.fm/internal/scrobble/lastfm	82
+aria.fm/internal/scrobble/listenbrainz	80
+aria.fm/internal/discord	82
