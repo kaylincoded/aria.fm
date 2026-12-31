@@ -65,19 +65,29 @@ func (a *App) extendSkip(gen uint64, last types.Track) {
 	// Presses already past what was known: the player went one song a
 	// press from where the bar stopped, so the bar picks up there.
 	var shown *types.PlaybackState
+	started := false
 	if !in.known && in.beyond > 0 && in.endAt+in.beyond < len(in.seq) {
 		in.at = in.endAt + in.beyond
 		in.extra -= in.beyond
 		in.beyond, in.known = 0, true
 		in.heard, in.moved = false, true
 		shown = a.shownSkipLocked()
+		// The player may have started the song while the read ran: a song
+		// a step ahead is often loaded already. Its playing came first, so
+		// a load shown now would never settle (aria.fm-kw5t.2).
+		if shown != nil && !in.flushing && in.at-in.sent+in.extra == 0 &&
+			sameSong(*shown.Item, a.loadedTrack, a.loadedName) {
+			in.heard, started = true, true
+		}
 	}
 	a.mu.Unlock()
 	if len(more) > 0 {
 		playbackLog.Debug("skip intent: the player's songs ahead read", "songs", len(more))
 	}
 	if shown != nil {
-		a.emitEvent(SkipShown{URI: shown.Item.URI})
+		if !started {
+			a.emitEvent(SkipShown{URI: shown.Item.URI})
+		}
 		a.emitEvent(PlaybackChanged{shown})
 		a.pushMPRISState(shown)
 	}
