@@ -361,9 +361,10 @@ Mechanics that matter, from reading `~/.local/share/omarchy/bin`:
 Detection is file presence **and** `runtime.GOOS == "linux"`. Every other
 platform is untouched, and the watcher runs only while `omarchy` is selected.
 
-The window is created with `BackgroundColor: "#000000"` (`window.go`) — the pre-paint flash color — so on a light theme it would flash black before first
-paint. Light mode (`aria.fm-4vgw`) has to read the resolved background at
-window create instead.
+The window is created with `BackgroundColor: windowGround(s)` (`window.go`):
+the pre-paint color is the saved theme's ground, applied before the window
+exists, so a light theme does not flash black before its first paint
+(`aria.fm-4vgw.1`).
 
 ## Proof
 
