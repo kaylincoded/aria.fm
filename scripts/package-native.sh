@@ -118,6 +118,15 @@ install -m644 "$NOTICES" "resources/$NOTICES_NAME"
 
 # MYGO_LDFLAGS come after mygo's own -ldflags, so this -X lands.
 export MYGO_LDFLAGS="-X aria.fm/app.version=${VERSION}"
+# The integration ids are linked in when the release environment carries them
+# (aria.fm-becq, aria.fm-o7x6). Without them the build says so in Preferences
+# ▸ Connections rather than offering a button that cannot work.
+[ -n "${ARIA_LASTFM_API_KEY:-}" ] && MYGO_LDFLAGS+=" -X aria.fm/internal/scrobble/lastfm.apiKey=${ARIA_LASTFM_API_KEY}"
+[ -n "${ARIA_LASTFM_SECRET:-}" ] && MYGO_LDFLAGS+=" -X aria.fm/internal/scrobble/lastfm.apiSecret=${ARIA_LASTFM_SECRET}"
+[ -n "${ARIA_DISCORD_CLIENT_ID:-}" ] && MYGO_LDFLAGS+=" -X aria.fm/internal/discord.clientID=${ARIA_DISCORD_CLIENT_ID}"
+for v in ARIA_LASTFM_API_KEY ARIA_DISCORD_CLIENT_ID; do
+  [ -n "${!v:-}" ] || echo "package-native: $v is unset; this build has no ${v#ARIA_} and says so in Preferences" >&2
+done
 mygo() { go run github.com/egoist/mygo/cmd/mygo "$@"; }
 
 # fetch_pinned <url> <sha256> <dest>
