@@ -205,7 +205,7 @@ func TestDocsFollowTheFixRuns(t *testing.T) {
 	// The code those statements describe.
 	for file, has := range map[string]string{
 		"internal/window/open.go":      "boot.Open()",
-		"internal/window/window.go":    `BackgroundColor: "#000000"`,
+		"internal/window/window.go":    `BackgroundColor: windowGround(s)`,
 		"internal/platform/applog.go":  "alsoTo{file: f, also: os.Stderr}",
 		"internal/updater/appimage.go": "type AppImageMovedError struct",
 		"internal/boot/boot.go":        "settings.Open(",
