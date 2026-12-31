@@ -77,7 +77,7 @@ func TestASongToldBeforeItSoundsHoldsItsPositionUntilThen(t *testing.T) {
 	a, _ := liveApp(t)
 	now := time.Unix(1000, 0)
 	a.nowFn = func() time.Time { return now }
-	a.noteLocalPositionAt(`{"track":"spotify:track:x","position_ms":"0"}`, true, 800*time.Millisecond)
+	a.noteLocalPositionAt(`{"track":"test:track:x","position_ms":"0"}`, true, 800*time.Millisecond)
 	at := func(d time.Duration) int {
 		a.mu.Lock()
 		defer a.mu.Unlock()

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"aria.fm/internal/audio"
-	"aria.fm/internal/librespot"
 	"aria.fm/internal/settings"
 	"aria.fm/pkg/types"
 )
@@ -18,8 +17,9 @@ import (
 // CrossfadeNote says why crossfade can't work here, "" when it can: the
 // engine is too old to tell where its tracks end, or Soloist plays.
 func (a *App) CrossfadeNote() string {
-	own := a.librespot != nil && a.audio != nil
-	return crossfadeNote(own, own && a.librespot.CanMarkPCM(), a.standIn() != nil)
+	p := a.engine()
+	own := p != nil && a.audio != nil
+	return crossfadeNote(own, own && p.CanMarkPCM(), a.standIn() != nil)
 }
 
 // crossfadeNote is CrossfadeNote from what it reads: whether this computer
@@ -63,7 +63,8 @@ func (a *App) applyCrossfade(seconds int) {
 // over it. Asked once a song, on the sound's own thread: it reads what is
 // at hand and fetches nothing.
 func (a *App) wantCrossfade() bool {
-	if a.standIn() != nil || a.librespot == nil {
+	p := a.engine()
+	if a.standIn() != nil || p == nil {
 		return false
 	}
 	a.mu.Lock()
@@ -72,7 +73,7 @@ func (a *App) wantCrossfade() bool {
 		repeat = a.lastState.RepeatState
 	}
 	a.mu.Unlock()
-	return crossfadeNext(repeat, a.librespot.UpcomingTracks(), a.knownAlbum)
+	return crossfadeNext(repeat, p.UpcomingTracks(), a.knownAlbum)
 }
 
 // knownAlbum is the album of the song with uri as far as the app already
@@ -106,9 +107,12 @@ func crossfadeNext(repeat string, upcoming []string, album func(uri string) stri
 
 // markPCM hands a mark the engine tells, on the sound's thread between two
 // writes, to the audio output.
-func (a *App) markPCM(m librespot.PCMMark) {
-	a.audio.Mark(audio.Mark{Kind: m.Kind, Album: m.Album, DurationMs: m.DurationMs, PositionMs: m.PositionMs})
+func (a *App) markPCM(kind int, album string, durationMs, positionMs uint32) {
+	a.audio.Mark(audio.Mark{Kind: kind, Album: album, DurationMs: durationMs, PositionMs: positionMs})
 }
+
+// engine is this computer's player, nil without one.
+func (a *App) engine() player { return a.librespot }
 
 // outputLead is how long until the song that started last is heard: up to
 // a second while a crossfade brings it in, else nothing.

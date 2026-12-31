@@ -80,9 +80,11 @@ type PCMMark struct {
 	PositionMs uint32
 }
 
-// MarkHandler receives PCM marks. It runs on the PCM thread, between two
-// PCM callbacks, and must not block for long.
-type MarkHandler func(PCMMark)
+// MarkHandler receives PCM marks: a PCMMark's kind, album, duration and
+// position (the uri stays here; nothing past the engine needs it). It runs
+// on the PCM thread, between two PCM callbacks, and must not block for
+// long. A plain func, so a caller names no type of this package.
+type MarkHandler = func(kind int, album string, durationMs, positionMs uint32)
 
 // CanMarkPCM reports whether the loaded engine tells PCM marks; the
 // v0.1.21 release does not.
@@ -120,6 +122,7 @@ func markTrampoline(kind int32, uri, album unsafe.Pointer, durationMs, positionM
 	if handler == nil {
 		return 0
 	}
-	handler(PCMMark{Kind: int(kind), URI: cString(uri), Album: cString(album), DurationMs: durationMs, PositionMs: positionMs})
+	m := PCMMark{Kind: int(kind), URI: cString(uri), Album: cString(album), DurationMs: durationMs, PositionMs: positionMs}
+	handler(m.Kind, m.Album, m.DurationMs, m.PositionMs)
 	return 0
 }

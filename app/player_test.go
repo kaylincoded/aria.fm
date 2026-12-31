@@ -239,7 +239,7 @@ func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
 func (f *fakePlayer) CanMarkPCM() bool { return f.marks }
 
 // RegisterPCMMarks takes a handler when the fake has marks.
-func (f *fakePlayer) RegisterPCMMarks(librespot.MarkHandler) bool { return f.marks }
+func (f *fakePlayer) RegisterPCMMarks(func(int, string, uint32, uint32)) bool { return f.marks }
 
 // SendCommand keeps what it is given, or answers sendErr.
 func (f *fakePlayer) SendCommand(device string, command map[string]any) error {

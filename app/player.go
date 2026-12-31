@@ -53,7 +53,7 @@ type player interface {
 	// CanMarkPCM and RegisterPCMMarks: where in the samples tracks start
 	// and end, for the crossfade (crossfade.go); an older engine has none.
 	CanMarkPCM() bool
-	RegisterPCMMarks(fn librespot.MarkHandler) bool
+	RegisterPCMMarks(fn func(kind int, album string, durationMs, positionMs uint32)) bool
 
 	// SendCommand sends a player command to a device of the account,
 	// itself with "" (player_command.go).
