@@ -15,7 +15,7 @@ func TestLightTour(t *testing.T) {
 	for _, cover := range []bool{false, true} {
 		for _, sz := range []struct{ w, h int }{{1280, 800}, {420, 800}} {
 			s, tt, _ := newTestShellCover(t, sz.w, sz.h, false, cover)
-			edit(s, tt, func() { s.applyTheme("builtin:rose-pine-dawn") })
+			edit(s, tt, func() { s.applyTheme("builtin:" + tourTheme()) })
 			tt.Advance(2 * coverFadeDur)
 			settle(tt)
 			name := func(what string) string { return fmt.Sprintf("light-%s-cover%v-%d", what, cover, sz.w) }
@@ -65,4 +65,12 @@ func TestLightCatalogSheet(t *testing.T) {
 			shot(t, tt, fmt.Sprintf("sheet-%s-cover%v-album", e.Doc.Slug, cover))
 		}
 	}
+}
+
+// tourTheme is the tour's theme: ARIA_LIGHT_ONLY's, or Rosé Pine Dawn.
+func tourTheme() string {
+	if slug := os.Getenv("ARIA_LIGHT_ONLY"); slug != "" {
+		return slug
+	}
+	return "rose-pine-dawn"
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
-	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -142,7 +141,7 @@ func (s *Shell) ownRow(own func() *history.Own, name string, room func() float32
 				return ownFit(strings.Split(words(), "\x00"), room()-gap-wide(link), wide)
 			})
 			textXS.on(ui.Text(line)).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.MinWidth(0), style.Shrink(1),
-				style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })))
+				style.TextColor(s.heroInk(0.65)))
 			b := ui.ButtonBase().Key("see-in-stats").Group().Style(style.NoShrink(true)).Label(link)
 			b.OnClick(s.act(func() {
 				s.navigate(route{kind: "stats", id: name})

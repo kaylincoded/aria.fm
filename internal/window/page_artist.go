@@ -121,6 +121,12 @@ func (s *Shell) artistPage(r route) {
 	// until this one resolves.
 	ui.Watch(func() string { return data().heroURL }, func(url, _ string) {
 		s.registerHero(r.key(), url)
+		s.seatHero(r.key(), func() *ui.ScrollState { return st.scroll }, func() float32 {
+			if a := data().artist; a != nil {
+				return s.artistReach(a)
+			}
+			return 0
+		})
 		s.touch()
 	})
 
@@ -431,7 +437,7 @@ func (s *Shell) artistHeader(a *types.Artist, listeners, followers int64, own *h
 		if sm {
 			size = text6XL
 		}
-		size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.LetterSpacing(artistNameTight*size.px), style.Margin(4, 0, 0, 0))
+		size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.LetterSpacing(artistNameTight*size.px), style.Margin(4, 0, 0, 0), style.TextColor(s.heroInk(1)))
 		var lead []stat
 		if listeners > 0 {
 			lead = append(lead, stat{fmtFollowers(listeners), "monthly listeners"})
@@ -443,22 +449,33 @@ func (s *Shell) artistHeader(a *types.Artist, listeners, followers int64, own *h
 	})
 }
 
+// artistReach is how far from the page's left the header's bare text runs:
+// the longer of the name and the line over it. The strip under them has a
+// ground of its own.
+func (s *Shell) artistReach(a *types.Artist) float32 {
+	size := text4XL
+	if s.winW >= bpSM {
+		size = text6XL
+	}
+	kicker := "ARTIST · " + strings.Join(a.Genres[:min(3, len(a.Genres))], ", ")
+	return 24 + min(max(stripWide(a.Name, size.px, artistNameTight*size.px), stripWide(kicker, textXS.px, 0)), s.pageWidth()-48-scrollGutter)
+}
+
 // artistKicker is the line over the name: ARTIST, and after it the first
 // three of the artist's genres, quieter (aria.fm-0hrx.30). The genres
 // that do not fit the room are left off from the last, never cut.
 func (s *Shell) artistKicker(genres []string, room float32) {
-	k := &s.k
 	const kicker, gap = "ARTIST", 8
 	tracking := 0.1 * textXS.px
 	ui.Row().Style(style.Height(textXS.line), style.Gap(gap), style.Align(style.Center)).Children(func() {
-		textXS.on(ui.Text(kicker)).Style(style.LetterSpacing(tracking), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.7) })), style.NoWrap(true))
+		textXS.on(ui.Text(kicker)).Style(style.LetterSpacing(tracking), style.TextColor(s.heroInk(0.7)), style.NoWrap(true))
 		genres = genres[:min(3, len(genres))]
 		left := room - stripWide(kicker, textXS.px, tracking) - 2*gap - stripWide("·", textXS.px, 0)
 		line := ownFit(genres, left, func(text string) float32 { return stripWide(text, textXS.px, 0) }, ", ")
 		if line == "" || stripWide(line, textXS.px, 0) > left {
 			return
 		}
-		ink := s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.55) })
+		ink := s.heroInk(0.55)
 		textXS.on(ui.Text("·")).Style(style.TextColor(ink), style.NoWrap(true))
 		textXS.on(ui.Text(line)).Style(style.TextColor(ink), style.NoWrap(true))
 	})
@@ -597,7 +614,7 @@ func (s *Shell) statColumn(st stat, padY float32) ui.Element {
 	k := &s.k
 	return ui.Column().Style(style.Gap(1), style.Padding(padY, statPadX, padY, statPadX), style.Align(style.Start), style.NoShrink(true)).Children(func() {
 		statValue.on(ui.Text(st.value)).Style(style.FontWeight(400), style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.95) })))
-		statLabel.on(ui.Text(st.label)).Style(style.NoWrap(true), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.7) })))
+		statLabel.on(ui.Text(st.label)).Style(style.NoWrap(true), style.TextColor(s.heroInk(0.7)))
 	})
 }
 
@@ -613,7 +630,7 @@ func (s *Shell) stripDivider() {
 func (s *Shell) seeInStatsPill(ref string) ui.Element {
 	k := &s.k
 	return ui.ButtonBase().Key("see-in-stats").Style(style.Height(pillH), style.Padding(0, pillPadX, 0, pillPadX), style.Radius(roundFull), style.AlignSelf(style.Start), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-		s.libFill(func() style.Color { return theme.WithAlpha(k.Primary, 0.18) }, func() style.Color { return theme.WithAlpha(k.Primary, 0.26) })).
+		s.libFill(func() style.Color { return s.tintOver(0.18) }, func() style.Color { return s.tintOver(0.26) })).
 		Label("See in Stats").
 		OnClick(s.act(func() { s.navStatsArtist(ref) })).
 		Children(func() {
@@ -777,7 +794,7 @@ func (s *Shell) popularSection(st *artistState, a *types.Artist, top []types.Tra
 	}
 	ui.Column().Key("popular").Children(func() {
 		ui.Row().Style(style.Margin(0, 0, 16, 0), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			textLG.on(ui.Text("Popular")).Style(style.FontWeight(300))
+			textLG.on(ui.Text("Popular")).Style(style.FontWeight(300), style.TextColor(s.heroInk(1)))
 			ui.ButtonBase().Key("play-top").Style(style.Padding(6, 16, 6, 16), style.Radius(roundFull),
 				s.libFill(func() style.Color { return k.Primary }, func() style.Color { return theme.WithAlpha(k.Primary, 0.9) })).
 				Label("Play").

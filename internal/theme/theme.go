@@ -15,10 +15,16 @@ import (
 // theme reaches this struct through paletteFrom, which overwrites the
 // themeable fields with derive's output and leaves the brand alone
 // (aria.fm-dxxs).
+//
+// Chrome is the ground of what frames the page: the sidebar, the player bar
+// and the side panels. On a dark ground it is Card itself. On a light one
+// the two part (raiseLight, aria.fm-4vgw.4): the frame sits a step under the
+// page and a card a step over it.
 type Tokens struct {
 	Background      style.Color
 	Foreground      style.Color
 	Card            style.Color
+	Chrome          style.Color
 	CardFg          style.Color
 	Popover         style.Color
 	PopoverFg       style.Color
@@ -96,10 +102,16 @@ var primaryInkDark, primaryInkLight = style.Hex("#ff8fa3"), style.Hex("#be123c")
 // statStripAlpha is how much of its ground the stat strip lets through.
 const statStripAlpha = 0.32
 
+// statStripAlphaLight is the strip's on a light ground, where it is a pane
+// of the card's near-white: dark figures need more of it over a dark photo
+// than light ones need of black (aria.fm-4vgw.4).
+const statStripAlphaLight = 0.62
+
 var AriaTokens = Tokens{
 	Background:      HSL(0, 0, 0),
 	Foreground:      HSL(0, 0, 98),
 	Card:            HSL(0, 0, 6),
+	Chrome:          HSL(0, 0, 6),
 	CardFg:          HSL(0, 0, 98),
 	Popover:         HSL(0, 0, 6),
 	PopoverFg:       HSL(0, 0, 98),
@@ -217,7 +229,10 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 	k.StatStrip = WithAlpha(k.Background, statStripAlpha)
 	k.Wash, k.Glow = k.Background, k.Background
 	k.Playing = k.Primary
+	k.Chrome = k.Card
 	if DerivedIsLight(derived) {
+		raiseLight(&k)
+		k.StatStrip = WithAlpha(k.Card, statStripAlphaLight)
 		k.PrimaryInk = primaryInkLight
 		// The brand rose is 2.8:1 on a light card; the ring needs 3:1
 		// (WCAG 1.4.11, aria.fm-sqdo), so it takes the rose's light ink
@@ -227,4 +242,27 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 		k.Negative, k.NegativeTint = negativeLight, WithAlpha(negativeLight, 0.12)
 	}
 	return k, nil
+}
+
+// lightRaise is how far from a light ground to white a raised surface goes,
+// and lightRaiseChroma how much of the ground's tint it keeps there: a card
+// on a cream page is ivory, not blue-white.
+const lightRaise, lightRaiseChroma = 0.8, 0.45
+
+// raiseLight gives a light palette its depth (aria.fm-4vgw.4). derive walks
+// every surface away from the ground, which on a dark one lifts a card
+// toward the light and on a light one sinks it: cards, dialogs and menus
+// all came out grayer than the page they lay on, as the sidebar did, and
+// nothing stood in front of anything. So on a light ground the derived card
+// goes on as the frame's (Chrome) and the card itself rises toward white. A
+// document that authored a card lighter than its page keeps it, and its
+// frame takes the next step down the ramp.
+func raiseLight(k *Tokens) {
+	if luma := func(c style.Color) float64 { return RgbToOklch(rgbOfColor(c)).L }; luma(k.Card) > luma(k.Background) {
+		k.Chrome = k.Muted
+		return
+	}
+	g := RgbToOklch(rgbOfColor(k.Background))
+	k.Card = colorOfRGB(OklchToRgb(oklch{L: g.L + (1-g.L)*lightRaise, C: g.C * lightRaiseChroma, H: g.H}))
+	k.Popover = k.Card
 }

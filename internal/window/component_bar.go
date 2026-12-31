@@ -113,7 +113,7 @@ func (s *Shell) nowPlayingBar() {
 			return style.Pad(0, p, 0, p)
 		})),
 		style.Gap(bind(s, func() float32 { return at(s.winW >= bpMD, 16, 12) })),
-		style.Background(s.color(func() style.Color { return k.Card })))
+		style.Background(s.color(func() style.Color { return k.Chrome })), s.lightShadow(barShadow))
 	box, height := barBox(idle,
 		func() float32 { return at(idle(), stripH, barH) },
 		s.color(func() style.Color {

@@ -23,7 +23,7 @@ func (s *Shell) sidebar(rail func() bool, drawer bool) {
 		}
 		return sidebarW
 	})
-	ui.Column().Style(style.Width(width), style.NoShrink(true), style.Background(s.color(func() style.Color { return k.Card })),
+	ui.Column().Style(style.Width(width), style.NoShrink(true), style.Background(s.color(func() style.Color { return k.Chrome })),
 		style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 1, 0, 0)).Children(func() {
 		ui.DynamicOn(rail, func(rail bool) { s.sidebarIn(rail, drawer) })
 	})

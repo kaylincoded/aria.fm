@@ -287,7 +287,7 @@ func (s *Shell) nowAutoplay() {
 // the state.
 func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff func() bool, onLink func(), body func()) {
 	k := &s.k
-	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1),
+	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1), s.raised(),
 		style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
 		ui.Row().Key("head").Style(style.Margin(0, 0, 10, 0), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			text10.on(ui.Text(strings.ToUpper(title))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))

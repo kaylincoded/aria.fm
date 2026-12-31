@@ -6,6 +6,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // HeroBackdrop.tsx: the hero photo behind the detail pages. It is NOT drawn
@@ -64,6 +66,8 @@ type heroState struct {
 	// urls is the registry: a route key to the hero it resolved, "" before
 	// its data lands.
 	urls map[string]string
+	// seats is how each route's page sits on its hero (seatHero).
+	seats map[string]heroSeat
 	// shown is the hero up now, held while a hero-bearing route resolves its
 	// artwork so the change isn't a hard cut.
 	shown string
@@ -73,12 +77,27 @@ type heroState struct {
 }
 
 func (s *Shell) hero() *heroState {
-	return featureState(s, "hero", func() *heroState { return &heroState{urls: map[string]string{}} })
+	return featureState(s, "hero", func() *heroState { return &heroState{urls: map[string]string{}, seats: map[string]heroSeat{}} })
 }
 
 // registerHero is useRegisterHeroBackdrop: a page's route key and the hero
 // URL it resolved, which is "" until its data lands.
 func (s *Shell) registerHero(key, url string) { s.hero().urls[key] = url }
+
+// heroSeat is how a page sits on its hero, which a light ground's veil
+// follows (aria.fm-4vgw.4): how far down it is scrolled, and how far from
+// the page's left its header's bare text runs, nil for all the way across.
+type heroSeat struct{ scrolled, reach func() float32 }
+
+// seatHero gives the hero layer the page's seat, by its route's key.
+func (s *Shell) seatHero(key string, scroll func() *ui.ScrollState, reach func() float32) {
+	s.hero().seats[key] = heroSeat{scrolled: func() float32 {
+		if st := scroll(); st != nil {
+			return st.Y()
+		}
+		return 0
+	}, reach: reach}
+}
 
 // heroRouteKind is PageStack's heroRoute: a route that always registers a
 // hero once its data lands, so the layer holds the previous one until then
@@ -179,16 +198,20 @@ func (s *Shell) heroBackdrop(r func() route) {
 			})
 			// Living color: the drifting album-palette field, screened over
 			// the cover so only the bright accent pools add colored light.
-			// It holds its colors while a new cover's palette resolves.
-			ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH)).Children(func() {
-				// One field follows the palette, so a new cover's colors
-				// glide in rather than the field starting over.
-				s.shaderBackdrop("hero", func() *palette {
-					if hp := pal(); hp.ok {
-						return &hp.p
-					}
-					return nil
-				}, shaderScreen, shaderOpacity)
+			// It holds its colors while a new cover's palette resolves. Not
+			// on a light ground: light screened over a photo there only
+			// bleaches it (aria.fm-4vgw.4).
+			ui.Show(s.when(func() bool { return !s.lightGround() }), func() {
+				ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH)).Children(func() {
+					// One field follows the palette, so a new cover's colors
+					// glide in rather than the field starting over.
+					s.shaderBackdrop("hero", func() *palette {
+						if hp := pal(); hp.ok {
+							return &hp.p
+						}
+						return nil
+					}, shaderScreen, shaderOpacity)
+				})
 			})
 			// Scrim for text legibility (aria.fm-6al): full mood behind the
 			// header, deepening to the page background. The upper stops are
@@ -197,9 +220,42 @@ func (s *Shell) heroBackdrop(r func() route) {
 			// ground washes instead of darkening. The last stop is the
 			// background, so the hero dissolves into whatever color the page
 			// is with no seam.
-			ui.Box().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), s.themed(func() style.Attr {
-				return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: s.heroScrim()})
-			}))
+			fill := style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+			ui.Show(s.when(func() bool { return !s.lightGround() }), func() {
+				ui.Box().Key("scrim").Style(fill, s.themed(func() style.Attr {
+					return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: s.heroScrim()})
+				}))
+			}, func() {
+				seat := func() heroSeat { return h.seats[r().key()] }
+				hold := bind(s, func() float32 {
+					if reach := seat().reach; reach != nil && s.winW >= bpMD {
+						return heroHold(reach() / max(s.pageWidth(), 1))
+					}
+					return 1
+				})
+				// The veil follows the photo's own dark under the text, as
+				// thick as black needs until that is known, and moves with
+				// the cross-fade.
+				veil := animateBy(bind(s, func() float32 {
+					u := url()
+					s.art.palette(u)
+					return heroVeil(&s.k, s.art.shade(u, hold()))
+				}), func(float32) ui.Animation { return heroCrossfadeAnim })
+				ui.Box().Key("across").Style(fill, s.themed(func() style.Attr {
+					return ui.GradientFill(ui.LinearGradient{Angle: 90, Stops: heroAcross(&s.k, veil.Get(), hold())})
+				}))
+				// Scrolled, the photo gives way to what is read over it.
+				ui.Box().Key("settled").Style(fill, style.Background(s.color(func() style.Color {
+					y := float32(0)
+					if f := seat().scrolled; f != nil {
+						y = f()
+					}
+					return theme.WithAlpha(s.k.Background, heroSettled*min(max(y/heroSettleOver, 0), 1))
+				})))
+				ui.Box().Key("down").Style(fill, s.themed(func() style.Attr {
+					return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: heroDown(&s.k)})
+				}))
+			})
 		})
 	})
 }
@@ -260,8 +316,14 @@ func (s *Shell) heroMedia(src string) {
 		})
 		// object-cover at object-position center 20%, which ui.Cover
 		// (centered) can't say: painted, anchored as the frost is.
-		tint := style.RGBA(255, 255, 255, photoOpacity)
+		ui.Watch(bind(s, s.lightGround), func(bool, bool) { slot.Repaint() })
 		slot.Draw(func(p *ui.Painter, r ui.Rect) {
+			tint := style.RGBA(255, 255, 255, photoOpacity)
+			if s.lightGround() {
+				// A light ground under it is not mood but fog
+				// (aria.fm-4vgw.4): the photo is whole there.
+				tint.A = 255
+			}
 			b := ui.Untrack(bmp)
 			if b == nil {
 				return

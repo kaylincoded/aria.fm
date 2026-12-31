@@ -10,33 +10,14 @@ import (
 	"github.com/egoist/mygo/style"
 )
 
-// The album and artist header sits on the hero. On every light built-in its
-// title holds AA over the darkest photo there can be, an all-black cover at
-// the photo's opacity over the ground, from the top of the window down past
-// the header's meta lines (aria.fm-feha).
-func TestLightHeroHoldsItsTitle(t *testing.T) {
-	over := func(c, g style.Color) style.Color {
-		a := float64(c.A) / 255
-		mix := func(f, b uint8) uint8 { return uint8(float64(f)*a + float64(b)*(1-a) + 0.5) }
-		return style.Color{R: mix(c.R, g.R), G: mix(c.G, g.G), B: mix(c.B, g.B), A: 255}
-	}
-	at := func(stops []scrimStop, f float32) style.Color {
-		for i := 1; i < len(stops); i++ {
-			a, b := stops[i-1], stops[i]
-			if f <= b.at {
-				u := (f - a.at) / (b.at - a.at)
-				l := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*u + 0.5) }
-				return style.Color{R: l(a.c.R, b.c.R), G: l(a.c.G, b.c.G), B: l(a.c.B, b.c.B), A: l(a.c.A, b.c.A)}
-			}
-		}
-		return stops[len(stops)-1].c
-	}
-	lights := 0
+// lightPalettes is every light built-in's palette by its slug.
+func lightPalettes(t *testing.T) map[string]theme.Tokens {
+	t.Helper()
+	out := map[string]theme.Tokens{}
 	for _, e := range theme.Catalog {
 		if e.Doc.Mode != "light" {
 			continue
 		}
-		lights++
 		derived, _, err := theme.Derive(e.Doc)
 		if err != nil {
 			t.Fatalf("%s: %v", e.Doc.Slug, err)
@@ -45,28 +26,82 @@ func TestLightHeroHoldsItsTitle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", e.Doc.Slug, err)
 		}
-		var stops []scrimStop
-		for _, s := range heroScrimStops(&k, true) {
-			stops = append(stops, scrimStop{s.Color, s.At})
-		}
-		// The photo at its opacity over the ground, black at its worst.
-		photo := over(theme.WithAlpha(style.Color{A: 255}, photoOpacity), k.Background)
-		for f := float32(0); f <= 0.3; f += 0.025 {
-			g := over(at(stops, f), photo)
-			if c := theme.Contrast(ringGround(k.Foreground), ringGround(g)); c < 4.5 {
-				t.Errorf("%s: the hero title is %.2f:1 over a black cover %.0f%% down, want 4.5:1", e.Doc.Slug, c, f*100)
-				break
+		out[e.Doc.Slug] = k
+	}
+	if len(out) == 0 {
+		t.Fatal("no light built-ins to check")
+	}
+	return out
+}
+
+// The album and artist header sits on the hero. On every light built-in its
+// title holds AA over a photo of any darkness, an all-black one included,
+// across the side its text is on (aria.fm-feha), and the veil that does it
+// is only as thick as the photo needs: a bright one keeps most of itself,
+// and any photo keeps most of its far side (aria.fm-4vgw.4).
+func TestLightHeroHoldsItsTitle(t *testing.T) {
+	for slug, k := range lightPalettes(t) {
+		for shade := float32(0); shade <= 1; shade += 0.05 {
+			veil := heroVeil(&k, shade)
+			for _, st := range heroAcross(&k, veil, 0.4)[:2] {
+				a, bg := float64(st.Color.A)/255, themeRGB(k.Background)
+				var g theme.RGB
+				for i := range g {
+					g[i] = bg[i]*a + float64(shade)*(1-a)
+				}
+				if c := theme.Contrast(themeRGB(heroForeground(&k)), g); c < 4.5 {
+					t.Errorf("%s: the hero title is %.2f:1 over a photo of shade %.2f, want 4.5:1", slug, c, shade)
+				}
 			}
 		}
-	}
-	if lights == 0 {
-		t.Fatal("no light built-ins to check")
+		if v := heroVeil(&k, 0.9); v > 0.5 {
+			t.Errorf("%s: a bright photo wears a veil of %.2f, want half of it showing at least", slug, v)
+		}
+		far := heroAcross(&k, heroVeil(&k, 0), 0.4)
+		if a := float64(far[len(far)-1].Color.A) / 255; a > 0.3 {
+			t.Errorf("%s: the far side of a black photo wears %.2f of the ground, want most of the photo there", slug, a)
+		}
 	}
 }
 
-type scrimStop struct {
-	c  style.Color
-	at float32
+// On a light theme a card stands over its page and the frame sits under it
+// (aria.fm-4vgw.4), and the secondary text on a track panel reads over the
+// darkest photo frosted through it.
+func TestLightSurfacesHaveDepth(t *testing.T) {
+	light := func(c style.Color) float64 { return theme.RgbToOklch(themeRGB(c)).L }
+	for slug, k := range lightPalettes(t) {
+		if !(light(k.Card) > light(k.Background) && light(k.Background) > light(k.Chrome)) {
+			t.Errorf("%s: card %v, page %v, frame %v: want each lighter than the next", slug, k.Card, k.Background, k.Chrome)
+		}
+		if k.Popover != k.Card {
+			t.Errorf("%s: a menu is %v and a card %v, want them one", slug, k.Popover, k.Card)
+		}
+		a, card := float64(frostLight(&k)), themeRGB(k.Card)
+		dark := glassColor(theme.RGB{})
+		var g theme.RGB
+		for i := range g {
+			g[i] = card[i]*(1-a) + dark[i]*a
+		}
+		if c := theme.Contrast(themeRGB(k.MutedForeground), g); c < 4.5 {
+			t.Errorf("%s: secondary text on a panel over a black photo is %.2f:1, want 4.5:1", slug, c)
+		}
+	}
+	for _, e := range theme.Catalog {
+		if e.Doc.Mode == "light" {
+			continue
+		}
+		derived, _, err := theme.Derive(e.Doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, err := theme.PaletteFrom(derived)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k.Chrome != k.Card || k.Card != style.Hex(derived["card"]) {
+			t.Errorf("%s: a dark theme's card is %v and its frame %v, want both the derived %s", e.Doc.Slug, k.Card, k.Chrome, derived["card"])
+		}
+	}
 }
 
 // A dialog on a light theme dims the page behind it; it does not put the

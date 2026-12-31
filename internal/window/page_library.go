@@ -270,7 +270,7 @@ func (s *Shell) heroTabPill(key, label string, on func() bool) ui.Element {
 	k := &s.k
 	return s.tabPillIn(key, label, on, tabInks{
 		ground: func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) },
-		rest:   func() style.Color { return theme.WithAlpha(k.Foreground, 0.6) },
+		rest:   s.heroInk(0.6),
 	})
 }
 

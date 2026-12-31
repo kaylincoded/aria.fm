@@ -22,6 +22,9 @@ const paletteLimit = 256
 type paletteHeld struct {
 	p    *palette
 	tick uint64
+	// shades is how dark the cover is where a hero's text lies
+	// (coverShades), all black until the cover has been read.
+	shades [shadeCells]float32
 }
 
 // palette returns the backdrop palette of the cover at url (lib/palette.ts's
@@ -44,6 +47,7 @@ func (a *artwork) palette(url string) *palette {
 	}
 	a.holdPalette(url, nil)
 	if img, ok := a.sources[url]; ok {
+		defer a.holdShades(url, coverShades(img))
 		p, ok := albumPalette(img)
 		if ok {
 			a.holdPalette(url, &p)
@@ -64,10 +68,13 @@ func (a *artwork) palette(url string) *palette {
 			return nil, false
 		}
 		p, ok := albumPalette(img)
-		if !ok {
-			return nil, true
-		}
-		return func() { a.holdPalette(url, &p) }, true
+		shades := coverShades(img)
+		return func() {
+			if ok {
+				a.holdPalette(url, &p)
+			}
+			a.holdShades(url, shades)
+		}, true
 	})
 	return nil
 }
@@ -78,6 +85,23 @@ func (a *artwork) holdPalette(url string, p *palette) {
 	a.tick++
 	a.palettes[url] = paletteHeld{p: p, tick: a.tick}
 	a.trimPalettes()
+}
+
+// holdShades keeps how dark the cover at url is beside its palette, or
+// beside its having none.
+func (a *artwork) holdShades(url string, shades [shadeCells]float32) {
+	if h, ok := a.palettes[url]; ok {
+		h.shades = shades
+		a.palettes[url] = h
+	}
+}
+
+// shade is how dark the cover at url is under text that runs hold of the way
+// across it, 0 black to 1 white, and black until the cover has been read. It
+// only reads: asking for the palette is what loads it.
+func (a *artwork) shade(url string, hold float32) float32 {
+	at := int(hold*shadeCells+0.5) - 1
+	return a.palettes[url].shades[min(max(at, 0), shadeCells-1)]
 }
 
 // trimPalettes drops the palettes asked for longest ago until no more than

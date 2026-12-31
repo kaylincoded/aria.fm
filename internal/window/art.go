@@ -106,7 +106,10 @@ type artwork struct {
 	// URL: told apart from one being made, which the artist page waits for
 	// (frostComing).
 	noFrost map[string]bool
-	after   func(d time.Duration, fn func())
+	// glass is each frost's rendition for a light ground (frostGlass), by
+	// the frost's key: a few KB each, kept and dropped with it.
+	glass map[string]*ui.Bitmap
+	after func(d time.Duration, fn func())
 	// images is imgproxy's disk cache, lib/imageCache's /img route; nil
 	// (the fixture) loads every URL directly.
 	images imageSource
@@ -140,6 +143,7 @@ func newArtwork(update func(func())) *artwork {
 		failed:       map[string]*artFail{},
 		asked:        map[string]uint64{},
 		noFrost:      map[string]bool{},
+		glass:        map[string]*ui.Bitmap{},
 		after:        artAfter,
 		palettes:     map[string]paletteHeld{},
 		paletteLimit: paletteLimit,
@@ -324,6 +328,7 @@ func (a *artwork) trim() {
 		a.size -= a.held[key].cost
 		delete(a.held, key)
 		delete(a.m, key)
+		delete(a.glass, key)
 		if _, ok := a.growing[key]; ok {
 			delete(a.growing, key)
 			delete(a.asked, "grow:"+key)

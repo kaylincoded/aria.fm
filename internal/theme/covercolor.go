@@ -197,7 +197,7 @@ func (r coverRoomColor) cap(L, chroma float64) float64 {
 // brandReads reports whether the brand's rose and its ink read on k's
 // surfaces at AA, or as well as on the theme's own, less coverBrandSlack.
 func brandReads(base, k Tokens) bool {
-	for _, on := range [][2]style.Color{{k.Background, base.Background}, {k.Card, base.Card}, {k.Secondary, base.Secondary}} {
+	for _, on := range [][2]style.Color{{k.Background, base.Background}, {k.Card, base.Card}, {k.Chrome, base.Chrome}, {k.Secondary, base.Secondary}} {
 		for _, ink := range []style.Color{base.Primary, base.PrimaryInk} {
 			if r := contrastColors(ink, on[0]); r < coverAA && r < contrastColors(ink, on[1])-coverBrandSlack {
 				return false
@@ -333,7 +333,7 @@ func coverAccent(k Tokens, vib oklch, light bool) (accent, fg, hover style.Color
 	chroma := min(vib.C, coverAccentChroma)
 	ink := colorOfRGB(OklchToRgb(oklch{L: 0.17, C: 0.02, H: vib.H}))
 	white := style.RGB(255, 255, 255)
-	surfaces := []style.Color{k.Background, k.Wash, k.Card, k.Secondary}
+	surfaces := []style.Color{k.Background, k.Wash, k.Card, k.Chrome, k.Secondary}
 	reads := func(c style.Color) bool {
 		for _, s := range surfaces {
 			if contrastColors(c, s) < coverAA || contrastColors(c, mixColors(s, c, coverTint)) < AAText {
@@ -368,11 +368,15 @@ func coverAccent(k Tokens, vib oklch, light bool) (accent, fg, hover style.Color
 }
 
 // TokensHex is a palette's themeable tokens as hex, the shape derive
-// returns and the validator reads.
+// returns and the validator reads. The ramp's card is the one derive made:
+// on a light ground that is the frame's (raiseLight).
 func TokensHex(k Tokens) map[string]string {
 	out := make(map[string]string, len(TokenFields))
 	for name, field := range TokenFields {
 		out[name] = hexOfColor(*field(&k))
+	}
+	if RgbToOklch(rgbOfColor(k.Background)).L > 0.5 {
+		out["card"], out["popover"] = hexOfColor(k.Chrome), hexOfColor(k.Chrome)
 	}
 	return out
 }
