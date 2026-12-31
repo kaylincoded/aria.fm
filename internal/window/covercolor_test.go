@@ -2,9 +2,9 @@ package window
 
 import (
 	"image"
-	"slices"
 	"image/color"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
