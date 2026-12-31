@@ -1,6 +1,7 @@
 package window
 
 import (
+	"aria.fm/internal/profile"
 	"fmt"
 	"sync/atomic"
 
@@ -95,7 +96,7 @@ func keepRunningWithoutWindows(goos string, app appLifecycle, f *Front) {
 // (darwin.go). The 360×480 minimum is the native app's own.
 func newMainWindow(s *Shell) *mygo.Window {
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:           "aria.fm",
+		Title:           profile.Title(),
 		Width:           1280,
 		Height:          800,
 		MinWidth:        360,

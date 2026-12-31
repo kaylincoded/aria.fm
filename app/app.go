@@ -1,6 +1,7 @@
 package app
 
 import (
+	"aria.fm/internal/profile"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -75,12 +76,26 @@ const connectDeviceBaseName = "aria.fm"
 // It includes the hostname, "aria.fm (nova)", because librespot derives the
 // device id from the name: two installs on one account with the bare name
 // collapse into one device, and each can latch onto the other machine's id.
+//
+// A profile's name joins it, "aria.fm (nova, test)", for the same reason
+// (aria.fm-lvd1).
 var connectDeviceName = sync.OnceValue(func() string {
-	if h, err := os.Hostname(); err == nil && h != "" {
-		return connectDeviceBaseName + " (" + h + ")"
-	}
-	return connectDeviceBaseName
+	h, _ := os.Hostname()
+	return deviceNameOf(h, profile.Name())
 })
+
+func deviceNameOf(host, profile string) string {
+	var in []string
+	for _, part := range []string{host, profile} {
+		if part != "" {
+			in = append(in, part)
+		}
+	}
+	if len(in) == 0 {
+		return connectDeviceBaseName
+	}
+	return connectDeviceBaseName + " (" + strings.Join(in, ", ") + ")"
+}
 
 // reconnectBackoff is the schedule (one entry per attempt). After the last
 // entry, sessionState transitions to disconnected and waits for a manual

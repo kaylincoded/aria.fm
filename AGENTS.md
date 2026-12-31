@@ -55,6 +55,13 @@ directory, no Electron, no HTTP API and no Node or Bun in the build.
   network. Without `-fixture` it is the real player: it takes the
   single-instance lock and starts a Spotify Connect device on the signed-in
   account, so it collides with an aria.fm the user already has open.
+- **`-profile NAME`** (or `ARIA_PROFILE=NAME`, which the `cmd/` tools read too;
+  `task dev PROFILE=NAME`) runs a separate install beside the default one: its
+  own sign-in, settings, caches, history, log, lock and Connect device, under
+  `aria.fm-NAME` instead of `aria.fm`. Anything new the user has one of takes
+  its name from `internal/profile` (aria.fm-lvd1).
+- **`task lint`, `dev` and `test` restage the pinned cdylib** over a locally
+  built one. Set `LIBRESPOT_FFI_LIB=<path>` for those to keep yours.
 - Logs: `aria.log` in MyGo's logs directory (`~/.config/aria.fm/logs` on
   Linux, `~/Library/Logs/aria.fm` on macOS).
 

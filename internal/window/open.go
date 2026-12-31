@@ -1,6 +1,7 @@
 package window
 
 import (
+	"aria.fm/internal/profile"
 	"context"
 	"errors"
 	"path/filepath"
@@ -74,7 +75,10 @@ func OpenLive(ctx context.Context, front *Front) (a *app.App, s *Shell, rigEvent
 		// The Electron releases' Chromium profile is in this directory
 		// too; the first native launch removes it (electronprofile.go).
 		logs, _ := mygo.App.Path(mygo.PathLogs)
-		electron.StartProfileSweep(dir, logs)
+		// They had no profiles, so only the default one has it to remove.
+		if profile.Name() == "" {
+			electron.StartProfileSweep(dir, logs)
+		}
 	}
 	s.st.volume = float64(a.GetLocalVolume())
 	s.noticeSettings(a.SettingsRecovery())

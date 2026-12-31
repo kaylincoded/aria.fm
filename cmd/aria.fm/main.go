@@ -8,6 +8,7 @@
 package main
 
 import (
+	"aria.fm/internal/profile"
 	"fmt"
 	"os"
 
@@ -25,7 +26,13 @@ func main() {
 		return
 	}
 
-	mygo.App.SetName("aria.fm")
+	// Before anything reads a path, the keyring or the lock: each profile
+	// has its own of all three (aria.fm-lvd1).
+	if err := platform.UseProfile(args); err != nil {
+		fmt.Fprintf(os.Stderr, "aria.fm: %v\n", err)
+		os.Exit(2)
+	}
+	mygo.App.SetName(profile.ID())
 	platform.SetProgramName(platform.DesktopID)
 	// One aria.fm at a time (Electron's requestSingleInstanceLock): a
 	// second launch would start a second backend and librespot device. It

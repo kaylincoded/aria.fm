@@ -4,14 +4,16 @@
 package cache
 
 import (
+	"aria.fm/internal/profile"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-// dirName is the subdir under os.UserCacheDir() that holds the app's caches.
-const dirName = "aria.fm"
+// dirName is the subdir under os.UserCacheDir() that holds the app's caches,
+// one per profile (aria.fm-lvd1).
+func dirName() string { return profile.ID() }
 
 // Resolve returns the absolute cache root (e.g. ~/.cache/aria.fm) and
 // ensures the audio/ and volume/ subdirs exist. The returned path is the
@@ -25,7 +27,7 @@ func Resolve() (string, error) {
 	if err != nil {
 		return "", nil
 	}
-	root := filepath.Join(base, dirName)
+	root := filepath.Join(base, dirName())
 	for _, sub := range []string{"audio", "volume"} {
 		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
 			return "", err
