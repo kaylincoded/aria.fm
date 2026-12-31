@@ -110,13 +110,16 @@ func run() error {
 	if err := waitReady(a); err != nil {
 		return err
 	}
+	if err := refuseOtherDevice(a); err != nil {
+		return err
+	}
 	page, err := a.GetSavedTracks(*songs, 0)
 	if err != nil {
 		return fmt.Errorf("liked songs: %w", err)
 	}
 	r := Run{Mode: *mode, Start: time.Now().UTC(), Kept: kept}
 	for _, it := range page.Items {
-		if !strings.HasPrefix(it.Track.URI, "spotify:track:") {
+		if !strings.Contains(it.Track.URI, ":track:") {
 			continue
 		}
 		s := Song{URI: it.Track.URI, Name: it.Track.Name}
@@ -194,6 +197,23 @@ func waitReady(a *app.App) error {
 			return fmt.Errorf("the playback session is still %q after 90s", a.GetSessionState().State)
 		}
 		time.Sleep(250 * time.Millisecond)
+	}
+	return nil
+}
+
+// refuseOtherDevice stops the run while another device of the account is
+// active, playing or paused: aria.fm is that device's remote, so the rig's
+// songs would play there and land in its listening history (it happened,
+// aria.fm-uvsa).
+func refuseOtherDevice(a *app.App) error {
+	d, err := a.Devices()
+	if err != nil {
+		return fmt.Errorf("devices: %w", err)
+	}
+	for _, dev := range d.List {
+		if dev.IsActive && dev.ID != d.Here {
+			return fmt.Errorf("%q is the active device; the songs would play there. Quit or stop it, then rerun", dev.Name)
+		}
 	}
 	return nil
 }
