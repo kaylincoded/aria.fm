@@ -28,7 +28,7 @@ import (
 const (
 	// coverFadeDur is how long a song's colors take to become the next
 	// song's: slow enough to read as the room changing, not a cut.
-	coverFadeDur = 900 * time.Millisecond
+	coverFadeDur = 1800 * time.Millisecond
 	// coverCacheLimit is how many cover palettes' tokens are kept; each is
 	// a few hundred bytes and costs microseconds to make again.
 	coverCacheLimit = 64
@@ -38,10 +38,10 @@ const (
 	coverWashStart = 0.32
 )
 
-// coverFadeEase is the hero cross-fade's curve (herofade.go), which starts
-// at once and settles slowly: the change answers the song without a lag
-// and lands without a bump.
-var coverFadeEase = heroCrossfadeAnim.Ease
+// coverFadeEase is CSS's ease-in-out: the colors leave and land slowly. The
+// hero cross-fade's curve, which it was, made four fifths of the change in
+// its first quarter, and a slow fade read as a cut (aria.fm-vgth).
+var coverFadeEase = ui.CubicBezier(0.42, 0, 0.58, 1)
 
 // coverColor is what the feature keeps: whether it is off, and the cover
 // whose colors the window wears.

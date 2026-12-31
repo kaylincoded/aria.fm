@@ -120,9 +120,10 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 		}
 		return out
 	}
-	// An eighth of the way in, where the curve is steep: a linear fade, an
-	// instant one or a token on a clock of its own all show here.
-	for testNow(tt).Sub(start) < coverFadeDur/8 {
+	// A quarter of the way in, where the curve has done an eighth of the
+	// change (aria.fm-vgth): a linear fade, an instant one, one that hurries
+	// at the start or a token on a clock of its own all show here.
+	for testNow(tt).Sub(start) < coverFadeDur/4 {
 		tt.Frame()
 	}
 	p := float32(testNow(tt).Sub(start)) / float32(coverFadeDur)
@@ -130,6 +131,9 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 	// test's reading.
 	frame := float32(16*time.Millisecond) / float32(coverFadeDur)
 	lo, hi := float64(coverFadeEase(p-2*frame)), float64(coverFadeEase(p+frame))
+	if hi > 0.2 {
+		t.Errorf("a quarter of the way in, %.2f of the change is made: too abrupt", hi)
+	}
 	pairs := map[string][2]style.Color{
 		"background": {from.Background, to.Background},
 		"wash":       {from.Wash, to.Wash},
@@ -154,7 +158,7 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 		t.Errorf("the tokens are %.2f apart on their ways: they are not on one clock (%v)", spread, shares)
 	}
 	if s.k == to {
-		t.Fatal("the change was already over an eighth of the way in")
+		t.Fatal("the change was already over a quarter of the way in")
 	}
 	for testNow(tt).Sub(start) < coverFadeDur-50*time.Millisecond {
 		tt.Frame()
