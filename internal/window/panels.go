@@ -83,8 +83,9 @@ func (s *Shell) layoutW() float32 {
 	return s.winW
 }
 
-// panelW is a side panel's width, the TSX's w-80; panelShade is the room
-// left of it that its shadow falls in.
+// panelW is a side panel's width, the TSX's w-80 (in a narrower window it is
+// the window's, aria.fm-qklm); panelShade is the room left of it that its
+// shadow falls in.
 const (
 	panelW     = 320
 	panelShade = 64
@@ -102,7 +103,7 @@ const (
 func (s *Shell) sidePanel(key string, fn func()) {
 	k := &s.k
 	ui.Box().Key(key+"-frame").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(s.barTop), style.Width(panelW+panelShade), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
-		ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Width(panelW),
+		ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Width(bind(s, func() float32 { return min(panelW, s.winW) })),
 			style.Background(s.color(func() style.Color { return k.Card })), style.BorderColor(s.color(func() style.Color { return k.Border })),
 			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.BorderWidth(0, 0, 0, 1)).
 			// The panel takes the presses on what in it is no button, as

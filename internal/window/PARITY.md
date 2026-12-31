@@ -152,7 +152,7 @@ The file list was generated with
 
 | Source | Go | Status |
 |---|---|---|
-| `main.js`: window (1280×800, black background, macOS `titleBarStyle: 'hiddenInset'`) | `main.go`, `darwin.go` | ported. The hidden inset title bar was missed at first and found on the Mac: `TitleBarHiddenInset`, the brand bands' darwin `pt-10 pb-2`, and the bands as drag handles for the preload's 50px strip. Native adds a 360×480 minimum size the TS doesn't have |
+| `main.js`: window (1280×800, black background, macOS `titleBarStyle: 'hiddenInset'`) | `main.go`, `darwin.go` | ported. The hidden inset title bar was missed at first and found on the Mac: `TitleBarHiddenInset`, the brand bands' darwin `pt-10 pb-2`, and the bands as drag handles for the preload's 50px strip. Native adds a 360×480 minimum size the TS doesn't have; on Linux it is 240×200, since a tiling compositor goes below it and what doesn't fit is cut off (aria.fm-qklm) |
 | `main.js`: single-instance lock | `main.go` | ported (gap 4) |
 | `main.js`: `window-all-closed` (quit, except on macOS, where the sidecar stays up and goes on playing) | `window.go` (`keepRunningWithoutWindows`) | ported (aria.fm-i24e.19.44): on macOS a listener for the last window closing keeps MyGo from quitting; elsewhere none is registered and closing the window quits. Not run on a Mac |
 | `main.js`: `activate` (make a window when the Dock icon is clicked and none is open) | `window.go` (`frontWindow.raise`) | ported (aria.fm-i24e.19.44): a new window on the same shell; a minimized one is restored instead. Not run on a Mac |
