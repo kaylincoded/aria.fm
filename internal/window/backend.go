@@ -103,6 +103,8 @@ type Backend interface {
 	RetrySoloist()
 	SkipSoloist() error
 	RemoveSoloist()
+	// AllowSoloist lets the network through the firewall for its setup.
+	AllowSoloist() error
 	Next() error
 	Pause() error
 	PendingWhatsNew() *whatsnew.Notes

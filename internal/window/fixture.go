@@ -40,6 +40,8 @@ type fixture struct {
 	settings *settings.Settings
 	// solo is Soloist's stage, which a test moves (fixture_soloist.go).
 	solo app.SoloistState
+	// soloWallErr is how letting the network in goes.
+	soloWallErr error
 	// integState is the scrobbling services and Discord presence
 	// (fixture_integrations.go), made on first use.
 	integOnce  sync.Once

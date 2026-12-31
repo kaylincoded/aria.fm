@@ -281,6 +281,7 @@ func New(
 		settings:     settingsStore,
 		metaStore:    metaStore,
 		masterKeys:   secretstore.Keyring{},
+		firewall:     systemFirewall,
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
