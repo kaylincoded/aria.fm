@@ -2,6 +2,9 @@ package window
 
 import (
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/theme"
 	"github.com/egoist/mygo/style"
@@ -64,4 +67,39 @@ func TestLightHeroHoldsItsTitle(t *testing.T) {
 type scrimStop struct {
 	c  style.Color
 	at float32
+}
+
+// A dialog on a light theme dims the page behind it; it does not put the
+// lights out. The scrim was black at 75% on every ground, which over a
+// light page is near-charcoal and reads as dirt around the dialog
+// (aria.fm-4vgw). On a light ground it takes about half the black; a dark
+// ground keeps its scrim exactly.
+func TestLightModalScrimDims(t *testing.T) {
+	px := func(tt *ui.Tester, x, y int) theme.RGB {
+		r, g, b, _ := tt.Image().At(x, y).RGBA()
+		return theme.RGB{float64(r>>8) / 255, float64(g>>8) / 255, float64(b>>8) / 255}
+	}
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	edit(s, tt, func() { s.applyTheme("builtin:solarized-light") })
+	settle(tt)
+	page := px(tt, 1100, 400)
+	edit(s, tt, func() { s.preferencesOpen = true })
+	tt.Advance(time.Second)
+	settle(tt)
+	shot(t, tt, "light-modal-scrim")
+	behind := px(tt, 1100, 400)
+	if l := theme.RgbToOklch(behind).L; l < 0.6 {
+		t.Errorf("behind a dialog the light page %s goes to %s (OKLCH L %.2f): near-charcoal, want it dimmed, L >= 0.6", theme.ToHex(page), theme.ToHex(behind), l)
+	}
+	if theme.Contrast(page, behind) < 1.6 {
+		t.Errorf("behind a dialog the light page barely dims: %s to %s", theme.ToHex(page), theme.ToHex(behind))
+	}
+
+	d, dt, _ := newTestShell(t, 1280, 800, false)
+	edit(d, dt, func() { d.preferencesOpen = true })
+	dt.Advance(time.Second)
+	settle(dt)
+	if got, want := d.modalScrim(0.75)(), theme.WithAlpha(d.k.Scrim, 0.75); got != want {
+		t.Errorf("the dark ground's scrim is %v, want it as it was, %v", got, want)
+	}
 }

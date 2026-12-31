@@ -23,7 +23,7 @@ func (s *Shell) signOutConfirm() {
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		s.opened(overToasts)
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+		backdropBlur(backdrop, 8, s.modalScrim(0.75), 0)
 		// The overlay layer is outside the shell's root, so the panel
 		// takes the body's text itself.
 		s.body(panel).Style(style.Width(400), style.MaxWidth(bind(s, func() float32 { return 0.9 * s.winW })), style.Padding(20), style.Gap(16), style.Radius(rounded),
