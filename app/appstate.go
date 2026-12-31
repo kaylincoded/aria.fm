@@ -136,6 +136,30 @@ type playbackTrack struct {
 	// (resume_song.go).
 	resuming, resumeNext    *resumeCheck
 	loadedTrack, loadedName string
+	// skip is presses on Next and Previous ahead of the player, played the
+	// songs Previous steps back through, queueSnap the queue last read,
+	// which a press walks, and loadingURI the song the player says it is
+	// loading (skip.go, aria.fm-dpa4.1). Guarded by mu. skipAfter runs the
+	// rest of a burst later; nil is time.AfterFunc, tests replace it.
+	skip       skipIntent
+	played     []played
+	queueSnap  *types.Queue
+	loadingURI string
+	skipAfter  func(time.Duration, func())
+	// skipAheadGo runs the read of the player's songs ahead (skip_ahead.go);
+	// nil is work.Go, tests run it at once.
+	skipAheadGo func(func())
+	skipSerial  uint64
+	// keysWatch: watchKeysHeld is asking the player while a load is on.
+	keysWatch bool
+	// left is the songs the player last moved off, newest last, and
+	// engineSong the song it plays as the service describes it
+	// (engine_truth.go, aria.fm-dpa4.11). Guarded by mu.
+	left       []leftSong
+	engineSong *types.Track
+	// skipLanded: the history was written up to the song an intent landed
+	// on, so the bar's move to it adds nothing (landSkipLocked).
+	skipLanded bool
 	// elsewhere is the device the last poll found the sound on, when that
 	// is not this one (devices.go, aria.fm-0hrx.5). Guarded by mu.
 	elsewhere *types.Device

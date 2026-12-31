@@ -88,6 +88,11 @@ func (a *App) explicitChanged(payload string) {
 	if !a.explicitOff() {
 		return
 	}
+	// Presses going past it: the bar never showed it, and the skips after
+	// it are on their way (aria.fm-dpa4.1).
+	if a.skipKnown() {
+		return
+	}
 	var ev struct {
 		Track string `json:"track"`
 	}
@@ -141,7 +146,7 @@ func (a *App) skipExplicitTrack(t types.Track) {
 	a.mu.Unlock()
 
 	a.emitEvent(ExplicitSkipped{Track: t})
-	move, what := a.Next, "skip"
+	move, what := a.skipNext, "skip"
 	if again {
 		move, what = a.Pause, "pause"
 	}

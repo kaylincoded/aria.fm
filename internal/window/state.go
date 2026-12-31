@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,9 +20,23 @@ type nowPlaying struct {
 	// its clock held, whatever the polls say (aria.fm-a3xu).
 	loading   string
 	loadingAt time.Time
+	// loadingFrom is where in the song the load starts, from the player's
+	// word: where a song first seen during its load is shown to be.
+	loadingFrom int
 	// loadShown is whether the bar shows the load yet: one the player
 	// settles within loadShowAfter never shows (revealLoad).
 	loadShown bool
+	// keyHeld is the player's word that the service is holding back audio keys
+	// (the player's back-off after a refusal): a load waits seconds, at
+	// least 3 (aria.fm-dpa4.8).
+	keyHeld bool
+	// presses counts the presses on Next and Previous the skip intent took;
+	// a load's wait is the listener's own until they stop (revealLoad,
+	// aria.fm-dpa4.8).
+	presses int
+	// waitShown is whether the bar explains a load's wait: at once while
+	// keys are held, or once a load has run waitShowAfter (revealLoad).
+	waitShown bool
 	track     *types.Track
 	playing   bool
 	shuffle   bool
@@ -103,18 +118,22 @@ func keepChosen[T comparable](local, polled T, chosen *time.Time, at time.Time) 
 }
 
 // loadingMax is how long a load the player never settled is believed: an
-// event lost on the way leaves the bar to the polls again after it.
-const loadingMax = 20 * time.Second
+// event lost on the way leaves the bar to the polls again after it. A load
+// held 20 s let the Web API's running clock into a bar with no sound
+// (aria.fm-dpa4.2). While the service holds keys back the load is believed
+// however long it waits: the player asks for as long as the song is
+// chosen (aria.fm-dpa4.10).
+const loadingMax = 75 * time.Second
 
 // isLoading reports whether the player is loading a song at at.
 func (s *nowPlaying) isLoading(at time.Time) bool {
-	return s.loading != "" && at.Sub(s.loadingAt) < loadingMax
+	return s.loading != "" && (s.keyHeld || at.Sub(s.loadingAt) < loadingMax)
 }
 
-// playerLoading takes the player's word that it is loading uri: not
-// playing yet, whatever the Web API says, and the clock held.
-func (s *nowPlaying) playerLoading(uri string, at time.Time) {
-	s.loading, s.loadingAt = uri, at
+// playerLoading takes the player's word that it is loading uri from fromMs:
+// not playing yet, whatever the Web API says, and the clock held.
+func (s *nowPlaying) playerLoading(uri string, fromMs int, at time.Time) {
+	s.loading, s.loadingAt, s.loadingFrom = uri, at, fromMs
 	if s.track == nil {
 		return
 	}
@@ -123,7 +142,22 @@ func (s *nowPlaying) playerLoading(uri string, at time.Time) {
 }
 
 // loadSettled ends a load the player gave up on (player:unavailable).
-func (s *nowPlaying) loadSettled() { s.loading, s.loadShown = "", false }
+func (s *nowPlaying) loadSettled() { s.loading, s.loadShown, s.waitShown = "", false, false }
+
+// playerSeeked takes the player's word that it moved within uri to ms:
+// a seek, from here or another device, or Previous starting the song again.
+// Its word stands over the polls for a while, as play and pause do.
+func (s *nowPlaying) playerSeeked(uri string, ms int, at time.Time) {
+	if s.track == nil || s.track.URI != uri || s.isLoading(at) {
+		return
+	}
+	s.lastPlayerEvent = at
+	dur := float64(s.track.DurationMs)
+	if math.Abs(s.clk.read(at, dur)-float64(ms)) < snapMS {
+		return // the echo of a seek made here: the bar is already there
+	}
+	s.clk = s.clk.seekTo(float64(ms), at, dur)
+}
 
 // playerEvent takes librespot's player:paused or player:playing: the
 // player itself, at once, where a poll would take seconds to agree. Either
@@ -159,14 +193,18 @@ func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	// is no drift to walk off, only a different song.
 	hard := s.track == nil || s.track.ID != ps.Item.ID
 	// While the player loads, the song is not playing, and a known song's
-	// clock stays where it is (aria.fm-a3xu).
+	// clock stays where it is (aria.fm-a3xu). One first seen during the
+	// load is where the load starts: the Web API has had it playing since
+	// it was asked for, with no sound yet (aria.fm-dpa4.2).
 	if s.loading != "" && !s.isLoading(at) {
 		s.loadSettled() // never settled: the polls have the bar again
 	}
 	if s.isLoading(at) {
 		local := *ps
 		local.IsPlaying = false
-		if !hard {
+		if hard {
+			local.ProgressMs = s.loadingFrom
+		} else {
 			local.ProgressMs = int(s.clk.read(at, float64(s.track.DurationMs)))
 		}
 		ps = &local

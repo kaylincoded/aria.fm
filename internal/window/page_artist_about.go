@@ -389,6 +389,9 @@ func (s *Shell) nowAbout(st *nowPanel, a *types.Artist) {
 	part := ui.Column().Key("about")
 	size := part.Size()
 	shown := bind(s, func() nowAboutShown {
+		if s.readsWait() {
+			return nowAboutShown{}
+		}
 		about, done := s.loadArtistAbout(a.ID)
 		return nowAboutShown{done: done, about: about}
 	})

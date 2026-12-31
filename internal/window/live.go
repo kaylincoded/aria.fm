@@ -84,6 +84,12 @@ func (s *Shell) applySession(p app.SessionStatePayload, at time.Time) {
 	if s.acct.session != string(p.State) {
 		s.acct.session, s.conn.stateSince = string(p.State), at
 	}
+	// A load on a session that went away never settles: the player that
+	// would have said so is gone, and the reconnect loads the song anew
+	// (resumeAfterReconnect). The bar is not held for it (aria.fm-dpa4.2).
+	if p.State != app.SessionConnected {
+		s.st.loadSettled()
+	}
 	if s.conn.nextRetryMs != p.NextRetryInMs {
 		s.conn.nextRetryMs, s.conn.retrySince = p.NextRetryInMs, at
 	}

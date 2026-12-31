@@ -85,6 +85,14 @@ type playingView struct {
 	// loadRevealAt when that load shows (aria.fm-a3xu).
 	loadSeen     string
 	loadRevealAt time.Time
+	// readTries is how many times each read retryReads looks after has been
+	// made again, and retrying the ones it is waiting to make again.
+	readTries map[string]int
+	retrying  map[string]bool
+	// pressSeen is the press count revealLoad last saw, and pressAt when,
+	// by the window's clock.
+	pressSeen int
+	pressAt   time.Time
 	// askedTrack is the song a list row's play was last pressed for. The
 	// player can refuse it before any playback state or queue names it, and
 	// the toast still names it (aria.fm-aziy).

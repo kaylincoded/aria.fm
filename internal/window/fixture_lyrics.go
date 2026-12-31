@@ -14,6 +14,10 @@ import (
 
 func (f *fixture) GetLyrics(uri string) (*types.Lyrics, error) {
 	f.record("lyrics")
+	if f.lyricsFails.Add(-1) >= 0 {
+		return nil, errors.New("429: resource has been exhausted")
+	}
+	f.lyricsFails.Store(0)
 	switch uri {
 	case fixtureSongs[3].URI: // Pale Moonlight, the track the fixture plays
 		return &types.Lyrics{Provider: "musixmatch", SyncType: "LINE_SYNCED", Lines: fixtureSyncedLines}, nil

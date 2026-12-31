@@ -94,6 +94,10 @@ type raw struct {
 	checkPlayback      func(uris string) int32
 	playerCommand      func(device, command string) int32
 	getAutoplayContext func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (ffi >= 0.1.21, aria.fm-dpa4.8): 1 while the session waits
+	// out a refused audio key, 0 otherwise, or an error code.
+	audioKeyBackingOff func() int32
+	upcomingTracks     func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
 func bind(handle uintptr) *raw {
@@ -142,6 +146,11 @@ func bind(handle uintptr) *raw {
 	// Optional: ffi >= 0.1.18 (aria.fm-bgo2). Absent, a used-up quota refuses
 	// the listener's commands too.
 	optionalBind(&r.playerCommand, handle, "lrs_player_command")
+	// Optional: ffi >= 0.1.21 (aria.fm-dpa4.8). Absent, a load waiting on a
+	// refused key explains itself only once it has run long.
+	optionalBind(&r.audioKeyBackingOff, handle, "lrs_audio_key_backing_off")
+	// ffi >= 0.1.21: the tracks the player has ahead (aria.fm-dpa4.13).
+	optionalBind(&r.upcomingTracks, handle, "lrs_upcoming_tracks")
 	return r
 }
 

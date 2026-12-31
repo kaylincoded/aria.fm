@@ -26,6 +26,8 @@ func TestEveryEventRoundTripsThroughTheWire(t *testing.T) {
 		SessionRevoked{"sign in again"},
 		ExplicitSkipped{types.Track{URI: "track:x", Name: "X", Explicit: true}},
 		PlayRecorded{},
+		SkipShown{"track:x"},
+		SkipPressed{},
 		PlayerReported{Name: "player:playing", Data: `{"a":1}`},
 	} {
 		got := WireEvent(ev.EventName(), ev.Payload())

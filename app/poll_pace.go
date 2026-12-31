@@ -66,6 +66,7 @@ func pollWait(in paceInputs) time.Duration {
 // beat is emitLoop's run: a poll when one is due, and otherwise what the
 // player on this computer says.
 func (a *App) beat() {
+	a.skipExpire()
 	if a.pollDue() {
 		a.pollPlayback()
 		return
@@ -165,7 +166,7 @@ func (a *App) pollAgrees() bool {
 func (a *App) publishPlayer() {
 	a.mu.RLock()
 	last := a.lastState
-	if a.librespot == nil || last == nil || a.playbackFrozen || a.listEnded || a.remote != nil ||
+	if a.skip.active || a.librespot == nil || last == nil || a.playbackFrozen || a.listEnded || a.remote != nil ||
 		a.ariaDeviceID == "" || last.Device.ID != a.ariaDeviceID || !a.isLoadedLocked(last.Item) {
 		a.mu.RUnlock()
 		return

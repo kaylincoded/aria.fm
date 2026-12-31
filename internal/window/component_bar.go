@@ -214,9 +214,18 @@ func (s *Shell) nowPlayingBar() {
 						title.Children(func() {
 							textSM.on(ui.Text(s.text(func() string { return last().Name }))).Style(style.SingleLine(true), style.MinWidth(0), style.GroupHover(style.Underline(true)))
 						})
-						ui.DynamicOn(uri, func(string) {
-							t := ui.Untrack(last)
-							s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", false, s.openArtistMenu)
+						// A load's wait, explained in the artist's place while
+						// it lasts (aria.fm-dpa4.8).
+						waiting := s.when(func() bool { return s.st.waitShown })
+						ui.Show(waiting, func() {
+							textXS.on(ui.Text(keyWaitLine)).Key("bar-key-wait").
+								Style(style.SingleLine(true), style.MinWidth(0), style.TextColor(s.tokenAlpha(&k.MutedForeground, 0.8)))
+						})
+						ui.Show(func() bool { return !waiting() }, func() {
+							ui.DynamicOn(uri, func(string) {
+								t := ui.Untrack(last)
+								s.artistLinks("bar-artist", t.Artists, s.tokenAlpha(&k.MutedForeground, 0.8), "", false, s.openArtistMenu)
+							})
 						})
 					})
 					heart := ui.Row().Key("bar-heart").Style(style.Gap(6), style.NoShrink(true), style.Align(style.Center), barCell(idle, 100*time.Millisecond)).Disabled(idle).DimDisabled(false)
@@ -1140,6 +1149,15 @@ func (s *Shell) evictPendingPlay(c *ui.Context) {
 // within milliseconds (aria.fm-a3xu).
 const loadShowAfter = 400 * time.Millisecond
 
+// keyWaitLine is what the bar says while a load waits on the service. Short:
+// a wait can end before a longer line is read (aria.fm-dpa4.8).
+const keyWaitLine = "Waiting on Spotify…"
+
+// waitShowAfter is when the bar says why a load is still spinning, if the
+// player has not said so first (keyHeld). Loads measured 2026-12-30 end
+// within about 1.2 s, a run of skips included (aria.fm-dpa4.8).
+const waitShowAfter = 3 * time.Second
+
 // revealLoad is housekeeping's: the load the player reported shows once it
 // has run loadShowAfter by the window's clock, which a timer of its own
 // wakes it for.
@@ -1152,10 +1170,23 @@ func (s *Shell) revealLoad(c *ui.Context) {
 	if st.loading != s.loadSeen {
 		s.loadSeen, s.loadRevealAt = st.loading, c.Now().Add(loadShowAfter)
 		c.After(loadShowAfter, s.act(func() {}))
+		c.After(waitShowAfter, s.act(func() {}))
 	}
 	if !st.loadShown && !c.Now().Before(s.loadRevealAt) {
 		st.loadShown = true
 	}
+	// The wait runs from the load, or from the last press if one came
+	// after it: presses still coming are no wait on the service.
+	if st.presses != s.pressSeen {
+		s.pressSeen, s.pressAt = st.presses, c.Now()
+		c.After(waitShowAfter, s.act(func() {}))
+	}
+	from := s.loadRevealAt.Add(-loadShowAfter)
+	if s.pressAt.After(from) {
+		from = s.pressAt
+	}
+	long := !c.Now().Before(from.Add(waitShowAfter))
+	st.waitShown = st.loadShown && (st.keyHeld || long)
 }
 
 // playURI is App.tsx's play helpers (handlePlayTrack and the rest): the

@@ -3,6 +3,7 @@ package window
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"time"
 
 	"github.com/pkg/browser"
@@ -109,13 +110,41 @@ func listenAll() listenerTable {
 	// The player is loading a song: the bar shows it loading until the
 	// player plays it or gives up, however the polls read (aria.fm-a3xu).
 	onPlayer(t, func(e *emitter, ev app.PlayerReported, at time.Time) {
-		var p struct{ Kind, Track string }
-		if json.Unmarshal([]byte(ev.Data), &p) != nil || p.Kind != "loading" || p.Track == "" {
+		var p struct {
+			Kind, Track string
+			PositionMs  string `json:"position_ms"`
+		}
+		if json.Unmarshal([]byte(ev.Data), &p) != nil || p.Track == "" {
 			return
 		}
-		e.s.st.playerLoading(p.Track, at)
+		from, err := strconv.Atoi(p.PositionMs)
+		switch {
+		case p.Kind == "loading":
+			e.s.st.playerLoading(p.Track, from, at)
+		case p.Kind == "seeked" && err == nil:
+			// A seek from anywhere, and Previous starting the song again,
+			// which says nothing else (aria.fm-dpa4.1).
+			e.s.st.playerSeeked(p.Track, from, at)
+		default:
+			return
+		}
 		e.s.syncGlide(at)
 	}, "player:other")
+	// A press on Next or Previous went to a song the player does not have
+	// yet: it shows loading from the press, its clock held at the start
+	// (aria.fm-dpa4.1).
+	on(t, func(e *emitter, ev app.SkipShown, at time.Time) {
+		e.s.st.playerLoading(ev.URI, 0, at)
+		e.s.syncGlide(at)
+	})
+	// The service holds audio keys back, or no longer: a load waiting says so at
+	// once (aria.fm-dpa4.8).
+	on(t, func(e *emitter, _ app.SkipPressed, _ time.Time) {
+		e.s.st.presses++
+	})
+	on(t, func(e *emitter, ev app.KeysHeld, _ time.Time) {
+		e.s.st.keyHeld = ev.Held
+	})
 	// Song after song would not load, so App paused instead of letting the
 	// library skip on through the list (aria.fm-onez).
 	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {
