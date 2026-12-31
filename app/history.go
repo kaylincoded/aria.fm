@@ -72,6 +72,7 @@ func (a *App) observePlayback(ps *types.PlaybackState) {
 		return
 	}
 	a.noteEpisode(ps)
+	a.presenceObserve(ps)
 	a.historyMu.Lock()
 	defer a.historyMu.Unlock()
 	if a.playTracker == nil {
@@ -108,11 +109,13 @@ func (a *App) observePlayback(ps *types.PlaybackState) {
 		snap.ContextKind = c.Type
 	}
 	a.playTracker.Observe(snap)
+	a.scrobbleObserve()
 }
 
 // observeStopped tells the play log that nothing is playing on this device
 // any more, which ends the play in progress.
 func (a *App) observeStopped() {
+	a.presenceObserve(nil)
 	a.historyMu.Lock()
 	defer a.historyMu.Unlock()
 	if a.playTracker == nil {
@@ -163,6 +166,7 @@ func (a *App) recordPlay(p history.Play) {
 		historyLog.Info("not recorded: the player never loaded it", "track", p.TrackName, "seconds", p.MsPlayed/1000)
 		return
 	}
+	a.scrobbleFinished(p)
 	inserted, err := a.history.Record(p)
 	if err != nil {
 		// Said out loud: a history that silently stops filling looks, from

@@ -42,6 +42,39 @@ type Settings struct {
 	Playback PlaybackSettings `json:"playback"`
 	History  HistorySettings  `json:"history"`
 	Account  AccountSettings  `json:"account"`
+	// Integrations are the services aria.fm tells about what it plays
+	// (aria.fm-becq, aria.fm-o7x6).
+	Integrations IntegrationsSettings `json:"integrations"`
+}
+
+// IntegrationsSettings is what the listener linked and turned on. The
+// credentials are in the system keyring, never here.
+type IntegrationsSettings struct {
+	LastFM       ScrobbleSettings `json:"lastfm"`
+	ListenBrainz ScrobbleSettings `json:"listenbrainz"`
+	// DiscordPresence shows what is playing on the listener's Discord
+	// profile. Off unless turned on: Discord's own connection to the music
+	// service may already show a status.
+	DiscordPresence bool `json:"discord_presence,omitempty"`
+}
+
+// ScrobbleSettings is one scrobbling service.
+//
+//   - User: the account linked, as the service named it; empty when none.
+//   - Paused: the listener turned sending off. The zero value sends, so a
+//     service connected is a service in use.
+//   - Server: a self-hosted server's address (ListenBrainz only); empty is
+//     the service's own.
+//   - LinkedAtMs: when it was linked; plays from before it are the backlog
+//     a backfill may send, plays after it were sent as they happened.
+//   - BackfillDone: the backlog was sent or turned down, so it is offered
+//     once.
+type ScrobbleSettings struct {
+	User         string `json:"user,omitempty"`
+	Paused       bool   `json:"paused,omitempty"`
+	Server       string `json:"server,omitempty"`
+	LinkedAtMs   int64  `json:"linked_at_ms,omitempty"`
+	BackfillDone bool   `json:"backfill_done,omitempty"`
 }
 
 // AccountSettings is how the listener signs in (aria.fm-gq6v).

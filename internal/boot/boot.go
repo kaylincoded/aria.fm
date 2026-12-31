@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"syscall"
 
@@ -87,6 +88,7 @@ func Open() (*app.App, *imgproxy.Service, error) {
 		app.ConnectSignIn(a, signIn, sp.Credentials)
 	}
 	connectHistory(a)
+	connectIntegrations(a)
 	// Cover art comes through imgproxy's disk cache, fetching only from the
 	// hosts the providers declare (aria.fm-9mnj); the sweeper caps it, at
 	// startup and every few hours (aria.fm-92k).
@@ -149,4 +151,28 @@ func connectHistory(a *app.App) {
 		return
 	}
 	app.ConnectHistory(a, h, webapi.ProviderID)
+}
+
+// connectIntegrations sets up scrobbling and the Discord presence
+// (aria.fm-becq, aria.fm-o7x6), their outboxes beside the play log. A run
+// with its own play log (ARIA_HISTORY) is a rig or a development build
+// playing tracks nobody chose: it sends no scrobbles unless
+// ARIA_SCROBBLE=on says to.
+func connectIntegrations(a *app.App) {
+	dir := ""
+	if p, err := history.DefaultPath(); err == nil {
+		dir = filepath.Dir(p)
+	}
+	custom := os.Getenv("ARIA_HISTORY")
+	if custom != "" && custom != "off" {
+		dir = filepath.Dir(custom)
+	}
+	if dir == "" {
+		bootLog.Warn("integrations: no data directory; plays waiting to send are kept in memory only")
+	}
+	scrobbling := custom == "" || os.Getenv("ARIA_SCROBBLE") == "on"
+	if !scrobbling {
+		bootLog.Info("integrations: ARIA_HISTORY is set, so no plays are scrobbled (ARIA_SCROBBLE=on sends them)")
+	}
+	app.ConnectIntegrations(a, dir, scrobbling)
 }

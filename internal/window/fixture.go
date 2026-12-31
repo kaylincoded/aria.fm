@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +42,10 @@ type fixture struct {
 	solo app.SoloistState
 	// soloWallErr is how letting the network in goes.
 	soloWallErr error
+	// integState is the scrobbling services and Discord presence
+	// (fixture_integrations.go), made on first use.
+	integOnce  sync.Once
+	integState *fixtureIntegrations
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
 	// crossfadeNote is what CrossfadeNote says (aria.fm-0hrx.12).

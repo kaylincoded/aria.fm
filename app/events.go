@@ -97,6 +97,11 @@ type SignInStepped struct{ Done int }
 // (aria.fm-wl67.26).
 type PlayRecorded struct{}
 
+// IntegrationsChanged is a change in the scrobbling services or the
+// Discord presence that Preferences shows: integrations:changed
+// (aria.fm-becq, aria.fm-o7x6).
+type IntegrationsChanged struct{}
+
 // SkipShown is the song a press on Next or Previous goes to, shown before
 // the player has it: playback:skip-shown. The bar shows it loading from the
 // press (aria.fm-dpa4.1).
@@ -117,51 +122,53 @@ type KeysHeld struct{ Held bool }
 // payload already redacted (safePayload, aria.fm-d15g).
 type PlayerReported struct{ Name, Data string }
 
-func (PlaybackChanged) EventName() string { return "playback:state" }
-func (SessionChanged) EventName() string  { return "session:state" }
-func (ReachChanged) EventName() string    { return "reach:state" }
-func (QueueChanged) EventName() string    { return "queue:state" }
-func (RadioStarted) EventName() string    { return "radio:started" }
-func (RadioStopped) EventName() string    { return "radio:stopped" }
-func (AutoplayStarted) EventName() string { return "autoplay:started" }
-func (AutoplayStopped) EventName() string { return "autoplay:stopped" }
-func (VolumeChanged) EventName() string   { return "volume:local" }
-func (UpdateAvailable) EventName() string { return "update:available" }
-func (SessionRevoked) EventName() string  { return "connect:revoked" }
-func (ExplicitSkipped) EventName() string { return "playback:explicit-skipped" }
-func (PlayRecorded) EventName() string    { return "history:recorded" }
-func (PlaybackHeld) EventName() string    { return "playback:held" }
-func (AccountRefused) EventName() string  { return "playback:refused" }
-func (SoloistChanged) EventName() string  { return "soloist:changed" }
-func (SignInStepped) EventName() string   { return "sign-in:step" }
-func (SkipShown) EventName() string       { return "playback:skip-shown" }
-func (SkipPressed) EventName() string     { return "playback:skip-pressed" }
-func (KeysHeld) EventName() string        { return "playback:keys-held" }
+func (PlaybackChanged) EventName() string     { return "playback:state" }
+func (SessionChanged) EventName() string      { return "session:state" }
+func (ReachChanged) EventName() string        { return "reach:state" }
+func (QueueChanged) EventName() string        { return "queue:state" }
+func (RadioStarted) EventName() string        { return "radio:started" }
+func (RadioStopped) EventName() string        { return "radio:stopped" }
+func (AutoplayStarted) EventName() string     { return "autoplay:started" }
+func (AutoplayStopped) EventName() string     { return "autoplay:stopped" }
+func (VolumeChanged) EventName() string       { return "volume:local" }
+func (UpdateAvailable) EventName() string     { return "update:available" }
+func (SessionRevoked) EventName() string      { return "connect:revoked" }
+func (ExplicitSkipped) EventName() string     { return "playback:explicit-skipped" }
+func (PlayRecorded) EventName() string        { return "history:recorded" }
+func (IntegrationsChanged) EventName() string { return "integrations:changed" }
+func (PlaybackHeld) EventName() string        { return "playback:held" }
+func (AccountRefused) EventName() string      { return "playback:refused" }
+func (SoloistChanged) EventName() string      { return "soloist:changed" }
+func (SignInStepped) EventName() string       { return "sign-in:step" }
+func (SkipShown) EventName() string           { return "playback:skip-shown" }
+func (SkipPressed) EventName() string         { return "playback:skip-pressed" }
+func (KeysHeld) EventName() string            { return "playback:keys-held" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
 
-func (e PlaybackChanged) Payload() any { return e.State }
-func (e SessionChanged) Payload() any  { return e.SessionStatePayload }
-func (e ReachChanged) Payload() any    { return e.ReachStatePayload }
-func (e QueueChanged) Payload() any    { return e.Queue }
-func (e RadioStarted) Payload() any    { return e.Seed }
-func (RadioStopped) Payload() any      { return nil }
-func (e AutoplayStarted) Payload() any { return e }
-func (AutoplayStopped) Payload() any   { return nil }
-func (e VolumeChanged) Payload() any   { return e.Percent }
-func (e UpdateAvailable) Payload() any { return e.Info }
-func (e SessionRevoked) Payload() any  { return e.Message }
-func (e ExplicitSkipped) Payload() any { return e.Track }
-func (PlayRecorded) Payload() any      { return nil }
-func (PlaybackHeld) Payload() any      { return nil }
-func (e AccountRefused) Payload() any  { return e }
-func (e SoloistChanged) Payload() any  { return e.SoloistState }
-func (e SignInStepped) Payload() any   { return e.Done }
-func (e SkipShown) Payload() any       { return e.URI }
-func (SkipPressed) Payload() any       { return nil }
-func (e KeysHeld) Payload() any        { return e.Held }
-func (e PlayerReported) Payload() any  { return e.Data }
+func (e PlaybackChanged) Payload() any   { return e.State }
+func (e SessionChanged) Payload() any    { return e.SessionStatePayload }
+func (e ReachChanged) Payload() any      { return e.ReachStatePayload }
+func (e QueueChanged) Payload() any      { return e.Queue }
+func (e RadioStarted) Payload() any      { return e.Seed }
+func (RadioStopped) Payload() any        { return nil }
+func (e AutoplayStarted) Payload() any   { return e }
+func (AutoplayStopped) Payload() any     { return nil }
+func (e VolumeChanged) Payload() any     { return e.Percent }
+func (e UpdateAvailable) Payload() any   { return e.Info }
+func (e SessionRevoked) Payload() any    { return e.Message }
+func (e ExplicitSkipped) Payload() any   { return e.Track }
+func (PlayRecorded) Payload() any        { return nil }
+func (IntegrationsChanged) Payload() any { return nil }
+func (PlaybackHeld) Payload() any        { return nil }
+func (e AccountRefused) Payload() any    { return e }
+func (e SoloistChanged) Payload() any    { return e.SoloistState }
+func (e SignInStepped) Payload() any     { return e.Done }
+func (e SkipShown) Payload() any         { return e.URI }
+func (SkipPressed) Payload() any         { return nil }
+func (e KeysHeld) Payload() any          { return e.Held }
+func (e PlayerReported) Payload() any    { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
 // records them: the inverse of EventName and Payload. A payload of the
@@ -205,6 +212,8 @@ func WireEvent(name string, data any) Event {
 		return ExplicitSkipped{t}
 	case "history:recorded":
 		return PlayRecorded{}
+	case "integrations:changed":
+		return IntegrationsChanged{}
 	case "playback:held":
 		return PlaybackHeld{}
 	case "playback:refused":

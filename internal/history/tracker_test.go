@@ -222,3 +222,28 @@ func TestADiscardedPlayIsNeverEmitted(t *testing.T) {
 		t.Fatalf("plays = %+v, want only the track after the discard", *got)
 	}
 }
+
+func TestCurrentIsThePlayInProgress(t *testing.T) {
+	tr, got := collect()
+	if _, _, ok := tr.Current(); ok {
+		t.Fatal("a tracker that has seen nothing has a play in progress")
+	}
+	tr.Observe(snap(refA, 4000, 0, true))
+	tr.Observe(snap(refA, 6000, 2000, true))
+	tr.Observe(snap(refA, 8000, 4000, false))
+	p, playing, ok := tr.Current()
+	if !ok || playing || p.TrackRef != refA || p.MsPlayed != 2000 || p.PlayedAtMs != t0-4000 || p.ReasonEnd != "" {
+		t.Fatalf("Current() = %+v playing %v ok %v", p, playing, ok)
+	}
+	if len(*got) != 0 {
+		t.Fatal("Current emitted a play")
+	}
+	tr.Observe(snap(refA, 8000, 6000, true))
+	if _, playing, _ := tr.Current(); !playing {
+		t.Fatal("resumed, Current says paused")
+	}
+	tr.Flush()
+	if _, _, ok := tr.Current(); ok {
+		t.Fatal("after Flush a play is still in progress")
+	}
+}

@@ -46,6 +46,20 @@ func share(kind, id string) *sdk.ShareLink {
 	return &sdk.ShareLink{Url: "https://open.spotify.com/" + kind + "/" + id}
 }
 
+// ShareURL is a track's public page, from its ref ("<scheme>:track:<id>"),
+// or "" for a ref that is not one: what a scrobbling service matches the
+// recording by (aria.fm-becq.2).
+func ShareURL(ref string) string {
+	parts := strings.Split(ref, ":")
+	if len(parts) != 3 || parts[1] != "track" {
+		return ""
+	}
+	if l := share(parts[1], parts[2]); l != nil {
+		return l.Url
+	}
+	return ""
+}
+
 func artistCredits(as []types.Artist) []*sdk.ArtistCredit {
 	out := make([]*sdk.ArtistCredit, 0, len(as))
 	for _, a := range as {
