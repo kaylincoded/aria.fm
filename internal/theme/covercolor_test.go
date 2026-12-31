@@ -93,6 +93,16 @@ func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 				if r := contrastOf(k.MutedForeground, k.Wash); r < AAText {
 					t.Errorf("secondary text on the wash is %.2f:1", r)
 				}
+				// The lyrics over the lyrics view's glow.
+				if r := contrastOf(k.Foreground, k.Glow); r < AAText {
+					t.Errorf("body text on the glow is %.2f:1", r)
+				}
+				if r := contrastOf(k.MutedForeground, k.Glow); r < AAText {
+					t.Errorf("secondary text on the glow is %.2f:1", r)
+				}
+				if k.Glow == k.Wash {
+					t.Error("the glow took none of the accent")
+				}
 				// And the tinted palette passes the gate every theme
 				// passes.
 				if v := ValidateTokens(TokensHex(k), nil); len(v) > 0 {

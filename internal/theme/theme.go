@@ -71,6 +71,10 @@ type Tokens struct {
 	// blending to it top to bottom. It is Background itself unless color
 	// from the cover tints the ground (CoverTokens, aria.fm-kw5t.1).
 	Wash style.Color
+	// Glow is the lyrics view's ground under a cover: the wash steeped in
+	// the accent, as deep as the lyrics' text over it allows (CoverTokens).
+	// Background itself otherwise.
+	Glow style.Color
 }
 
 // The change colors on a dark ground, as the approved mock has them, and on
@@ -124,6 +128,7 @@ var AriaTokens = Tokens{
 	StatStrip:       style.RGBA(10, 10, 12, statStripAlpha),
 	PrimaryInk:      primaryInkDark,
 	Wash:            HSL(0, 0, 0),
+	Glow:            HSL(0, 0, 0),
 }
 
 // HSL converts a CSS HSL() triple (degrees, percent, percent) so the tokens
@@ -204,7 +209,7 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 		*TokenFields[t](&k) = style.Hex(value)
 	}
 	k.StatStrip = WithAlpha(k.Background, statStripAlpha)
-	k.Wash = k.Background
+	k.Wash, k.Glow = k.Background, k.Background
 	if DerivedIsLight(derived) {
 		k.PrimaryInk = primaryInkLight
 		k.Positive, k.PositiveTint = positiveLight, WithAlpha(positiveLight, 0.12)

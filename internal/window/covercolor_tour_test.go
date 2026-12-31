@@ -46,3 +46,30 @@ func TestCoverColorTour(t *testing.T) {
 		shot(t, tt, name("prefs"))
 	}
 }
+
+// TestCoverColorCovers writes the Library and the lyrics under very
+// different covers and over a tinted theme, for the eye (aria.fm-kw5t.1).
+func TestCoverColorCovers(t *testing.T) {
+	for _, sz := range []struct{ w, h int }{{1280, 800}, {420, 800}} {
+		s, tt, _ := coverShell(t, sz.w, sz.h)
+		for _, c := range []struct {
+			name  string
+			song  int
+			theme string
+		}{{"blue", 0, ""}, {"warm", 2, ""}, {"rose-catppuccin", 3, "builtin:catppuccin-mocha"}, {"warm-solarized", 2, "builtin:solarized-dark"}} {
+			if c.theme != "" {
+				edit(s, tt, func() { s.applyTheme(c.theme) })
+			}
+			playCoverTrack(s, tt, &fixtureSongs[c.song])
+			tt.Advance(2 * coverFadeDur)
+			settle(tt)
+			shot(t, tt, fmt.Sprintf("covers-%s-library-%d", c.name, sz.w))
+			edit(s, tt, func() { s.lyricsOpen = true })
+			tt.Advance(time.Second)
+			settle(tt)
+			shot(t, tt, fmt.Sprintf("covers-%s-lyrics-%d", c.name, sz.w))
+			edit(s, tt, func() { s.lyricsOpen = false })
+			settle(tt)
+		}
+	}
+}

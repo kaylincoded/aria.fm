@@ -134,5 +134,6 @@ func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
 		StatStrip:       lerpColor(a.StatStrip, b.StatStrip, t),
 		PrimaryInk:      lerpColor(a.PrimaryInk, b.PrimaryInk, t),
 		Wash:            lerpColor(a.Wash, b.Wash, t),
+		Glow:            lerpColor(a.Glow, b.Glow, t),
 	}
 }

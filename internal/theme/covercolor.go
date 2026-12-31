@@ -49,6 +49,9 @@ const (
 	// coverTint is how much of the accent the brand-on-tint pill's ground
 	// takes (the See in Stats pill, Primary at 18%).
 	coverTint = 0.18
+	// coverGlowMax is the most of the accent the lyrics view's ground
+	// takes: enough to read as the cover's color, short of a poster.
+	coverGlowMax = 0.24
 )
 
 // CoverTokens returns the palette base wears under cover, and whether the
@@ -71,6 +74,7 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	if light {
 		gL, gC = g.L, coverGroundChromaLight
 	}
+	gC *= muddyDamp(groundHue)
 	ground := OklchToRgb(oklch{L: gL, C: gC, H: groundHue})
 
 	// The ramp is derive's, from the tinted ground and the theme's own
@@ -95,7 +99,25 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 		return base, false
 	}
 	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk = accent, fg, hover, accent, accent
+	k.Glow = coverGlow(k)
 	return k, true
+}
+
+// muddyDamp is how much of its chroma a dark tint keeps at hue: the
+// yellows and yellow-greens (OKLCH 80 to 125 degrees), which in the dark
+// read as olive and mud rather than as the cover, keep less, easing in
+// and out of the band so neighboring hues do not jump.
+func muddyDamp(hue float64) float64 {
+	const lo, hi, edge, keep = 80.0, 125.0, 15.0, 0.45
+	switch {
+	case hue < lo-edge || hue > hi+edge:
+		return 1
+	case hue < lo:
+		return 1 - (1-keep)*(hue-(lo-edge))/edge
+	case hue > hi:
+		return 1 - (1-keep)*((hi+edge)-hue)/edge
+	}
+	return keep
 }
 
 // coverHue is the cover's color: the most chromatic of its swatches,
@@ -120,6 +142,7 @@ func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
 	if light {
 		step, chroma = -coverWashLift, coverWashChromaLight
 	}
+	chroma *= muddyDamp(hue)
 	for i := 0; i <= 20; i++ {
 		f := 1 - float64(i)/20
 		w := colorOfRGB(OklchToRgb(oklch{L: gL + step*f, C: chroma * f, H: hue}))
@@ -128,6 +151,20 @@ func coverWash(k Tokens, gL float64, light bool, hue float64) style.Color {
 		}
 	}
 	return k.Background
+}
+
+// coverGlow is the wash steeped in the accent, as far as coverGlowMax,
+// backed off until the page's text and its secondary text still read
+// over it.
+func coverGlow(k Tokens) style.Color {
+	for i := 0; i <= 20; i++ {
+		t := coverGlowMax * (1 - float64(i)/20)
+		g := mixColors(k.Wash, k.Primary, t)
+		if contrastColors(k.Foreground, g) >= coverAA && contrastColors(k.MutedForeground, g) >= coverAA {
+			return g
+		}
+	}
+	return k.Wash
 }
 
 // coverAccent fits the cover's hue as an accent: walked away from the
@@ -146,11 +183,13 @@ func coverAccent(k Tokens, vib oklch, light bool) (accent, fg, hover style.Color
 		}
 		return true
 	}
-	// A dark ground walks the accent up from a bright mid-tone; a light
-	// one walks it down.
-	from, to, step := 0.68, 0.97, 0.01
+	// The walk starts at the cover's own lightness, kept to a band that
+	// can carry color: a yellow is only yellow when it is light, and
+	// fitted from a mid-tone it comes out olive. A dark ground walks it
+	// up from there; a light one walks it down.
+	from, to, step := min(max(vib.L, 0.68), 0.88), 0.97, 0.01
 	if light {
-		from, to, step = 0.62, 0.25, -0.01
+		from, to, step = min(max(vib.L, 0.3), 0.62), 0.25, -0.01
 	}
 	for L := from; (step > 0 && L <= to) || (step < 0 && L >= to); L += step {
 		c := colorOfRGB(OklchToRgb(oklch{L: L, C: chroma, H: vib.H}))
