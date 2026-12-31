@@ -280,9 +280,6 @@ func (s *Shell) bootTheme() {
 	if t.booted {
 		return
 	}
-	if doc, ok := readOmarchy(); ok {
-		t.ctx.omarchy = &doc
-	}
 	settingsLoad := func() (settings.Settings, bool) {
 		cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
 			return b.GetSettings(), nil
@@ -303,12 +300,28 @@ func (s *Shell) bootTheme() {
 			return
 		}
 		cfg, _ := settingsLoad()
-		t.booted = true
-		s.cover().off = cfg.UI.CoverColorOff
-		s.applyTheme(cfg.UI.Theme)
+		s.bootThemeFrom(cfg)
 		if !mounting {
 			s.touch()
 		}
 	})
 	mounting = false
+}
+
+// bootThemeFrom applies the stored theme from settings already in hand.
+// The live shell calls it before the window exists, the settings being a
+// read of memory, so the window is made on the theme's ground and the
+// first frame wears it: a light theme opened on black for a moment while
+// the settings were read beside the main thread (aria.fm-4vgw.1).
+func (s *Shell) bootThemeFrom(cfg settings.Settings) {
+	t := s.theme()
+	if t.booted {
+		return
+	}
+	t.booted = true
+	if doc, ok := readOmarchy(); ok {
+		t.ctx.omarchy = &doc
+	}
+	s.cover().off = cfg.UI.CoverColorOff
+	s.applyTheme(cfg.UI.Theme)
 }
