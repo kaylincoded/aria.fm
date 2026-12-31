@@ -61,7 +61,7 @@ func TestResolveResolvesEveryBuiltIn(t *testing.T) {
 		if r.application.k.Background != s.Hex(e.Doc.Anchors.Background) {
 			t.Errorf("%s background %v, want %s", e.Doc.Name, r.application.k.Background, e.Doc.Anchors.Background)
 		}
-		if r.application.mode != "dark" {
+		if r.application.mode != e.Doc.Mode {
 			t.Errorf("%s mode %s", e.Doc.Name, r.application.mode)
 		}
 	}
