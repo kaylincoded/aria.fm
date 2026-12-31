@@ -32,8 +32,11 @@ import (
 
 const (
 	// coverFadeDur is how long a song's colors take to become the next
-	// song's: slow enough to read as the room changing, not a cut.
-	coverFadeDur = 1800 * time.Millisecond
+	// song's: slow enough to read as the room changing, not a cut, and fast
+	// enough that the colors move on nearly every frame. Two rooms are only
+	// some thirty 8-bit steps apart, and over 1800ms each step stood for
+	// several frames and showed as one (aria.fm-vgth).
+	coverFadeDur = 800 * time.Millisecond
 	// coverCacheLimit is how many cover palettes' tokens are kept; each is
 	// a few hundred bytes and costs microseconds to make again.
 	coverCacheLimit = 64

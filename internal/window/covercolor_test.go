@@ -175,6 +175,41 @@ func TestCoverColorMovesOnOneClock(t *testing.T) {
 	}
 }
 
+// The change is seamless: through its middle the wash moves on nearly every
+// frame, and by a step no eye finds. Over 1800ms it stood still for a third
+// of them, and a listener saw each step (aria.fm-vgth, seen live).
+func TestCoverColorMovesOnEveryFrame(t *testing.T) {
+	for _, ref := range []string{nativeTheme, nativeLightTheme} {
+		s, tt, _ := coverShell(t, 1280, 800)
+		edit(s, tt, func() { s.applyTheme(ref) })
+		tt.Advance(2 * coverFadeDur)
+		settle(tt)
+		poke(s, func() {
+			s.st.apply(&types.PlaybackState{Item: &fixtureSongs[0], IsPlaying: true, ProgressMs: 1_000, RepeatState: "off"}, s.now)
+		})
+		tt.Frame()
+		start, last := testNow(tt), s.k.Wash
+		frames, moved, jump := 0, 0, 0
+		for s.theme().fade != nil {
+			tt.Frame()
+			step := 0
+			for _, c := range [][2]uint8{{s.k.Wash.R, last.R}, {s.k.Wash.G, last.G}, {s.k.Wash.B, last.B}} {
+				step = max(step, int(c[0])-int(c[1]), int(c[1])-int(c[0]))
+			}
+			last, jump = s.k.Wash, max(jump, step)
+			if p := float64(testNow(tt).Sub(start)) / float64(coverFadeDur); p > 0.2 && p < 0.8 {
+				frames++
+				if step > 0 {
+					moved++
+				}
+			}
+		}
+		if frames == 0 || float64(moved) < 0.85*float64(frames) || jump > 3 {
+			t.Errorf("%s: the wash moved on %d of the %d middle frames, by at most %d levels", ref, moved, frames, jump)
+		}
+	}
+}
+
 // The switch in Appearance turns it off and back to the theme's own accent
 // and ground, at once and kept, and on again.
 func TestCoverColorSwitchTurnsItOff(t *testing.T) {
