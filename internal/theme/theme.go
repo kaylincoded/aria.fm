@@ -212,6 +212,10 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 	k.Wash, k.Glow = k.Background, k.Background
 	if DerivedIsLight(derived) {
 		k.PrimaryInk = primaryInkLight
+		// The brand rose is 2.8:1 on a light card; the ring needs 3:1
+		// (WCAG 1.4.11, aria.fm-sqdo), so it takes the rose's light ink
+		// (aria.fm-4vgw).
+		k.Ring = primaryInkLight
 		k.Positive, k.PositiveTint = positiveLight, WithAlpha(positiveLight, 0.12)
 		k.Negative, k.NegativeTint = negativeLight, WithAlpha(negativeLight, 0.12)
 	}
