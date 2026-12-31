@@ -479,6 +479,9 @@ func albumPalette(img image.Image) (palette, bool) {
 	}
 	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
 	draw.BiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	// Before the filter, which drops the near-whites a pale cover is made
+	// of: the mean is what the whole cover looks like.
+	mean := coverMean(dst.Pix)
 	vibrantFilter(dst.Pix)
 	opaque := false
 	for i := 3; i < len(dst.Pix); i += 4 {
@@ -491,7 +494,47 @@ func albumPalette(img image.Image) (palette, bool) {
 		return palette{}, false
 	}
 	p := defaultGenerator(mmcq(dst.Pix))
-	return paletteStops(p)
+	out, ok := paletteStops(p)
+	out.mean = mean
+	return out, ok
+}
+
+// coverMean is the opaque pixels' average, in linear light so a cover half
+// black and half white averages to the gray the eye sees, back in sRGB 0..1.
+func coverMean(pix []uint8) [3]float32 {
+	var sum [3]float64
+	n := 0
+	for i := 0; i+3 < len(pix); i += 4 {
+		if pix[i+3] < 125 {
+			continue
+		}
+		for c := 0; c < 3; c++ {
+			sum[c] += srgbToLinear(float64(pix[i+c]) / 255)
+		}
+		n++
+	}
+	if n == 0 {
+		return [3]float32{}
+	}
+	var out [3]float32
+	for c := range out {
+		out[c] = float32(linearToSrgb(sum[c] / float64(n)))
+	}
+	return out
+}
+
+func srgbToLinear(v float64) float64 {
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return math.Pow((v+0.055)/1.055, 2.4)
+}
+
+func linearToSrgb(v float64) float64 {
+	if v <= 0.0031308 {
+		return v * 12.92
+	}
+	return 1.055*math.Pow(v, 1/2.4) - 0.055
 }
 
 // paletteStops is extract's fallback chains and shaping: a darkened,

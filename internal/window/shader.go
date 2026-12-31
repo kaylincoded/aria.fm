@@ -30,7 +30,13 @@ import (
 
 // palette is lib/palette.ts's Palette: the three stops the field pools, each
 // a 0..1 RGB triple as the shader takes it.
-type palette struct{ a, b, c [3]float32 }
+type palette struct {
+	a, b, c [3]float32
+	// mean is the whole cover averaged by area, what most of it looks like:
+	// color from the cover bounds its room by it (aria.fm-kw5t.5). The
+	// shader does not read it; zero where unknown.
+	mean [3]float32
+}
 
 // defaultPalette is the component's DEFAULT: a calm deep slate, used before a
 // palette resolves.

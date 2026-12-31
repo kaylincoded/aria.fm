@@ -212,3 +212,45 @@ func TestCoverYellowsReadAsGold(t *testing.T) {
 		}
 	}
 }
+
+// A soft cover gives a soft room. The tint used one fixed chroma for every
+// cover, its hue from the cover's most colorful swatch, so a pale, dusty
+// cover (Copacetic's sage) came out as deep and saturated a green as a vivid
+// one, and darker grounds made it read richer still (aria.fm-kw5t.5). The
+// room now follows what most of the cover looks like (its mean): no more
+// colorful, for its lightness, than the cover itself.
+func TestASoftCoverGivesASoftRoom(t *testing.T) {
+	green, darkGreen := ParseHex("#3c8c46"), ParseHex("#12301a")
+	pale := Cover{Base: darkGreen, Vibrant: green, Light: ParseHex("#a8d8a0"), Mean: ParseHex("#a9c9a4")}
+	vivid := Cover{Base: darkGreen, Vibrant: green, Light: ParseHex("#a8d8a0"), Mean: ParseHex("#2f9a40")}
+	chroma := func(c style.Color) float64 { return RgbToOklch(rgbOf(c)).C }
+	for ground, base := range coverGrounds(t) {
+		p, okP := CoverTokens(base, pale)
+		v, okV := CoverTokens(base, vivid)
+		if !okP || !okV {
+			t.Errorf("%s: no palette (pale %v, vivid %v)", ground, okP, okV)
+			continue
+		}
+		for _, c := range []struct {
+			name           string
+			soft, vivid, b style.Color
+		}{{"wash", p.Wash, v.Wash, base.Background}, {"glow", p.Glow, v.Glow, base.Background}} {
+			if chroma(c.vivid) <= chroma(c.b)+0.005 {
+				continue // the vivid cover itself is held back here: nothing to compare
+			}
+			if chroma(c.soft) > 0.6*chroma(c.vivid) {
+				t.Errorf("%s: the pale cover's %s %s (C%.3f) is nearly as colorful as the vivid one's %s (C%.3f)",
+					ground, c.name, hexOfColor(c.soft), chroma(c.soft), hexOfColor(c.vivid), chroma(c.vivid))
+			}
+		}
+		// For its lightness, the room is no more colorful than the cover.
+		m := RgbToOklch(pale.Mean)
+		for name, c := range map[string]style.Color{"ground": p.Background, "wash": p.Wash, "glow": p.Glow} {
+			o := RgbToOklch(rgbOf(c))
+			if o.C > 0.012 && o.C/max(o.L, 0.25) > 1.3*m.C/max(m.L, 0.25) {
+				t.Errorf("%s: the pale cover's %s %s (L%.2f C%.3f) is more saturated than the cover (L%.2f C%.3f)",
+					ground, name, hexOfColor(c), o.L, o.C, m.L, m.C)
+			}
+		}
+	}
+}

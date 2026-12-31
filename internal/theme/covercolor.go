@@ -23,7 +23,9 @@ import (
 
 // Cover is a cover's palette as the window extracts it (vibrant.go): a dark
 // base and two vibrant swatches, each sRGB 0..1.
-type Cover struct{ Base, Vibrant, Light RGB }
+// Mean is the whole cover averaged by area, what most of it looks like;
+// zero when unknown (aria.fm-kw5t.5).
+type Cover struct{ Base, Vibrant, Light, Mean RGB }
 
 const (
 	// coverMinChroma is the OKLCH chroma under which a cover is gray: a
@@ -56,6 +58,23 @@ const (
 	// enough to read as the cover's color, short of a poster.
 	coverGlowLift                             = 0.07
 	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.06
+	// coverRoomSat is how far past the cover's own saturation (chroma over
+	// lightness) the room may go: a little, so a soft cover still names its
+	// color on a dark ground (coverRoomColor).
+	coverRoomSat = 1.2
+	// coverRoomMinL keeps a very dark cover's saturation, and a very dark
+	// ground's allowance, from running away as lightness nears zero.
+	coverRoomMinL = 0.25
+	// coverMeanHueChroma is how colorful a cover's mean must be to give the
+	// room its hue; under it the cover is mostly neutral and the room
+	// takes the hue of its color instead.
+	coverMeanHueChroma = 0.02
+	// coverVividChroma is a vivid cover's mean chroma: at or past it the
+	// room takes the full constants, under it a share in proportion.
+	coverVividChroma = 0.13
+	// coverRoomMinStrength keeps a cover with any color from vanishing
+	// into the theme entirely.
+	coverRoomMinStrength = 0.2
 )
 
 // CoverTokens returns the palette base wears under cover, and whether the
@@ -74,11 +93,17 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	if b := RgbToOklch(cover.Base); b.C >= 0.025 {
 		groundHue = b.H
 	}
+	// What most of the cover looks like sets the room's hue and how much
+	// color it may carry: a soft cover gives a soft room (aria.fm-kw5t.5).
+	room := coverRoom(cover)
+	if room.known && room.mean.C >= coverMeanHueChroma {
+		groundHue = room.mean.H
+	}
 	gL, gC := max(g.L, coverGroundFloor), coverGroundChromaDark
 	if light {
 		gL, gC = g.L, coverGroundChromaLight
 	}
-	gC *= muddyDamp(groundHue)
+	gC = room.cap(gL, gC*muddyDamp(groundHue))
 	// The ramp is derive's, from the tinted ground and the theme's own
 	// text, and it must pass the validator every theme passes. A tint that
 	// takes the brand's rose under what the theme gives it is eased off
@@ -113,7 +138,11 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	k.Mark, k.MarkDot = base.Mark, base.MarkDot
 
 	vib = goldNotOlive(vib, light)
-	k.Wash = coverWash(k, base, gL, light, vib.H)
+	roomHue := vib.H
+	if room.known && room.mean.C >= coverMeanHueChroma {
+		roomHue = goldNotOlive(room.mean, light).H
+	}
+	k.Wash = coverWash(k, base, room, gL, light, roomHue)
 	accent, fg, hover, ok := coverAccent(k, vib, light)
 	if !ok {
 		return base, false
@@ -125,11 +154,44 @@ func CoverTokens(base Tokens, cover Cover) (Tokens, bool) {
 	// (aria.fm-kw5t.3).
 	k.Primary, k.PrimaryFg, k.PrimaryHover, k.Ring, k.PrimaryInk =
 		base.Primary, base.PrimaryFg, base.PrimaryHover, base.Ring, base.PrimaryInk
-	k.Glow = coverGlow(k, accent, light)
+	glowHue := RgbToOklch(rgbOfColor(accent)).H
+	if room.known && room.mean.C >= coverMeanHueChroma {
+		glowHue = roomHue
+	}
+	k.Glow = coverGlow(k, room, accent, glowHue, light)
 	// What plays now takes the cover's accent, fitted to AA on every
 	// surface (coverAccent): it describes the song (aria.fm-kw5t.4).
 	k.Playing = accent
 	return k, true
+}
+
+// coverRoomColor is what most of a cover looks like, which bounds the
+// room's color: for its lightness, the room carries no more chroma than the
+// cover does (with coverRoomSat's room), so a pale, dusty cover stays dusty
+// on a dark ground instead of turning deep and rich, and a vivid one keeps
+// the constants above as its ceiling (aria.fm-kw5t.5).
+type coverRoomColor struct {
+	mean  oklch
+	known bool
+}
+
+func coverRoom(c Cover) coverRoomColor {
+	if c.Mean == (RGB{}) {
+		return coverRoomColor{}
+	}
+	return coverRoomColor{mean: RgbToOklch(c.Mean), known: true}
+}
+
+// cap is chroma, held to the cover's own saturation at lightness L.
+func (r coverRoomColor) cap(L, chroma float64) float64 {
+	if !r.known {
+		return chroma
+	}
+	// As colorful as the cover is, up to a vivid one, which keeps the
+	// constants; and for its lightness no more saturated than the cover.
+	strength := min(1, max(coverRoomMinStrength, r.mean.C/coverVividChroma))
+	sat := r.mean.C / max(r.mean.L, coverRoomMinL)
+	return min(chroma*strength, max(L, coverRoomMinL)*sat*coverRoomSat)
 }
 
 // brandReads reports whether the brand's rose and its ink read on k's
@@ -218,7 +280,7 @@ func coverHue(c Cover) (oklch, bool) {
 // coverWash is the wash's far end: the ground a step toward the accent's
 // hue, pulled back toward the ground until the page's text still reads
 // over it.
-func coverWash(k, base Tokens, gL float64, light bool, hue float64) style.Color {
+func coverWash(k, base Tokens, room coverRoomColor, gL float64, light bool, hue float64) style.Color {
 	// The brand's rose sits on the wash (the hero's Shuffle, the heart): it
 	// reads there at AA, or as well as on the theme's own ground, less a
 	// step no eye tells apart (aria.fm-kw5t.3).
@@ -230,7 +292,8 @@ func coverWash(k, base Tokens, gL float64, light bool, hue float64) style.Color 
 	chroma *= muddyDamp(hue)
 	for i := 0; i <= 20; i++ {
 		f := 1 - float64(i)/20
-		w := colorOfRGB(OklchToRgb(oklch{L: gL + step*f, C: chroma * f, H: hue}))
+		L := gL + step*f
+		w := colorOfRGB(OklchToRgb(oklch{L: L, C: room.cap(L, chroma) * f, H: hue}))
 		if contrastColors(k.Foreground, w) >= coverAA && contrastColors(k.MutedForeground, w) >= coverAA &&
 			contrastColors(base.Primary, w) >= rose {
 			return w
@@ -243,7 +306,7 @@ func coverWash(k, base Tokens, gL float64, light bool, hue float64) style.Color 
 // step lighter and much more colorful, on a light one as light and more
 // colorful, so the text over it keeps its contrast. Backed off toward the
 // wash until the page's text and its secondary text still read over it.
-func coverGlow(k Tokens, accent style.Color, light bool) style.Color {
+func coverGlow(k Tokens, room coverRoomColor, accent style.Color, hue float64, light bool) style.Color {
 	w, a := RgbToOklch(rgbOfColor(k.Wash)), RgbToOklch(rgbOfColor(accent))
 	lift, chroma := coverGlowLift, coverGlowChromaDark
 	if light {
@@ -253,7 +316,9 @@ func coverGlow(k Tokens, accent style.Color, light bool) style.Color {
 	chroma = min(chroma, a.C)
 	for i := 0; i <= 20; i++ {
 		f := 1 - float64(i)/20
-		g := colorOfRGB(OklchToRgb(oklch{L: w.L + lift*f, C: w.C + (chroma-w.C)*f, H: a.H}))
+		L := w.L + lift*f
+		c := min(w.C+(chroma-w.C)*f, room.cap(L, chroma))
+		g := colorOfRGB(OklchToRgb(oklch{L: L, C: c, H: hue}))
 		if contrastColors(k.Foreground, g) >= coverAA && contrastColors(k.MutedForeground, g) >= coverAA {
 			return g
 		}
