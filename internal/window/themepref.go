@@ -227,13 +227,27 @@ func (s *Shell) theme() *themeEngine {
 // derive's output replacing s.k, which lib/theme/apply.ts does by writing
 // --color-* onto :root. The swap here is instant; a theme picked in
 // Preferences cross-fades around it (fadeTheme, themefade.go).
+//
+// A fade in flight (a song's colors changing) is turned toward the new
+// palette rather than left to land on the old one.
 func (s *Shell) applyTheme(ref string) {
+	to := s.themeTarget(ref)
+	if f := s.theme().fade; f != nil {
+		f.to = to
+		return
+	}
+	s.k = to
+}
+
+// themeTarget resolves a reference, makes it the theme in use, and returns
+// the palette the window should wear for it.
+func (s *Shell) themeTarget(ref string) theme.Tokens {
 	t := s.theme()
 	r := resolveTheme(ref, t.ctx)
 	t.ref, t.mode, t.fallback = ref, r.application.mode, r.fallbackReason
 	t.base = r.application.k
-	s.k = s.withCover(t.base)
 	s.followDesktop(ref == "omarchy")
+	return s.withCover(t.base)
 }
 
 // followDesktop starts or stops the Omarchy follower, which runs only

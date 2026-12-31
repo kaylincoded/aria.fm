@@ -238,3 +238,27 @@ func grayCover() image.Image {
 	}
 	return img
 }
+
+// A theme applied while a song's colors are still changing lands: the
+// fade in flight turns toward the new theme rather than finishing on the
+// old one (it once did, and a light theme picked mid-fade ended dark).
+func TestThemeAppliedMidCoverFadeLands(t *testing.T) {
+	s, tt, _ := coverShell(t, 1280, 800)
+	poke(s, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[0], IsPlaying: true, ProgressMs: 1_000, RepeatState: "off"}, s.now)
+	})
+	tt.Frame()
+	tt.Frame()
+	if s.theme().fade == nil {
+		t.Fatal("no fade in flight to apply a theme over")
+	}
+	edit(s, tt, func() { s.applyTheme("builtin:rose-pine-dawn") })
+	tt.Advance(2 * coverFadeDur)
+	settle(tt)
+	if want := coverWanted(t, s, coverURLOf(&fixtureSongs[0])); s.k != want {
+		t.Errorf("the window landed on %v, not the light theme under the cover's %v", s.k.Background, want.Background)
+	}
+	if !theme.IsLight(theme.RGB{float64(s.k.Background.R) / 255, float64(s.k.Background.G) / 255, float64(s.k.Background.B) / 255}) {
+		t.Error("a light theme applied mid-fade left the window dark")
+	}
+}

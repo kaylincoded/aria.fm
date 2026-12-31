@@ -37,8 +37,7 @@ type themeFade struct {
 // from where they were, frame by frame while the fade runs.
 func (s *Shell) fadeTheme(ref string) {
 	from := s.k
-	s.applyTheme(ref)
-	s.fadeTokens(from, s.k, themeFadeDur, themeFadeEase)
+	s.fadeTokens(from, s.themeTarget(ref), themeFadeDur, themeFadeEase)
 }
 
 // fadeTokens fades the window's tokens from from to to, over dur on ease,
