@@ -85,13 +85,14 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // Queue adds a listen to the outbox and wakes the sender.
+//
+// A listen the outbox could not save is still queued, in memory: the error
+// says it would not survive a restart.
 func (s *Sender) Queue(ls ...Listen) error {
-	if err := s.box.Add(ls...); err != nil {
-		return err
-	}
+	err := s.box.Add(ls...)
 	s.changed()
 	s.Kick()
-	return nil
+	return err
 }
 
 // Kick wakes the sender to look at the outbox again.

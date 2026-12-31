@@ -216,6 +216,7 @@ type App struct {
 	sessionTrack
 	reachTrack
 	historyState
+	integrationsState
 }
 
 func New(
@@ -383,6 +384,7 @@ func (a *App) Shutdown() {
 		_ = a.metaStore.Close()
 	}
 	a.closeHistory()
+	a.closeIntegrations()
 	a.stopSoloist()
 	a.cancel()
 }

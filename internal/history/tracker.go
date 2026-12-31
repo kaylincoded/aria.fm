@@ -190,11 +190,26 @@ func completed(c *inProgress) bool {
 	return c.maxProgressMs >= d-endSlackMs || float64(c.maxProgressMs) >= float64(d)*completedFraction
 }
 
+// Current is the play in progress as it stands, MsPlayed being the
+// listening counted so far, and whether one is in progress. Scrobbling
+// reads it after each Observe, so it needs no record of its own
+// (aria.fm-becq).
+func (t *Tracker) Current() (p Play, playing, ok bool) {
+	if t.cur == nil {
+		return Play{}, false, false
+	}
+	return t.cur.play(""), t.cur.lastPlaying, true
+}
+
 func (t *Tracker) emit(reasonEnd string) {
 	c := t.cur
 	t.cur = nil
+	t.sink(c.play(reasonEnd))
+}
+
+func (c *inProgress) play(reasonEnd string) Play {
 	s := c.snap
-	t.sink(Play{
+	return Play{
 		Source:      SourceApp,
 		Provider:    s.Provider,
 		PlayedAtMs:  c.startedAtMs,
@@ -212,5 +227,5 @@ func (t *Tracker) emit(reasonEnd string) {
 		ReasonEnd:   reasonEnd,
 		Shuffle:     Known(s.Shuffle),
 		Skipped:     Known(reasonEnd != ReasonTrackDone),
-	})
+	}
 }
