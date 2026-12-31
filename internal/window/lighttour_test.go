@@ -2,8 +2,11 @@ package window
 
 import (
 	"fmt"
+	"os"
 	"testing"
 	"time"
+
+	"aria.fm/internal/theme"
 )
 
 // TestLightTour writes the main surfaces on a light theme, with color from
@@ -36,6 +39,30 @@ func TestLightTour(t *testing.T) {
 				settle(tt)
 				shot(t, tt, name(step.what))
 			}
+		}
+	}
+}
+
+// TestLightCatalogSheet writes every light built-in on the library and the
+// album page, color from the cover on, for a contact sheet (aria.fm-8p9u).
+func TestLightCatalogSheet(t *testing.T) {
+	if os.Getenv("ARIA_SHOTS") == "" {
+		t.Skip("writes screenshots only; set ARIA_SHOTS")
+	}
+	for _, e := range theme.Catalog {
+		if e.Doc.Mode != "light" {
+			continue
+		}
+		for _, cover := range []bool{false, true} {
+			s, tt, _ := newTestShellCover(t, 1280, 800, false, cover)
+			edit(s, tt, func() { s.applyTheme("builtin:" + e.Doc.Slug) })
+			tt.Advance(2 * coverFadeDur)
+			settle(tt)
+			shot(t, tt, fmt.Sprintf("sheet-%s-cover%v-library", e.Doc.Slug, cover))
+			edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
+			tt.Advance(time.Second)
+			settle(tt)
+			shot(t, tt, fmt.Sprintf("sheet-%s-cover%v-album", e.Doc.Slug, cover))
 		}
 	}
 }
