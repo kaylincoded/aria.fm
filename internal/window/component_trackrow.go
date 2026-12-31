@@ -438,7 +438,10 @@ func (s *Shell) rowTitle(title string, o trackRowOpts, ink func() style.Color, l
 		}
 		textSM.on(l).Style(style.MinWidth(0))
 		if o.current != nil {
-			l.Style(style.When(s.when(o.current), style.Of(style.FontWeight(700), playingShadow)))
+			l.Style(style.When(s.when(o.current), style.Of(style.FontWeight(700))))
+			// The lift is a dark ground's: on a light one a dark halo
+			// smudges the title (aria.fm-feha).
+			l.Style(style.When(s.when(func() bool { return o.current() && !s.lightGround() }), playingShadow))
 		}
 		if o.wrapTitle {
 			l.Style(style.MaxLines(2), style.MaxWidth(style.Percent(100)))

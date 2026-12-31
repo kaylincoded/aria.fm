@@ -194,12 +194,9 @@ func (s *Shell) followOmarchy(stop <-chan struct{}, applied string) {
 					return // the listener moved on while this was in flight
 				}
 				t.ctx.omarchy = &doc
-				s.applyTheme("omarchy")
 				// A pick's cross-fade still in flight ends on the desktop's
-				// palette, not on the one it set out for.
-				if t.fade != nil {
-					t.fade.to = s.k
-				}
+				// palette, not on the one it set out for: applyTheme turns it.
+				s.applyTheme("omarchy")
 			})
 		}
 		select {

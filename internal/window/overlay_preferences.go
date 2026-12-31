@@ -993,6 +993,7 @@ func (s *Shell) appearanceTab(p *prefs) {
 		return p.settings.UI.Theme
 	}
 	ui.Column().Style(style.Gap(16)).Children(func() {
+		s.coverColorRow(p)
 		ui.Column().Children(func() {
 			textSM.on(ui.Text("Theme")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 			textXS.on(ui.Text("Pick the vibe that matches your personality (or desktop theme).")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))

@@ -29,10 +29,21 @@ var testUpdates = make(chan func(), 1024)
 
 func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
+	return newTestShellCover(t, w, h, idle, false)
+}
+
+// newTestShellCover is newTestShell with color from the cover on or off.
+// Every test written before it (aria.fm-kw5t.1) reads the theme's own
+// palette while a song plays, so the tests' fixture stores it off
+// (covercolor_test.go's init), as a listener who switched it off would;
+// the tests of the feature turn it on.
+func newTestShellCover(t *testing.T, w, h int, idle, cover bool) (*Shell, *ui.Tester, chan string) {
+	t.Helper()
 	RegisterFonts()
 	newFlight()
 	calls := make(chan string, 64)
 	f := newFixture()
+	quietCover(f, !cover)
 	f.calls = calls
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
@@ -45,6 +56,13 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan s
 	settle(tt)
 	checksReactivity(t, tt)
 	return s, tt, calls
+}
+
+// quietCover stores color from the cover as off (or on) in a fixture's
+// settings before the window reads them (newTestShellCover).
+func quietCover(f *fixture, off bool) {
+	f.GetSettings()
+	f.settings.UI.CoverColorOff = off
 }
 
 // newTesterNow is a tester whose clock starts at the wall clock's now,

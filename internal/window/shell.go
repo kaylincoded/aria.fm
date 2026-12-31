@@ -155,6 +155,7 @@ func (s *Shell) view() {
 	// before anything reads the tokens, the stages included, as App.tsx
 	// applies it on mount (aria.fm-i24e.19.30).
 	s.bootTheme()
+	s.followCover()
 	themeInk = &s.k
 	// The clock: set now, moved by every handler (act) and, while
 	// something plays, once a second (tickClock).
@@ -178,9 +179,8 @@ func (s *Shell) view() {
 		s.rig.frame(c.Now(), s.acct.signedIn)
 		s.art.report()
 	})
-	k := &s.k
-	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill),
-		style.Background(bind(s, func() style.Color { return k.Background }))))
+	// The ground, washed by the cover playing (covercolor.go).
+	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), s.groundFill()))
 	// The painter tells the artwork cache the window's scale (artsize.go).
 	s.art.watch(root)
 	// Space is the transport's wherever the focus is, as the 0.8.x app's
@@ -343,7 +343,6 @@ func (s *Shell) pageStack() {
 		// for the pointer and for assistive technology both, and it keeps
 		// its state either way.
 		fade := stackFade(func() bool { return !covered() })
-		k := &s.k
 		// The fade and the opaque ground are the section box's, below, not
 		// the base's: a LiveOpacity layer kept painting what it held before
 		// the DynamicOn inside it swapped the section, until the fade ended,
@@ -378,7 +377,7 @@ func (s *Shell) pageStack() {
 				// longer the stack's, so the old one is never drawn again.
 				ui.DynamicOn(bind(s, func() route { return s.nav.stack[0] }), func(r route) {
 					s.card("section").
-						Style(style.Background(bind(s, func() style.Color { return k.Background })), ui.LiveOpacity(fade)).
+						Style(s.groundFill(), ui.LiveOpacity(fade)).
 						Hidden(s.when(func() bool { return s.nav.stack[0].key() != r.key() })).
 						Children(func() { s.page(r) })
 				})

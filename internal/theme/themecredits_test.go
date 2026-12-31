@@ -9,7 +9,7 @@ import (
 
 var updateCredits = flag.Bool("update-credits", false, "rewrite docs/THEME-CREDITS.md from the catalog")
 
-// themeCreditsFile is the attribution for the ten built-in palettes, which
+// themeCreditsFile is the attribution for the built-in palettes, which
 // the third-party notices carry into every package.
 const themeCreditsFile = "../../docs/THEME-CREDITS.md"
 
@@ -34,11 +34,9 @@ const themeCreditsFooter = `
 
 - **Monokai** — the classic palette is unencumbered, but the name carries the
   Monokai Pro trademark.
-- **Light variants** — seven of the ten have official light siblings under the
-  same license (Catppuccin Latte, Solarized Light, Rosé Pine Dawn, Everforest
-  Light, One Light, Tokyo Night Day, Gruvbox Light). They wait on light mode
-  proper (aria.fm-4vgw). Nord, Dracula and Kanagawa have no official light
-  variant, and aria.fm does not invent one.
+- **Light variants of Nord, Dracula and Kanagawa** — they have no official
+  light sibling, and aria.fm does not invent one. The other seven ship theirs
+  (aria.fm-4nmh).
 `
 
 // renderThemeCredits is what scripts/gen-theme-credits.ts did before the
