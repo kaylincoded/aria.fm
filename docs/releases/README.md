@@ -58,7 +58,7 @@ detail beneath it. The description is
 shown starting with a capital whether or not it is written with one.
 
 `date` is the day the release is tagged, shown beside its version in the
-list of earlier releases (the modal's "Earlier releases" and Preferences ▸
+list of releases (the modal's "See all releases" and Preferences ▸
 What's new, aria.fm-obkg). That list shows each release's headlines without
 their descriptions until one is clicked, so a headline has to say what
 changed by itself: "Songs start faster", not "Improvements". A draft takes

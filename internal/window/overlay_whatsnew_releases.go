@@ -10,7 +10,7 @@ import (
 	"aria.fm/internal/whatsnew"
 )
 
-// The releases before this one (aria.fm-obkg), in the What's New modal and
+// Every release up to this one (aria.fm-obkg), in the What's New modal and
 // in Preferences ▸ What's new. The list names everything each release brought,
 // and a click anywhere on a release opens it whole.
 
@@ -44,16 +44,6 @@ func (v *releasesView) back() { v.at = releasesList }
 func (s *Shell) releases() []*whatsnew.Notes {
 	rels, _, _ := load(s, "whats-new-history", func(b Backend) ([]*whatsnew.Notes, error) { return b.WhatsNewHistory(), nil })
 	return rels
-}
-
-// releasesBefore is the part of rels, newest first, older than version.
-func releasesBefore(rels []*whatsnew.Notes, version string) []*whatsnew.Notes {
-	for i, n := range rels {
-		if n.Version == version {
-			return rels[i+1:]
-		}
-	}
-	return nil
 }
 
 func releaseOf(rels []*whatsnew.Notes, version string) *whatsnew.Notes {

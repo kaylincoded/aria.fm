@@ -14,10 +14,10 @@ import (
 
 func init() { registerOverlay("whats-new", (*Shell).whatsNewModal) }
 
-// WhatsNew.tsx (aria.fm-7lx1), and the releases before this one
+// WhatsNew.tsx (aria.fm-7lx1), and every release up to this one
 // (aria.fm-obkg, overlay_whatsnew_releases.go). The modal opens on the first
-// launch after an update with what the update brought; its "Earlier releases"
-// swaps that for the list, which Preferences ▸ What's new shows on demand.
+// launch after an update with what the update brought; its "See all
+// releases" swaps that for the list, which Preferences ▸ What's new shows on demand.
 
 // whatsNew is the modal's state: what it has to show, and whether it is up.
 // The backend owns the gate — PendingWhatsNew returning nothing means stay
@@ -95,8 +95,7 @@ func (s *Shell) whatsNewModal() {
 		x.Children(func() {
 			ui.Icon(icon("x")).Style(style.FontSize(16))
 		})
-		oldest := pending[len(pending)-1].Version
-		earlier := bind(s, func() []*whatsnew.Notes { return releasesBefore(s.releases(), oldest) })
+		releases := bind(s, s.releases)
 		// Each view is made anew as it is come to. MinHeight(0) so it can
 		// shrink inside the bounded panel; without it a flex child refuses to
 		// go below its content and the scroller never scrolls.
@@ -104,13 +103,13 @@ func (s *Shell) whatsNewModal() {
 			ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(20)).Children(func() {
 				switch at {
 				case "":
-					s.whatsNewNews(st, pending, earlier)
+					s.whatsNewNews(st, pending, releases)
 				case releasesList:
-					s.whatsNewHeading("Earlier releases")
-					s.whatsNewScroller(&st.view.scroll, func() { s.releaseRows(&st.view, ui.Untrack(earlier), st.view.openIn(nil)) })
+					s.whatsNewHeading("All releases")
+					s.whatsNewScroller(&st.view.scroll, func() { s.releaseRows(&st.view, ui.Untrack(releases), st.view.openIn(nil)) })
 				default:
 					s.releaseBack(s.act(st.view.back))
-					if n := releaseOf(ui.Untrack(earlier), at); n != nil {
+					if n := releaseOf(ui.Untrack(releases), at); n != nil {
 						s.whatsNewHeading(whatsNewTitle(n))
 						s.whatsNewScroller(nil, func() { s.whatsNewBullets(n) })
 						s.changelogLink(n)
@@ -123,7 +122,7 @@ func (s *Shell) whatsNewModal() {
 
 // whatsNewNews is what the update brought: the new version under the modal's
 // title, as it always was, then each release passed over under its own.
-func (s *Shell) whatsNewNews(st *whatsNew, pending []*whatsnew.Notes, earlier func() []*whatsnew.Notes) {
+func (s *Shell) whatsNewNews(st *whatsNew, pending []*whatsnew.Notes, releases func() []*whatsnew.Notes) {
 	k := &s.k
 	// Outside the scroller so the heading stays put and the scrollbar
 	// doesn't pass under the close button.
@@ -146,7 +145,8 @@ func (s *Shell) whatsNewNews(st *whatsNew, pending []*whatsnew.Notes, earlier fu
 			}
 		})
 	})
-	more := s.when(func() bool { return len(earlier()) > 0 })
+	// Only when the list would have something this doesn't show.
+	more := s.when(func() bool { return len(releases()) > len(pending) })
 	ui.Show(s.when(func() bool { return one || more() }), func() {
 		ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(16)).Children(func() {
 			if one {
@@ -154,10 +154,10 @@ func (s *Shell) whatsNewNews(st *whatsNew, pending []*whatsnew.Notes, earlier fu
 			}
 			ui.Box().Style(style.Grow(1))
 			ui.Show(more, func() {
-				b := ui.ButtonBase().Key("earlier").Label("Earlier releases")
+				b := ui.ButtonBase().Key("all").Label("See all releases")
 				b.Style(s.inkHover(s.tokenOf(&k.MutedForeground), s.tokenOf(&k.Foreground)))
 				b.OnClick(s.act(func() { st.view.at = releasesList }))
-				b.Children(func() { textXS.on(ui.Text("Earlier releases")) })
+				b.Children(func() { textXS.on(ui.Text("See all releases")) })
 			})
 		})
 	})

@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The releases before this one, from the modal and from Preferences
+// Every release up to this one, from the modal and from Preferences
 // (aria.fm-obkg).
 
 func openOn(t *testing.T, tt *ui.Tester, label string) {
@@ -29,20 +29,20 @@ func releasesShow(t *testing.T, tt *ui.Tester, when string, want ...string) {
 	}
 }
 
-func TestWhatsNewEarlierReleases(t *testing.T) {
+func TestWhatsNewAllReleases(t *testing.T) {
 	_, tt := openWhatsNew(t, 1280, 820, fixtureNotes)
 	shot(t, tt, "whats-new-1-news")
 	if tt.HasText("v0.4.1") {
 		t.Error("the modal opens on more than its own release")
 	}
-	openOn(t, tt, "Earlier releases")
-	shot(t, tt, "whats-new-2-earlier")
-	// Every headline of a release, not one that stands for it, and not the
-	// release the modal is about.
-	releasesShow(t, tt, "the list", "v0.4.1", "Oct 30", "Search as you type", "Sharper covers", "Dec 3, 2025")
-	if tt.HasText("Ten-band equalizer") || tt.HasText("Open v0.5.0") {
-		t.Error("the list of earlier releases has this one")
-	}
+	openOn(t, tt, "See all releases")
+	shot(t, tt, "whats-new-2-all")
+	// Every headline of a release, not one that stands for it, and this release
+	// with the rest: it is the way back to what the modal opened on.
+	releasesShow(t, tt, "the list", "All releases", "Open v0.5.0", "Ten-band equalizer", "v0.4.1", "Oct 30", "Search as you type", "Sharper covers", "Dec 3, 2025")
+	openOn(t, tt, "Open v0.5.0")
+	releasesShow(t, tt, "this release", "What's new in v0.5.0", "Radio from anything")
+	openOn(t, tt, "Back")
 
 	// Nothing in the list opens in place: what a headline is about is read
 	// in its release, which a click on any part of it opens.
@@ -70,7 +70,7 @@ func TestWhatsNewEarlierReleases(t *testing.T) {
 		t.Error("the list is still there beside the release")
 	}
 	openOn(t, tt, "Back")
-	releasesShow(t, tt, "back on the list", "Earlier releases", "v0.4.2")
+	releasesShow(t, tt, "back on the list", "All releases", "v0.4.2")
 }
 
 // However far into the releases it is closed from, the modal has been seen.
@@ -79,7 +79,7 @@ func TestWhatsNewClosedFromARelease(t *testing.T) {
 	s.b.(*fixture).conn.notes = fixtureNotes
 	s.pendingWhatsNew()
 	settle(tt)
-	openOn(t, tt, "Earlier releases")
+	openOn(t, tt, "See all releases")
 	openOn(t, tt, "Open v0.4.1")
 	drain(calls)
 	tt.Key(0, ui.KeyEscape)
@@ -113,7 +113,7 @@ func TestReleasesKeepTheirPlace(t *testing.T) {
 	}
 	t.Run("modal", func(t *testing.T) {
 		_, tt := openWhatsNew(t, 1280, 520, fixtureNotes)
-		openOn(t, tt, "Earlier releases")
+		openOn(t, tt, "See all releases")
 		check(t, tt, "v0.4.2", "Open v0.4.0")
 	})
 	t.Run("preferences", func(t *testing.T) {
@@ -139,19 +139,20 @@ func TestWhatsNewAfterReleasesPassedOver(t *testing.T) {
 	shot(t, tt, "whats-new-5-passed-over")
 	releasesShow(t, tt, "the modal", "What's new in v0.5.0", "Ten-band equalizer", "v0.4.2", "v0.4.1", "Sharper covers",
 		"Artwork is fetched at the size it is shown")
-	openOn(t, tt, "Earlier releases")
-	releasesShow(t, tt, "the list", "v0.4.0", "v0.3.0")
-	if tt.HasText("v0.4.1") {
-		t.Error("the earlier releases repeat what the modal showed")
-	}
+	openOn(t, tt, "See all releases")
+	releasesShow(t, tt, "the list", "Open v0.5.0", "Open v0.4.2", "Open v0.4.1", "Open v0.4.0", "Open v0.3.0")
 }
 
-// With nothing earlier to read, nothing offers it.
-func TestWhatsNewOfTheFirstRelease(t *testing.T) {
-	_, tt := openWhatsNew(t, 1280, 820, fixtureReleases[len(fixtureReleases)-1])
-	releasesShow(t, tt, "the modal", "What's new in v0.3.0", "Full changelog")
-	if tt.HasText("Earlier releases") {
-		t.Error("the first release offers earlier ones")
+// With every release in the modal already, nothing offers the list.
+func TestWhatsNewOfEveryRelease(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	c := &s.b.(*fixture).conn
+	c.notes, c.notesPassed = fixtureReleases[0], fixtureReleases[1:]
+	s.pendingWhatsNew()
+	settle(tt)
+	releasesShow(t, tt, "the modal", "What's new in v0.5.0", "v0.3.0", "Full changelog")
+	if tt.HasText("See all releases") {
+		t.Error("the modal offers a list of what it shows")
 	}
 }
 
@@ -186,7 +187,7 @@ func TestPreferencesWhatsNew(t *testing.T) {
 // from has it after, and Tab goes on to the next release.
 func TestReleasesByKeyboard(t *testing.T) {
 	_, tt := openWhatsNew(t, 1280, 820, fixtureNotes)
-	openOn(t, tt, "Earlier releases")
+	openOn(t, tt, "See all releases")
 	openOn(t, tt, "Open v0.4.2")
 	if !tt.Focused("Back") {
 		t.Error("the release opened without the focus on Back")
