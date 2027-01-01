@@ -3,6 +3,10 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.12.7 — the sidebar holds still
+
+The sidebar's icons no longer move when you open or close it, and its rows sit closer together. Tooltips no longer pop up right after a click puts something new under the pointer.
+
 ## 0.12.6 — Now playing waits for the music
 
 The Now playing panel no longer opens by itself when aria.fm starts, with nothing playing and nothing to show. It opens from its button, or when a song starts if that's turned on in Preferences.
