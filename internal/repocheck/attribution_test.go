@@ -53,8 +53,8 @@ func TestPackagesAreMaintainedByCmdly(t *testing.T) {
 		t.Error("the spec's changelog has no entries")
 	}
 	// And the next one, which publish-copr.sh writes.
-	if want := `entry = f"* {long} ` + maintainer + ` - {ver}-1\n`; !strings.Contains(read(t, "scripts/publish-copr.sh"), want) {
-		t.Errorf("scripts/publish-copr.sh does not sign the changelog entry it adds as %q (looked for %s)", maintainer, want)
+	if want := `entry = f"* {long} ` + maintainer + ` - {ver}-1\n`; !strings.Contains(read(t, "scripts/copr-bump.sh"), want) {
+		t.Errorf("scripts/copr-bump.sh does not sign the changelog entry it adds as %q (looked for %s)", maintainer, want)
 	}
 
 	// deb, the Windows installer and the macOS bundle: mygo build's fields.

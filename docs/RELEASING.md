@@ -626,13 +626,13 @@ The flatpak manifest and the Homebrew cask are **not** bumped by any script;
 scripts/publish-copr.sh <version>
 ```
 
-**Human-owned**: it needs `copr-cli` credentials, and it opens **and merges an
-MR into `main`**.
+**Human-owned**: it needs `copr-cli` credentials, and it **pushes a commit to
+`main`**.
 
 It is idempotent end to end: it verifies both tarballs are published, bumps
-`packaging/rpm/aria-fm.spec` and the Flatpak metainfo on `origin/main` via an
-MR (COPR builds the SRPM from the repo, and rpkg fetches `Source0`/`Source1`
-by `%{version}` — so main must say the new version before the build is
+`packaging/rpm/aria-fm.spec` and the Flatpak metainfo on `origin/main` (COPR
+builds the SRPM from the repo, and rpkg fetches `Source0`/`Source1` by
+`%{version}` — so main must say the new version before the build is
 triggered), ensures the project and its SCM package exist, then triggers a
 build and watches it.
 
@@ -641,22 +641,15 @@ for the same reason it does not accept `--list` in its place: `--list` only
 asks whether a `.minisig` was published, so a signature that does not verify
 against the key compiled into the updater still reads as "signed".
 
-The MR is set to merge when its pipeline succeeds, because the project sets
-`only_allow_merge_if_pipeline_succeeds` and an immediate merge is refused with
-a bare `405`. GitLab refuses that request too until the MR has a pipeline
-attached, so the script first waits for one (up to 5 minutes); asking straight
-away is what ended the v0.10.0 run (aria.fm-7shq). It is safe to re-run at any
-point: while the bump's MR is still open, a re-run waits on that MR instead of
-bumping again. The script then waits **up to 20 minutes** for the bump to reach
-`main`, printing a heartbeat each minute. That wait is not optional: the build
-targets the default branch, so triggering it early builds the previous
-version's spec and reports success.
+The bump is one commit on top of `origin/main`, pushed with `ci.skip`
+(aria.fm-rac3): the release's commit has passed CI by now, and the bump changes
+only those two files. The script runs the tests that read them
+(`internal/repocheck`) before it pushes, and pushes nothing if they fail. It is
+safe to re-run at any point.
 
-**Failure looks like:** `<arch> tarball for v<ver> not published yet`, or an MR
-that 403s — the latter is almost always an exported `GITLAB_TOKEN` for another
-account overriding the `glab` login. If it stops with `the bump has not reached
-main after 20 minutes`, the pipeline is slow or red; re-run the script, which
-picks the open MR back up.
+**Failure looks like:** `<arch> tarball for v<ver> not published yet`, or
+`origin refused the bump`: either `main` moved while the script ran, and
+re-running it is enough, or the SSH key cannot push to `main`.
 
 ---
 

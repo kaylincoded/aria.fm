@@ -720,8 +720,8 @@ dual-arch SRPM described above. `.copr/Makefile` is a manual equivalent for
 
 1. verifies both arch tarballs are published for `<version>` and that every
    published asset's signature verifies,
-2. bumps `rpm/aria-fm.spec` + `fm.aria.Client.metainfo.xml` to `<version>`,
-   opens an MR, and merges it (skipped when already bumped),
+2. bumps `rpm/aria-fm.spec` + `fm.aria.Client.metainfo.xml` to `<version>`
+   in one commit pushed to `main` without CI (skipped when already bumped),
 3. creates the **`cmdly/aria-fm`** project if missing — chroots
    `fedora-43/44/rawhide` × `x86_64`/`aarch64` —
 4. configures the `aria-fm` SCM source, and

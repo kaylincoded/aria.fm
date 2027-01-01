@@ -4,19 +4,17 @@
 #
 #   1.  Checks the release tarballs are published and their signatures verify.
 #   2.  Bumps packaging/rpm/aria-fm.spec and the Flatpak metainfo to <version>
-#       via an MR into main (skipped when main is already there). COPR's SCM
-#       build has rpkg fetch Source0/Source1 using %{version}, so the bump must
-#       be on main before the build is triggered.
+#       in one commit pushed to main, skipping CI (skipped when main is already
+#       there). COPR's SCM build has rpkg fetch Source0/Source1 using
+#       %{version}, so the bump must be on main before the build is triggered.
 #   3.  Ensures the cmdly/aria-fm COPR project exists with the Fedora chroots.
 #   4.  Ensures the aria-fm package is an SCM source for that spec.
 #   5.  Builds the default branch and waits for it to finish.
 #
 # Needs:
 #   - `copr-cli` authenticated (credentials in ~/.config/copr)
-#   - `glab` authenticated as the repo owner (cmdly) in ~/.config/glab-cli.
-#     GITLAB_TOKEN is stripped before calling glab: a token for another
-#     account silently overrides the config token and MR creation 403s.
-#   - the repo to be pushable over SSH (origin uses git@gitlab.com)
+#   - `go`, for the tests that read the bumped files
+#   - push access to main over SSH (origin uses git@gitlab.com)
 #
 # The GitLab webhook (tag push -> rebuild) is a one-time manual step after the
 # project exists; this script only turns on --webhook-rebuild so the package
@@ -37,8 +35,6 @@ case "$PKGVER" in *-*)
 esac
 PROJECT="cmdly/aria-fm"
 GLAB_REPO="cmdly/aria.fm"
-SPEC=packaging/rpm/aria-fm.spec
-META=packaging/flatpak/fm.aria.Client.metainfo.xml
 BASE="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v${PKGVER}"
 # Keep the arch pairings: the single SRPM carries both arch tarballs and is
 # built in every chroot.
@@ -48,14 +44,7 @@ CHROOTS=(
   fedora-rawhide-x86_64 fedora-rawhide-aarch64
 )
 
-# glab() uses the configured cmdly token, never GITLAB_TOKEN (see header).
-# The binary path is resolved up front because `env` cannot run the `command`
-# builtin, and it keeps the wrapper from recursing into itself.
-GLAB_BIN="$(command -v glab)" || { echo "glab not found in PATH" >&2; exit 1; }
-glab() { env -u GITLAB_TOKEN "$GLAB_BIN" --repo "$GLAB_REPO" "$@"; }
-COPR_MR_PROJECT="cmdly%2Faria.fm"
-COPR_MR_WEB="https://gitlab.com/${GLAB_REPO}"
-. scripts/copr-mr.sh
+. scripts/copr-bump.sh
 
 # -- step 1: the release's tarballs must exist before we can even build a
 # spec that references them; abort early with the tree untouched otherwise.
@@ -84,100 +73,17 @@ if ! scripts/verify-release-signatures.sh "v${PKGVER}"; then
   exit 1
 fi
 
-# -- step 2: bump spec + metainfo on main via MR, if not already there.
-# Check origin/main, not the working tree: the bump is applied to origin/main
-# in a scratch worktree, whatever branch is checked out locally.
-needs_bump=0
+# -- step 2: bump spec + metainfo on main, if not already there. Required:
+# step 5 builds the default branch, so without the bump on main COPR builds
+# the previous version and reports success. Check origin/main, not the working
+# tree: the bump is made on origin/main in a scratch worktree, whatever branch
+# is checked out locally.
 git fetch -q origin main
-git show "origin/main:${SPEC}" | grep -q "^Version:[[:space:]]*${PKGVER}\$" || needs_bump=1
-git show "origin/main:${META}" | grep -q "<release version=\"${PKGVER}\" " || needs_bump=1
-
-if [ "$needs_bump" -eq 1 ]; then
-  branch="chore/packaging-rpm-${PKGVER}"
-  scratch=""
-  cleanup() { [ -n "$scratch" ] || return 0; git worktree remove --force "$scratch" 2>/dev/null || true; rm -rf "$scratch"; }
-  trap cleanup EXIT
-
-  # A re-run while the bump's MR is still open waits on that MR: bumping
-  # again makes a new commit its branch refuses (aria.fm-7shq).
-  mr_iid="$(copr_mr_open "$branch")"
-  if [ -n "$mr_iid" ]; then
-    echo "==> MR !${mr_iid} already carries the ${PKGVER} bump; waiting on it"
-    bump="$(copr_mr_sha "$mr_iid")"
-  else
-    scratch="$(mktemp -d)"
-    echo "==> bumping ${SPEC} + ${META} to ${PKGVER}"
-    git fetch -q origin main
-    # -B: the push needs the worktree on "$branch" (not detached), and -B rather
-    # than -b lets a re-run reset a branch left by a failed attempt.
-    git worktree add --quiet -B "$branch" "$scratch" origin/main
-    python3 - "$scratch/$SPEC" "$scratch/$META" "$PKGVER" <<'PY'
-import re, sys
-from datetime import date
-spec, meta, ver = sys.argv[1:4]
-long = date.today().strftime("%a %b %-d %Y")
-short = date.today().strftime("%Y-%m-%d")
-
-s = open(spec).read()
-s = re.sub(r"^Version:\s+.*$", f"Version:        {ver}", s, count=1, flags=re.M)
-entry = f"* {long} Cmdly - {ver}-1\n- Update to {ver}.\n\n"
-s = re.sub(r"^%changelog\n", "%changelog\n" + entry, s, count=1, flags=re.M)
-open(spec, "w").write(s)
-
-m = open(meta).read()
-m = re.sub(r"(<releases>\n)", f'<releases>\n    <release version="{ver}" date="{short}"/>\n', m, count=1)
-open(meta, "w").write(m)
-PY
-
-    git -C "$scratch" add packaging/rpm/aria-fm.spec packaging/flatpak/fm.aria.Client.metainfo.xml
-    git -C "$scratch" commit -q -m "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}"
-
-    git -C "$scratch" push -q -u origin "$branch"
-
-    url="$(glab mr create --source-branch "$branch" --target-branch main \
-      --title "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}" \
-      --description "Before COPR can build v${PKGVER}, the repo spec must say ${PKGVER}: \
-COPR's SCM build clones the repo and rpkg fetches Source0/Source1 via spectool \
-using %{version}. The tag ships the previous version's spec, so the build must \
-target main after this lands. No source changes." | tail -1)"
-    mr_iid="$(printf '%s\n' "$url" | grep -o '[0-9]\+$')"
-    bump="$(git -C "$scratch" rev-parse HEAD)"
-  fi
-
-  echo "==> setting MR !${mr_iid} to merge when its pipeline succeeds"
-  copr_auto_merge "$mr_iid" || exit 1
-
-  # Required: step 5 builds the default branch, so without the bump on main
-  # COPR builds the previous version and reports success. The merge lands when
-  # CI does, which takes minutes.
-  echo "==> waiting for the bump to land on main (merges when CI is green)"
-  landed=0
-  for i in $(seq 1 120); do          # 120 x 10s = 20 minutes
-    git fetch -q origin main
-    if git merge-base --is-ancestor "$bump" origin/main 2>/dev/null; then
-      landed=1
-      echo "    landed after $(((i - 1) * 10))s"
-      break
-    fi
-    # Heartbeat every minute so the wait doesn't look like a hang.
-    if [ $((i % 6)) -eq 0 ]; then
-      echo "    still waiting ($(((i - 1) * 10))s) — MR !${mr_iid}"
-    fi
-    sleep 10
-  done
-  if [ "$landed" -ne 1 ]; then
-    echo >&2
-    echo "the bump has not reached main after 20 minutes." >&2
-    echo "  MR: https://gitlab.com/cmdly/aria.fm/-/merge_requests/${mr_iid}" >&2
-    echo "It is set to merge when its pipeline succeeds, so this is usually a" >&2
-    echo "slow or failed pipeline rather than a merge problem. COPR builds the" >&2
-    echo "default branch, so re-run this script once the MR has landed." >&2
-    exit 1
-  fi
-  cleanup
-  trap - EXIT
+if copr_bumped origin/main "$PKGVER"; then
+  echo "==> main is already at ${PKGVER}; skipping bump"
 else
-  echo "==> ${SPEC} already at ${PKGVER}; skipping bump"
+  echo "==> bumping ${COPR_SPEC} + ${COPR_META} to ${PKGVER} on main (no CI)"
+  copr_bump "$PKGVER" || exit 1
 fi
 
 # -- step 3: COPR project must exist. copr-cli exits non-zero here, which
