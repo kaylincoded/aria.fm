@@ -436,13 +436,6 @@ func planLabel(product string) string {
 	return theme.OrDefault(product, "—")
 }
 
-// aboutNotes is what About is made from: the running version's notes, and
-// whether they are shown in place of the tab.
-type aboutNotes struct {
-	notes *whatsnew.Notes
-	shown bool
-}
-
 // aboutTab shows version, project links, license and the manual
 // self-update control.
 func (s *Shell) aboutTab(p *prefs) {
@@ -455,29 +448,13 @@ func (s *Shell) aboutTab(p *prefs) {
 		m, _, _ := load(s, "managed-install", func(b Backend) (bool, error) { return b.IsManagedInstall(), nil })
 		return m
 	})
-	// What's New on-demand entry (aria.fm-7lx1): notes for the running
-	// version, shown inline regardless of the auto-show toggle or prior
-	// dismissal. None authored (dev builds) means no entry point.
-	ui.DynamicOn(bind(s, func() aboutNotes {
+	// What's New on-demand entry (aria.fm-7lx1): the running version's
+	// notes, in the What's new tab (aria.fm-obkg). None authored (dev
+	// builds) means no entry point.
+	ui.DynamicOn(bind(s, func() *whatsnew.Notes {
 		notes, _, _ := load(s, "whats-new", func(b Backend) (*whatsnew.Notes, error) { return b.GetWhatsNew(), nil })
-		return aboutNotes{notes: notes, shown: p.showNotes && notes != nil}
-	}), func(an aboutNotes) {
-		notes := an.notes
-		if an.shown {
-			ui.Column().Style(mygostyle.Gap(16)).Children(func() {
-				b := ui.ButtonBase().Key("notes-back").Style(mygostyle.AlignSelf(mygostyle.Start)).Label("Back")
-				b.Style(s.inkHover(s.tokenAlpha(&k.MutedForeground, 0.8), s.tokenOf(&k.Foreground)))
-				b.OnClick(s.act(func() {
-					p.showNotes = false
-				}))
-				b.Children(func() {
-					textXS.on(ui.Text("← Back"))
-				})
-				s.whatsNewContent(notes)
-			})
-			return
-		}
-
+		return notes
+	}), func(notes *whatsnew.Notes) {
 		ui.Column().Style(mygostyle.Gap(20)).Children(func() {
 			ui.Column().Children(func() {
 				textXL.on(ui.Text("aria.fm")).Style(mygostyle.FontWeight(300), mygostyle.TextColor(s.tokenOf(&k.Foreground)))
@@ -492,7 +469,7 @@ func (s *Shell) aboutTab(p *prefs) {
 						Label("What's new in " + notes.Version)
 					b.Style(mygostyle.Hover(mygostyle.Underline(true)))
 					b.OnClick(s.act(func() {
-						p.showNotes = true
+						p.release, p.tab = notes.Version, "whats-new"
 					}))
 					b.Children(func() {
 						textXS.on(ui.Text("What's new in " + notes.Version)).Style(mygostyle.TextColor(s.tokenOf(&k.Primary)))

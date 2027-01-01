@@ -268,7 +268,7 @@ func TestWhatsNew(t *testing.T) {
 	for _, want := range []string{
 		"What's new in v0.5.0",
 		"Ten-band equalizer",
-		"presets for the usual rooms, and the gains stay where you leave them.",
+		"Presets for the usual rooms, and the gains stay where you leave them.",
 		"Lyrics scroll with the song.",
 		"Full changelog",
 	} {

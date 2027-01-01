@@ -29,6 +29,7 @@ func TestEveryAuthoredReleaseRenders(t *testing.T) {
 			settle(tt)
 			for _, b := range notes.Bullets {
 				_, headline, body := splitBullet(b)
+				body = sentence(body)
 				if headline == "" || body == "" {
 					t.Errorf("%q splits into no headline or no description", b)
 					continue

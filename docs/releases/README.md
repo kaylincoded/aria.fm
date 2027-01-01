@@ -41,6 +41,7 @@ user-facing bullets for the in-app What's New modal (aria.fm-7lx1):
 
 ```markdown
 ---
+date: 2026-07-19
 whatsnew:
   - "📻 Start a radio station from any track, album, artist, or playlist"
   - "🍏 Media keys and the Now Playing widget now work on macOS"
@@ -53,7 +54,17 @@ who doesn't know what spclient or a cdylib is should finish it knowing what
 changed for them. Split a bullet at its first em-dash to give the modal a
 claim/sub rhythm: the part before the dash renders as the row's larger,
 lighter headline (next to the emoji) and the part after as the supporting
-detail beneath it. The modal embeds these at build time via the
+detail beneath it. The description is
+shown starting with a capital whether or not it is written with one.
+
+`date` is the day the release is tagged, shown beside its version in the
+list of earlier releases (the modal's "Earlier releases" and Preferences ▸
+What's new, aria.fm-obkg). That list shows each release's headlines without
+their descriptions until one is clicked, so a headline has to say what
+changed by itself: "Songs start faster", not "Improvements". A draft takes
+the day it is expected, set right as the tag is cut.
+
+The modal embeds these at build time via the
 `docs/releases` Go package (`releases.go`) and no-ops silently for tags
 without a block; `release-notes.sh` strips the block before publishing, so
 it never appears on the GitLab release page.

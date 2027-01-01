@@ -117,3 +117,21 @@ func TestBulletsHaveAtMostOneSeparator(t *testing.T) {
 		}
 	}
 }
+
+// The list of releases shows each one's day (aria.fm-obkg), and a later
+// version is never an earlier day.
+func TestEveryReleaseHasItsDay(t *testing.T) {
+	rels := History("0.0.0-dev")
+	if len(rels) != len(authored(t)) {
+		t.Errorf("the history has %d releases of %d authored", len(rels), len(authored(t)))
+	}
+	for i, n := range rels {
+		if n.Date.IsZero() {
+			t.Errorf("%s: no `date: YYYY-MM-DD` in its front-matter", n.Version)
+		}
+		if i > 0 && n.Date.After(rels[i-1].Date) {
+			t.Errorf("%s is dated %s, after %s on %s", n.Version, n.Date.Format("2006-01-02"),
+				rels[i-1].Version, rels[i-1].Date.Format("2006-01-02"))
+		}
+	}
+}

@@ -10,11 +10,16 @@
 package whatsnew
 
 import (
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"aria.fm/docs/releases"
+	"aria.fm/internal/updater"
 )
 
 // changelogBase is the public release page a modal's "full changelog"
@@ -26,9 +31,75 @@ const changelogBase = "https://gitlab.com/cmdly/aria.fm/-/releases/"
 // emoji-led, written for real users (no internal component names), 3-5
 // entries by convention.
 type Notes struct {
-	Version      string   `json:"version"`
-	Bullets      []string `json:"bullets"`
-	ChangelogURL string   `json:"changelog_url"`
+	Version string `json:"version"`
+	// Date is the day the release was tagged, zero if its notes don't say.
+	Date         time.Time `json:"date"`
+	Bullets      []string  `json:"bullets"`
+	ChangelogURL string    `json:"changelog_url"`
+}
+
+// released is a version that came from a tag, a release candidate's
+// included. A dev build's 0.0.0-dev is not.
+var released = regexp.MustCompile(`^v\d+\.\d+\.\d+`)
+
+// all is every authored release's notes, newest first. They are embedded, so
+// they are read once.
+var all = sync.OnceValue(func() []*Notes {
+	entries, err := releases.FS.ReadDir(".")
+	if err != nil {
+		return nil
+	}
+	var out []*Notes
+	for _, e := range entries {
+		version, ok := strings.CutSuffix(e.Name(), ".md")
+		if !ok || !released.MatchString(version) {
+			continue
+		}
+		if n := For(version); n != nil {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Notes) int { return updater.CompareVersions(b.Version, a.Version) })
+	return out
+})
+
+// History is the notes of every release up to running, newest first. Notes
+// written ahead of their tag are left out; a dev build, which is no version
+// at all, gets everything.
+func History(running string) []*Notes {
+	if !released.MatchString(running) {
+		return slices.Clone(all())
+	}
+	var out []*Notes
+	for _, n := range all() {
+		if updater.CompareVersions(n.Version, running) <= 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// PendingSince is what someone who last saw seen has not been shown now that
+// running is installed, newest first (aria.fm-obkg). An update that passes
+// over releases shows theirs too. Without a version in seen there is no
+// telling what was missed, and running's own are shown.
+func PendingSince(seen, running string) []*Notes {
+	if !released.MatchString(running) {
+		return nil
+	}
+	if !released.MatchString(seen) {
+		if n := For(running); n != nil {
+			return []*Notes{n}
+		}
+		return nil
+	}
+	var out []*Notes
+	for _, n := range History(running) {
+		if updater.CompareVersions(n.Version, seen) > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // For returns the authored notes for version ("v0.6.4"), or nil when
@@ -45,9 +116,9 @@ func For(version string) *Notes {
 	return parse(version, data)
 }
 
-// parse extracts the front-matter bullet list from a release-notes
-// document. The front-matter block is a YAML map with a single
-// `whatsnew` list, delimited by --- fences at the very top of the file;
+// parse extracts the front-matter bullet list and date from a release-notes
+// document. The front-matter block is a YAML map with a `whatsnew` list and
+// the release's `date`, delimited by --- fences at the very top of the file;
 // everything after the closing fence is the technical changelog and is
 // ignored here.
 func parse(version string, data []byte) *Notes {
@@ -63,6 +134,7 @@ func parse(version string, data []byte) *Notes {
 	fm := rest[:end]
 
 	var doc struct {
+		Date     string   `yaml:"date"`
 		WhatsNew []string `yaml:"whatsnew"`
 	}
 	if err := yaml.Unmarshal([]byte(fm), &doc); err != nil {
@@ -77,8 +149,12 @@ func parse(version string, data []byte) *Notes {
 	if len(bullets) == 0 {
 		return nil
 	}
+	// A date that doesn't parse costs the date, not the notes; the
+	// authoring tests hold every release to one.
+	date, _ := time.Parse(time.DateOnly, doc.Date)
 	return &Notes{
 		Version:      version,
+		Date:         date,
 		Bullets:      bullets,
 		ChangelogURL: changelogBase + version,
 	}

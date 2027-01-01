@@ -1,6 +1,9 @@
 package whatsnew
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestForReturnsAuthoredBullets(t *testing.T) {
 	n := For("v0.6.4")
@@ -62,5 +65,45 @@ func TestParseExtractsBullets(t *testing.T) {
 	}
 	if len(n.Bullets) != 2 || n.Bullets[0] != "📻 Radio on anything" {
 		t.Errorf("Bullets = %#v", n.Bullets)
+	}
+}
+
+func versions(notes []*Notes) []string {
+	var out []string
+	for _, n := range notes {
+		out = append(out, n.Version)
+	}
+	return out
+}
+
+func TestHistoryIsNewestFirstUpToTheRunningVersion(t *testing.T) {
+	// 0.10 is above 0.9: as text it would sort under 0.6.
+	got := versions(History("v0.10.0"))
+	if len(got) < 3 || !slices.Equal(got[:3], []string{"v0.10.0", "v0.9.1", "v0.9.0"}) {
+		t.Errorf("History(v0.10.0) starts %q", got)
+	}
+	// A candidate is before its release, whose notes may be written already.
+	if got := versions(History("v0.10.0-rc1")); got[0] != "v0.9.1" {
+		t.Errorf("History(v0.10.0-rc1) starts with %s", got[0])
+	}
+}
+
+func TestPendingSince(t *testing.T) {
+	for _, c := range []struct {
+		name, seen, running string
+		want                []string
+	}{
+		{"one update", "v0.12.0", "v0.12.1", []string{"v0.12.1"}},
+		{"releases passed over", "v0.9.1", "v0.12.0", []string{"v0.12.0", "v0.11.0", "v0.10.0"}},
+		{"nothing known to be seen", "", "v0.12.1", []string{"v0.12.1"}},
+		{"from a dev build", "0.0.0-dev", "v0.12.1", []string{"v0.12.1"}},
+		{"a release with no notes", "v0.6.4", "v0.6.5", nil},
+		{"gone back a version", "v0.12.1", "v0.11.0", nil},
+		{"a dev build", "v0.12.1", "0.0.0-dev", nil},
+	} {
+		got := versions(PendingSince(c.seen, c.running))
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q to %q shows %q, want %q", c.name, c.seen, c.running, got, c.want)
+		}
 	}
 }
