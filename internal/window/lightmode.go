@@ -3,7 +3,9 @@ package window
 import (
 	"image"
 	"math"
+	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -34,35 +36,49 @@ func heroScrimStops(k *theme.Tokens) []ui.GradientStop {
 // light under it, and enough of the ground laid over a photo to give it that
 // leaves a gray trace of one. There the photo is printed high-key instead
 // (highKey): its darks lifted until the text reads on them, its colors kept,
-// so it can stay under everything the page scrolls over it. The photo as it
-// is shows through where nothing is read: past the header's text, and until
-// the page is scrolled.
+// so it can stay under everything the page scrolls over it. Some of the
+// photo as it is shows through where nothing is read: past the header's
+// text, and until the page is scrolled.
 
 const (
 	// keyDark and keyLight are the OKLCH lightness the photo's darks and
 	// lights are printed at. keyDark is what the header's faintest ink
-	// (heroInk) holds AA over on every light built-in. At 0.805 a night
-	// portrait had a fifth of the scale to live in, and came out
-	// overexposed.
-	keyDark, keyLight = 0.72, 0.985
-	// keyMaxC is the most color the photo keeps there: that light, a color
-	// at full strength is neon.
-	keyMaxC = 0.1
+	// (heroInk) holds AA over on every light built-in. Every step it is
+	// raised takes a step of the photo's depth: at 0.72 a face lit from one
+	// side had no dark side.
+	keyDark, keyLight = 0.62, 0.985
+	// keyMaxC is the most color the photo keeps there, neared and never
+	// reached: that light, a color at full strength is neon, and cut off at
+	// a line, a lit cheek is one flat patch of orange.
+	keyMaxC = 0.12
 	// keyRange is the least spread of lightness that is stretched to fill
 	// the print: less is a flat photo, and stretched further, noise.
 	keyRange = 0.25
 	// keyGamma holds the middle tones down, so a face is modeled and not
 	// one bright patch.
-	keyGamma = 1.2
-	// keyWidth is how wide it is printed: soft beside the photo, which is
-	// easier to read over.
-	keyWidth = 512
+	keyGamma = 1.15
+	// keyDetail is how much of the photo's own shading the print keeps. Its
+	// broad lights and darks must fit in what keyDark leaves, a third of
+	// the scale; the shading within them need not be pressed along with
+	// them, and pressed, it is what made a photo look cut from paper.
+	keyDetail = 0.8
+	// keyEdge is the variance of lightness that is an edge between broad
+	// tones, which keeps its place, and not shading.
+	keyEdge = 0.006
+	// keySoft is how wide the print's darkest and lightest tones bend, in
+	// place of a cut.
+	keySoft = 0.015
+	// keyWidth is how wide it is printed at most: the photo's own texture
+	// is part of its depth.
+	keyWidth = 800
 
 	// heroHoldMin is the least of the page's width the print stays whole
-	// over at the header, and heroFar the share of it at the far edge.
-	heroHoldMin, heroFar = 0.35, 0.1
+	// over at the header, and heroFar the share of it at the far edge:
+	// enough that the photo deepens toward it. Let go of nearly all the
+	// way, a dark photo showed where its print began as a bank of fog.
+	heroHoldMin, heroFar = 0.35, 0.65
 	// heroInkOn is what the header's ink stands at on the bare ground.
-	heroInkOn = 14.0
+	heroInkOn = 17.0
 	// glassAA is a hair over AA, for the 8-bit rounding of what is drawn.
 	glassAA = 4.6
 	// heroSettleOver is how far down a page is scrolled when the photo has
@@ -70,20 +86,107 @@ const (
 	heroSettleOver = 180
 )
 
-// keyTone is c in the print, lo and hi being the photo's own darks and
-// lights. The lights land by how light they are in the photo itself, or a
-// dim one's would be blown out to white; a color is printed a little under
-// that, where there is room for it, and never darker to the eye than the gray of keyDark: at one lightness
-// a magenta gives text less to stand on than a green.
-func keyTone(c theme.RGB, lo, hi float64) theme.RGB {
+// keyTone is c in the print, where the photo around it is as light as base
+// and lo and hi are the photo's own darks and lights. The lights land by how
+// light they are in the photo itself, or a dim one's would be blown out to
+// white; a color is printed a little under that, where there is room for it,
+// and never darker to the eye than the gray of keyDark: at one lightness a
+// magenta gives text less to stand on than a green.
+func keyTone(c theme.RGB, base, lo, hi float64) theme.RGB {
 	o := theme.RgbToOklch(c)
-	at := math.Pow(min(max((o.L-lo)/(hi-lo), 0), 1), keyGamma)
-	chroma := min(o.C, keyMaxC)
+	at := math.Pow(min(max((base-lo)/(hi-lo), 0), 1), keyGamma)
+	chroma := keyMaxC * math.Tanh(o.C/keyMaxC)
 	top := keyDark + (keyLight-keyDark)*min(1, 0.25+0.8*hi) - 0.3*chroma
-	out := theme.Oklch(keyDark+(top-keyDark)*at, chroma, o.H)
-	for l := keyDark + (top-keyDark)*at; l < 1 && luminance(out) < keyFloor; {
+	const foot = keyDark + keySoft
+	l := foot + (top-foot)*at + (o.L-base)*keyDetail
+	l = keyDark + softly(l-keyDark)
+	l = keyLight - softly(keyLight-l)
+	out := shown(l, chroma, o.H)
+	for l < 1 && luminance(out) < keyFloor {
 		l += 0.005
-		out = theme.Oklch(l, chroma, o.H)
+		out = shown(l, chroma, o.H)
+	}
+	return out
+}
+
+// shown is the color of lightness l and hue h a screen can show, with as
+// much of chroma as it has room for. Left to be cut off, the red of a light
+// orange stops at full and takes the shading of a lit cheek with it.
+func shown(l, chroma, h float64) theme.RGB {
+	// Oklch cuts a channel off at 0 and at 1, so one that stands there was.
+	fits := func(c theme.RGB) bool { return min(c[0], c[1], c[2]) > 1e-4 && max(c[0], c[1], c[2]) < 1-1e-4 }
+	out := theme.Oklch(l, chroma, h)
+	if fits(out) {
+		return out
+	}
+	lo, hi := 0.0, chroma
+	for range 7 {
+		mid := (lo + hi) / 2
+		if fits(theme.Oklch(l, mid, h)) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return theme.Oklch(l, lo, h)
+}
+
+// softly is x where it is well over 0, and bends to 0 under it.
+func softly(x float64) float64 { return keySoft * math.Log1p(math.Exp(x/keySoft)) }
+
+// broadTones is the w pixels wide lightness ls without its shading: each
+// pixel as light as what is around it, but for the edges between broad
+// tones, which stay where they are (a guided filter, its own guide). A plain
+// blur there would print a halo around every head.
+func broadTones(ls []float64, w int) []float64 {
+	r := max(1, w/14)
+	sq := make([]float64, len(ls))
+	for i, l := range ls {
+		sq[i] = l * l
+	}
+	mean, sqMean := boxMean(ls, w, r), boxMean(sq, w, r)
+	a, b := sqMean, sq
+	for i, m := range mean {
+		v := max(sqMean[i]-m*m, 0)
+		a[i] = v / (v + keyEdge)
+		b[i] = m * (1 - a[i])
+	}
+	a, b = boxMean(a, w, r), boxMean(b, w, r)
+	out := make([]float64, len(ls))
+	for i, l := range ls {
+		out[i] = a[i]*l + b[i]
+	}
+	return out
+}
+
+// boxMean is each value of the w wide grid v averaged with those within r
+// of it, fewer at its edges.
+func boxMean(v []float64, w, r int) []float64 {
+	h := len(v) / w
+	line := func(src, dst []float64, from, step, n int) {
+		sum, count := 0.0, 0
+		for i := range min(r, n) {
+			sum += src[from+i*step]
+			count++
+		}
+		for i := range n {
+			if i+r < n {
+				sum += src[from+(i+r)*step]
+				count++
+			}
+			if i-r-1 >= 0 {
+				sum -= src[from+(i-r-1)*step]
+				count--
+			}
+			dst[from+i*step] = sum / float64(count)
+		}
+	}
+	across, out := make([]float64, len(v)), make([]float64, len(v))
+	for y := range h {
+		line(v, across, y*w, 1, w)
+	}
+	for x := range w {
+		line(across, out, x, w, h)
 	}
 	return out
 }
@@ -96,7 +199,9 @@ func luminance(c theme.RGB) float64 {
 }
 
 // highKey is the photo printed high-key.
-func highKey(img image.Image) *ui.Bitmap {
+func highKey(img image.Image) *ui.Bitmap { return ui.NewBitmap(keyPrint(img)) }
+
+func keyPrint(img image.Image) *image.NRGBA {
 	b := img.Bounds()
 	w := min(keyWidth, max(1, b.Dx()))
 	dst := image.NewNRGBA(image.Rect(0, 0, w, max(1, b.Dy()*w/max(1, b.Dx()))))
@@ -104,20 +209,34 @@ func highKey(img image.Image) *ui.Bitmap {
 	at := func(i int) theme.RGB {
 		return theme.RGB{float64(dst.Pix[i]) / 255, float64(dst.Pix[i+1]) / 255, float64(dst.Pix[i+2]) / 255}
 	}
-	var ls []float64
-	for i := 0; i+3 < len(dst.Pix); i += 4 * 37 {
-		ls = append(ls, theme.RgbToOklch(at(i)).L)
-	}
+	ls := make([]float64, len(dst.Pix)/4)
+	inBands(len(ls), func(i int) { ls[i] = theme.RgbToOklch(at(i * 4)).L })
+	broad := broadTones(ls, w)
 	slices.Sort(ls)
-	lo, hi := ls[len(ls)*3/100], ls[len(ls)*97/100]
+	lo, hi := ls[len(ls)/100], ls[len(ls)*99/100]
 	hi = max(hi, lo+keyRange)
-	for i := 0; i+3 < len(dst.Pix); i += 4 {
-		out := keyTone(at(i), lo, hi)
+	inBands(len(broad), func(i int) {
+		out := keyTone(at(i*4), broad[i], lo, hi)
 		for ch := range 3 {
-			dst.Pix[i+ch] = uint8(min(max(out[ch], 0), 1)*255 + 0.5)
+			dst.Pix[i*4+ch] = uint8(min(max(out[ch], 0), 1)*255 + 0.5)
 		}
+	})
+	return dst
+}
+
+// inBands calls each for 0 to n-1, a band of them to each core: the photo
+// waits on its print, and on one core a large one took half a second.
+func inBands(n int, each func(i int)) {
+	bands := min(runtime.GOMAXPROCS(0), 8)
+	var wg sync.WaitGroup
+	for b := range bands {
+		wg.Go(func() {
+			for i := n * b / bands; i < n*(b+1)/bands; i++ {
+				each(i)
+			}
+		})
 	}
-	return ui.NewBitmap(dst)
+	wg.Wait()
 }
 
 // keyPaper is what the print is on: the hue of k's ground at full light, so
@@ -141,7 +260,7 @@ func heroHold(reach float32) float32 {
 }
 
 // heroAcross is how much of the print covers the photo x of the way across a
-// header: all of it under the text, then easing off to the photo itself.
+// header: all of it under the text, then easing off toward the photo itself.
 func heroAcross(hold, x float32) float32 {
 	if hold >= 1 || x <= hold {
 		return 1
@@ -233,7 +352,7 @@ func (s *Shell) quietInk(a float32) func() style.Color {
 }
 
 // heroFaint is the faintest a light ground's ink over a photo is set.
-const heroFaint = 0.94
+const heroFaint = 0.97
 
 // tintOver is the brand at share a over a photo: a tint alone on a dark
 // ground, and on a light one over the card's near-white, which a rose ink

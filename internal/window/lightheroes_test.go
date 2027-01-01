@@ -93,8 +93,9 @@ func TestHeroPhotosSheet(t *testing.T) {
 	}
 }
 
-// The print leaves a header by an even slope to the photo's own color at the
-// far edge. Two ways it did not (aria.fm-4vgw.4): laid in 3px strips a black
+// The print eases off by an even slope to a deeper photo at the far edge, a
+// shade deeper and not the photo's own black, which read as fog over the
+// rest of it. Two ways it did not (aria.fm-4vgw.4): laid in 3px strips a black
 // photo showed fine vertical lines, and as a mask of more stops than MyGo
 // draws the slope ended halfway and the far side stayed washed out.
 func TestLightHeroPrintFadesEvenly(t *testing.T) {
@@ -120,8 +121,8 @@ func TestLightHeroPrintFadesEvenly(t *testing.T) {
 	b := img.Bounds()
 	y := int(58 * float32(b.Dy()) / 800)
 	at := func(x int) int { return int(img.RGBAAt(x*b.Dx()/1280, y).G) }
-	if far, near := at(1270), at(240); far > 50 || near < 150 {
-		t.Errorf("the photo is %d at the far edge and %d by the sidebar; want near its own 20 and a light print", far, near)
+	if far, near := at(1270), at(240); far < 70 || far > near-20 || near < 130 {
+		t.Errorf("the photo is %d at the far edge and %d by the sidebar; want a light print that deepens a shade", far, near)
 	}
 	steps, wide := 0, 0
 	for x := 241; x < 1270; x++ {
@@ -134,7 +135,7 @@ func TestLightHeroPrintFadesEvenly(t *testing.T) {
 			steps++
 		}
 	}
-	if wide > 0 || steps < 60 {
-		t.Errorf("the slope has %d steps of more than one level and %d small ones; want none and at least 60", wide, steps)
+	if wide > 0 || steps < 20 {
+		t.Errorf("the slope has %d steps of more than one level and %d small ones; want none and at least 20", wide, steps)
 	}
 }

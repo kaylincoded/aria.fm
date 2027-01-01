@@ -48,7 +48,7 @@ func TestLightHeroHoldsItsText(t *testing.T) {
 			c := theme.RGB{float64(i%9) / 8, float64(i/9%9) / 8, float64(i/81) / 8}
 			// Every color as the photo's darkest, the least light it gets.
 			l := theme.RgbToOklch(c).L
-			g := keyTone(c, l, l+1)
+			g := keyTone(c, l, l, l+1)
 			var fg theme.RGB
 			for ch := range fg {
 				g[ch] = min(max(g[ch], 0), 1) * paper[ch]
@@ -70,7 +70,7 @@ func TestLightHeroHoldsItsText(t *testing.T) {
 // face.
 func TestLightHeroIsNotOverexposed(t *testing.T) {
 	const lo, hi = 0.15, 0.6
-	at := func(l float64) float64 { return theme.RgbToOklch(keyTone(theme.Oklch(l, 0.02, 60), lo, hi)).L }
+	at := func(l float64) float64 { return theme.RgbToOklch(keyTone(theme.Oklch(l, 0.02, 60), l, lo, hi)).L }
 	if l := at(hi); l > 0.94 {
 		t.Errorf("the lights of a dim photo are printed at %.3f, near white", l)
 	}
@@ -81,8 +81,68 @@ func TestLightHeroIsNotOverexposed(t *testing.T) {
 		t.Errorf("a near-black backdrop is printed at %.3f", l)
 	}
 	// A bright photo is still bright.
-	if l := theme.RgbToOklch(keyTone(theme.RGB{1, 1, 1}, 0.2, 1)).L; l < 0.97 {
+	if l := theme.RgbToOklch(keyTone(theme.RGB{1, 1, 1}, 1, 0.2, 1)).L; l < 0.97 {
 		t.Errorf("white in a bright photo is printed at %.3f", l)
+	}
+}
+
+// The print keeps the photo's depth (aria.fm-4vgw.4, seen live): pressed into
+// the light tones whole, with its colors cut off at a line, a face was flat
+// patches of orange. The photo here is a dark wall beside a lit cheek, both
+// with the same fine shading.
+func TestLightHeroKeepsItsDepth(t *testing.T) {
+	const w, h, shade = 320, 320, 0.03
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			l, c := 0.25, 0.02
+			if x >= w/2 {
+				l, c = 0.65, 0.13
+			}
+			if x/8%2 == 0 {
+				l += shade
+			} else {
+				l -= shade
+			}
+			px := theme.Oklch(l, c, 50)
+			for ch := range 3 {
+				img.Pix[img.PixOffset(x, y)+ch] = uint8(min(max(px[ch], 0), 1)*255 + 0.5)
+			}
+			img.Pix[img.PixOffset(x, y)+3] = 255
+		}
+	}
+	out := keyPrint(img)
+	light := func(x int) float64 {
+		c := out.NRGBAAt(x, h/2)
+		return theme.RgbToOklch(theme.RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255}).L
+	}
+	for _, side := range []struct {
+		what string
+		x    int
+	}{{"dark wall", 84}, {"lit cheek", 244}} {
+		if d := light(side.x) - light(side.x+8); math.Abs(d) < 2*shade*0.6 {
+			t.Errorf("the shading of the %s is %.3f in the print of %.3f in the photo", side.what, math.Abs(d), 2*shade)
+		}
+	}
+	if d := light(244) - light(84); d < 0.18 {
+		t.Errorf("the cheek is %.3f over the wall, want 0.18", d)
+	}
+	// Two strong colors are still two.
+	chroma := func(c float64) float64 {
+		return theme.RgbToOklch(keyTone(theme.Oklch(0.65, c, 50), 0.65, 0.1, 0.9)).C
+	}
+	if a, b := chroma(0.12), chroma(0.17); b-a < 0.008 {
+		t.Errorf("colors of 0.12 and 0.17 are printed at %.3f and %.3f", a, b)
+	}
+}
+
+func BenchmarkKeyPrint(b *testing.B) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1000, 1000))
+	for i := range img.Pix {
+		img.Pix[i] = uint8(i * 7)
+	}
+	for b.Loop() {
+		keyPrint(img)
 	}
 }
 
