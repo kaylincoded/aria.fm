@@ -3,6 +3,7 @@ package window
 import (
 	"image"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,8 +155,17 @@ func TestLightSurfacesHaveDepth(t *testing.T) {
 		if d := page - light(k.Chrome); d < 5.5 {
 			t.Errorf("%s: the page is %.1f lighter than the frame, want 5.5", slug, d)
 		}
-		if d := light(k.Bar) - light(k.Chrome); d < 8 {
-			t.Errorf("%s: the bar is %.1f lighter than the frame, want 8", slug, d)
+		// The bar is its own plane between them. As the card's near-white it
+		// glared, and showed nothing of the cover (seen live).
+		if d := page - light(k.Bar); d < 4 {
+			t.Errorf("%s: the page is %.1f lighter than the bar, want 4", slug, d)
+		}
+		if d := light(k.Bar) - light(k.Chrome); d < 2 {
+			t.Errorf("%s: the bar is %.1f lighter than the frame, want 2", slug, d)
+		}
+		bar, ground, frame := theme.RgbToOklch(themeRGB(k.Bar)), theme.RgbToOklch(themeRGB(k.Background)), theme.RgbToOklch(themeRGB(k.Chrome))
+		if strings.Contains(slug, "under") && (bar.C < 1.5*ground.C || bar.C < 1.3*frame.C || bar.C < 0.018) {
+			t.Errorf("%s: the bar holds %.3f of color, the page %.3f and the frame %.3f: want the most of the cover in the bar", slug, bar.C, ground.C, frame.C)
 		}
 		// The foot of a page under a cover is its wash.
 		if d := light(k.Wash) - light(k.Chrome); d < 1.5 {

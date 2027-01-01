@@ -19,7 +19,7 @@ import (
 // Chrome is the ground of what frames the page, the sidebar and the side
 // panels, and Bar the player bar's. On a dark ground both are Card itself.
 // On a light one they part (raiseLight, aria.fm-4vgw.5): the frame sits well
-// under the page, and the bar stands in front of it, as a card does.
+// under the page, and the bar between the two, the most colorful of them.
 type Tokens struct {
 	Background style.Color
 	Foreground style.Color
@@ -290,12 +290,14 @@ func raiseLight(k *Tokens) {
 		k.Card = colorOfRGB(OklchToRgb(oklch{L: g.L + (1-g.L)*lightRaise, C: g.C * lightRaiseChroma, H: g.H}))
 		k.Popover = k.Card
 	}
-	k.Bar = k.Card
 	// derive's own step down is one a dark ground shows and a light one
 	// hides: 3.5 of CIELAB's 100, on every theme, and the sidebar, the page
 	// and the bar read as one shade (aria.fm-4vgw.5). The secondary text
 	// deepens to read on the frame.
 	k.Chrome = colorOfRGB(OklchToRgb(inGamut(oklch{L: g.L - lightFrameDrop, C: min(g.C*lightFrameChroma, lightFrameMaxC), H: g.H})))
+	// The bar was the card's near-white once: it glared, and that near white
+	// there is no color to follow a cover with.
+	k.Bar = colorOfRGB(OklchToRgb(inGamut(oklch{L: g.L - lightBarDrop, C: min(g.C*lightBarChroma, lightBarMaxC), H: g.H})))
 	m := RgbToOklch(rgbOfColor(k.MutedForeground))
 	for ; m.L > 0 && contrastColors(k.MutedForeground, k.Chrome) < coverAA; m.L -= 0.005 {
 		k.MutedForeground = colorOfRGB(OklchToRgb(m))
@@ -307,3 +309,6 @@ func raiseLight(k *Tokens) {
 // lightFrameMaxC, so that it is a deeper shade of the page and not a grayer
 // one.
 const lightFrameDrop, lightFrameChroma, lightFrameMaxC = 0.07, 1.25, 0.045
+
+// The same of the player bar, which holds more of the color than the frame.
+const lightBarDrop, lightBarChroma, lightBarMaxC = 0.045, 2.6, 0.07

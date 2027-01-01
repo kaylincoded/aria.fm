@@ -240,6 +240,16 @@ func (s *Shell) frameFill(dark style.Color, a float32) style.Color {
 	return dark
 }
 
+// barTrack is a quiet fill on the player bar, the volume's track and a count:
+// on a light theme the bar is as deep as the ramp's own, which vanished on
+// it (aria.fm-4vgw.5).
+func (s *Shell) barTrack() style.Color {
+	if s.lightGround() {
+		return theme.WithAlpha(s.k.Foreground, 0.16)
+	}
+	return s.k.Secondary
+}
+
 // groupInk is a text color that moves with the theme, rest and the one it
 // takes while the group around it (Element.Group) is hovered.
 func (s *Shell) groupInk(rest, hover func() style.Color) style.Attr {
