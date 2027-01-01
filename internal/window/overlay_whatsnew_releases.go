@@ -173,7 +173,7 @@ func (s *Shell) whatsNewTab(p *prefs) {
 }
 
 func (s *Shell) whatsNewAutoRow(p *prefs) {
-	const title = "Show What's New first launch after updates"
+	const title = "Show What's New on first launch after updates"
 	s.prefsRow("whats-new-auto", title,
 		"A short summary of what changed, once per version.", func() {
 			s.toggleSwitch("whats-new-toggle", func() bool { return p.settings.Update.WhatsNewAutoShow }, title, func() {

@@ -159,7 +159,7 @@ func TestWhatsNewOfEveryRelease(t *testing.T) {
 // Preferences has the releases whether or not the modal opens by itself.
 func TestPreferencesWhatsNew(t *testing.T) {
 	s, tt, calls := openPrefs(t, 1280, 820)
-	const title = "Show What's New first launch after updates"
+	const title = "Show What's New on first launch after updates"
 	if tt.HasText(title) {
 		t.Error("the switch is still on General")
 	}
