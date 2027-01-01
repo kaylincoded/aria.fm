@@ -57,6 +57,13 @@ func TestParseToleratesUnclosedOrMalformedFrontMatter(t *testing.T) {
 	}
 }
 
+// Front matter that isn't YAML costs the announcement, never the launch.
+func TestParseToleratesBrokenYAML(t *testing.T) {
+	if n := parse("v9.9.9", []byte("---\nwhatsnew: [\"🎚️ Gains\"\n---\nbody\n")); n != nil {
+		t.Errorf("broken YAML parsed as %+v; want nil", n)
+	}
+}
+
 func TestParseExtractsBullets(t *testing.T) {
 	doc := "---\nwhatsnew:\n  - \"📻 Radio on anything\"\n  - \"🍏 Media keys on macOS\"\n---\n\n### ✨ Features\n\n- technical detail\n"
 	n := parse("v1.0.0", []byte(doc))
@@ -98,6 +105,7 @@ func TestPendingSince(t *testing.T) {
 		{"nothing known to be seen", "", "v0.12.1", []string{"v0.12.1"}},
 		{"from a dev build", "0.0.0-dev", "v0.12.1", []string{"v0.12.1"}},
 		{"a release with no notes", "v0.6.4", "v0.6.5", nil},
+		{"nothing known, and no notes", "", "v0.6.5", nil},
 		{"gone back a version", "v0.12.1", "v0.11.0", nil},
 		{"a dev build", "v0.12.1", "0.0.0-dev", nil},
 	} {
