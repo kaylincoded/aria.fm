@@ -3,6 +3,10 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.12.5 — color from the cover, and aria.fm in light
+
+The window takes its colors from the artwork of what's playing, in aria.fm's own themes, and fades from one song's to the next. aria.fm has a light theme of its own. The songs you've queued can be reordered, removed and cleared. Songs played before start sooner, and a fast run of skips shows each song at once without loading every one. Preferences ▸ What's new lists every release's notes, and What's New covers the versions an update skips. `-profile NAME` runs a second, separate aria.fm with its own account. On Linux, Soloist's setup gets past the ufw firewall and the player bar fits in small tiles. Also: the player bar names the song you hear and its clock waits for the sound, and lyrics that fail to load are tried again.
+
 ## 0.12.1 — names you can read, and a Linux blur fix
 
 In the queue and Now playing panels, resting on a song's name shows all of it, and resting on an artist shows everyone on the song. On Linux with the Hyprland window manager and GTK 4.24, aria.fm's window gets the background blur your other windows have, instead of showing the desktop through it sharp.
