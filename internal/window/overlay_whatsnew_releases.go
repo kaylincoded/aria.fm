@@ -11,9 +11,8 @@ import (
 )
 
 // The releases before this one (aria.fm-obkg), in the What's New modal and
-// in Preferences ▸ What's new. The list names everything each release brought;
-// a line opens its description under it, and the version's row opens the
-// release whole.
+// in Preferences ▸ What's new. The list names everything each release brought,
+// and a click anywhere on a release opens it whole.
 
 // releasesList is releasesView.at while the list shows.
 const releasesList = "list"
@@ -25,8 +24,6 @@ type releasesView struct {
 	at string
 	// from is the release come back from, which takes the focus.
 	from string
-	// lines are the descriptions open, by version and headline.
-	lines map[string]bool
 	// scroll is the list's place, kept while a release is read.
 	scroll *ui.ScrollState
 }
@@ -98,99 +95,52 @@ func (s *Shell) releaseBack(back func()) {
 	})
 }
 
-// releaseRows is the list itself. open is given the version whose row is
-// clicked.
+// releaseRows is the list itself. Each release is one button, edge to edge,
+// and its arrow is all that answers the pointer: the headlines are there to
+// be read. open is given the version clicked.
 func (s *Shell) releaseRows(v *releasesView, rels []*whatsnew.Notes, open func(version string)) {
 	k := &s.k
 	ui.Column().Children(func() {
 		for i, n := range rels {
-			sec := ui.Column().Key(n.Version).Style(style.Padding(12, 0, 12, 0))
+			b := ui.ButtonBase().Key(n.Version).Group().Style(style.Padding(18, 0, 16, 0)).Label("Open " + n.Version)
 			if i > 0 {
-				sec.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(s.tokenOf(&k.Border)))
+				b.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(s.tokenOf(&k.Border)))
 			} else {
-				sec.Style(style.Padding(0, 0, 12, 0))
+				b.Style(style.Padding(6, 0, 16, 0))
 			}
-			sec.Children(func() {
-				b := ui.ButtonBase().Key("release").Group().Style(style.Padding(6, 0, 6, 0)).Label("Open " + n.Version)
-				if v.from == n.Version {
-					b.AutoFocus(ui.FocusOptions{PreventScroll: true})
-				}
-				b.OnClick(s.act(func() { open(n.Version) }))
-				b.Children(func() {
-					ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center)).Children(func() {
+			if v.from == n.Version {
+				b.AutoFocus(ui.FocusOptions{PreventScroll: true})
+			}
+			b.OnClick(s.act(func() { open(n.Version) }))
+			b.Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
+					ui.Row().Style(style.Gap(8), style.Margin(0, 0, 2, 0), style.Align(style.Center)).Children(func() {
 						s.releaseName(n)
 						ui.Box().Style(style.Grow(1))
 						ui.Icon(icon("chevron-right")).Style(style.FontSize(14), s.themed(func() style.Attr {
 							return style.Of(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.85)), style.GroupHover(style.TextColor(k.Foreground)))
 						}))
 					})
+					for j, bullet := range n.Bullets {
+						ui.Row().Key(j).Style(style.Gap(10), style.Align(style.Start)).Children(func() { s.releaseLine(bullet) })
+					}
 				})
-				for j, bullet := range n.Bullets {
-					ui.Column().Key(j).Children(func() { s.releaseLine(v, n.Version, bullet) })
-				}
 			})
 		}
 	})
 }
 
-// lineMotion opens and closes a description.
-var lineMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: easeOut}
-
-// releaseLine is one thing a release brought: its headline, and under it,
-// once clicked, the rest of what its notes say. One with nothing more to say
-// is not a control.
-func (s *Shell) releaseLine(v *releasesView, version, bullet string) {
-	k := &s.k
-	emoji, headline, body := splitBullet(bullet)
-	id := version + " " + headline
-	open := ui.NewSignal(v.lines[id])
-	ui.Watch(open.Get, func(on, _ bool) {
-		if v.lines == nil {
-			v.lines = map[string]bool{}
+// releaseLine is one thing a release brought, by its headline alone.
+func (s *Shell) releaseLine(bullet string) {
+	emoji, headline, _ := splitBullet(bullet)
+	// As the notes' own emoji: the line is this box, the glyph centered on
+	// it.
+	ui.Row().Style(style.Width(18), style.Height(textSM.line), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+		if emoji != "" {
+			textSM.on(ui.Text(emoji)).Style(style.LineHeight(1))
 		}
-		v.lines[id] = on
 	})
-	line := func() {
-		// As the notes' own emoji: the line is this box, the glyph
-		// centered on it.
-		ui.Row().Style(style.Width(18), style.Height(textSM.line), style.NoShrink(true), style.Align(style.Center)).Children(func() {
-			if emoji != "" {
-				textSM.on(ui.Text(emoji)).Style(style.LineHeight(1))
-			}
-		})
-		textSM.on(ui.Text(headline)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), s.themed(func() style.Attr {
-			ink := theme.WithAlpha(k.Foreground, 0.7)
-			if open.Get() {
-				ink = k.Foreground
-			}
-			return style.Of(style.TextColor(ink), style.GroupHover(style.TextColor(k.Foreground)))
-		}))
-	}
-	row := style.Of(style.Gap(10), style.Align(style.Start), style.Padding(4, 0, 4, 0), style.Radius(roundSM))
-	if body == "" {
-		ui.Row().Style(row).Children(line)
-		return
-	}
-	co := ui.CollapsibleBase(open)
-	turn := animateBy(func() float32 { return at(open.Get(), 180, 0) }, func(float32) ui.Animation { return lineMotion })
-	co.Trigger.Group().Label(headline).KeepFocus().Style(row).Children(func() {
-		line()
-		// The arrow shows under the pointer and while the line is open: on
-		// every line at once they were the first thing the eye met.
-		ui.Icon(icon("chevron-down")).Style(style.FontSize(14), style.NoShrink(true), style.Margin(3, 0, 0, 0), style.Rotate(turn.Get),
-			style.TextColor(s.tokenAlpha(&k.MutedForeground, 0.85)),
-			style.Opacity(func() float32 { return at(open.Get(), 1, 0) }), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
-	})
-	co.Panel(func(panel ui.Element) {
-		// Under the headline: the emoji's column and the gap after it. The
-		// room under the text is the text's, so it closes with the panel.
-		if !reduceMotion() {
-			panel.Style(ui.Animate(&ui.Transition{Animation: lineMotion, Opacity: true}),
-				style.Enter(style.Collapse(true), style.Opacity(0)), style.Exit(style.Collapse(true), style.Opacity(0)))
-		}
-		panel.Style(style.Padding(0, 24, 8, 28))
-		textSM.on(ui.Text(sentence(body))).Style(style.LineHeight(1.625), style.TextColor(s.tokenAlpha(&k.MutedForeground, 0.85)))
-	})
+	textSM.on(ui.Text(headline)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.TextColor(s.tokenAlpha(&s.k.Foreground, 0.7)))
 }
 
 // whatsNewTab is Preferences ▸ What's new: whether the modal opens by

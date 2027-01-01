@@ -44,23 +44,22 @@ func TestWhatsNewEarlierReleases(t *testing.T) {
 		t.Error("the list of earlier releases has this one")
 	}
 
-	// A line opens what it's about where it is, and closes again. Others
-	// stay as they are.
+	// Nothing in the list opens in place: what a headline is about is read
+	// in its release, which a click on any part of it opens.
 	const covers, search = "Artwork is fetched at the size it is shown", "Songs, albums and artists together, with the best match first"
 	if tt.HasText(covers) {
-		t.Error("a description shows before its line is clicked")
+		t.Error("the list shows a description")
 	}
-	openOn(t, tt, "Sharper covers")
-	openOn(t, tt, "Search as you type")
-	shot(t, tt, "whats-new-3-line")
-	releasesShow(t, tt, "two lines open", covers, search, "v0.4.2")
-	line, text := place(t, tt, "Sharper covers"), place(t, tt, covers)
-	if text.Y < line.Y+line.H-1 || text.Y > line.Y+line.H+8 {
-		t.Errorf("the description is at %v, its line at %v", text, line)
-	}
-	openOn(t, tt, "Search as you type")
-	if tt.HasText(search) || !tt.HasText(covers) {
-		t.Error("closing one line didn't close it alone")
+	line := place(t, tt, "Sharper covers")
+	tt.MoveTo(ui.Point{X: line.X + 4, Y: line.Y + line.H/2})
+	settle(tt)
+	tt.Advance(300 * time.Millisecond)
+	shot(t, tt, "whats-new-3-hover")
+	for _, x := range []float32{line.X + 4, line.X + line.W - 4} {
+		tt.ClickAt(ui.Point{X: x, Y: line.Y + line.H/2})
+		settle(tt)
+		releasesShow(t, tt, "a click on a headline", "What's new in v0.4.1", covers)
+		openOn(t, tt, "Back")
 	}
 
 	// The version opens the release whole, and Back is the list as it was.
@@ -71,10 +70,7 @@ func TestWhatsNewEarlierReleases(t *testing.T) {
 		t.Error("the list is still there beside the release")
 	}
 	openOn(t, tt, "Back")
-	releasesShow(t, tt, "back on the list", "Earlier releases", "v0.4.2", covers)
-	if tt.HasText(search) {
-		t.Error("Back opened a line that was closed")
-	}
+	releasesShow(t, tt, "back on the list", "Earlier releases", "v0.4.2")
 }
 
 // However far into the releases it is closed from, the modal has been seen.
@@ -126,8 +122,8 @@ func TestReleasesKeepTheirPlace(t *testing.T) {
 		s, tt, _ := openPrefs(t, 1280, 320)
 		s.update(func() { s.prefs().tab = "whats-new" })
 		settle(tt)
-		check(t, tt, "v0.5.0", "Open v0.4.0")
-		openOn(t, tt, "Open v0.4.0")
+		check(t, tt, "v0.5.0", "Open v0.4.1")
+		openOn(t, tt, "Open v0.4.1")
 		if y := s.prefs().scroll.Y(); y != 0 {
 			t.Errorf("the release opened %v down", y)
 		}
@@ -187,7 +183,7 @@ func TestPreferencesWhatsNew(t *testing.T) {
 }
 
 // From the keyboard: Back has the focus in a release, the row it was opened
-// from has it after, and Enter opens a line.
+// from has it after, and Tab goes on to the next release.
 func TestReleasesByKeyboard(t *testing.T) {
 	_, tt := openWhatsNew(t, 1280, 820, fixtureNotes)
 	openOn(t, tt, "Earlier releases")
@@ -201,9 +197,10 @@ func TestReleasesByKeyboard(t *testing.T) {
 		t.Error("the list came back without the focus on the release it left")
 	}
 	tt.Key(0, ui.KeyTab)
-	tt.Key(0, ui.KeyEnter)
 	settle(tt)
-	releasesShow(t, tt, "Enter on a line", "The first click after a long pause no longer does nothing")
+	if !tt.Focused("Open v0.4.1") {
+		t.Error("Tab from one release didn't reach the next")
+	}
 }
 
 func TestReleaseDate(t *testing.T) {
