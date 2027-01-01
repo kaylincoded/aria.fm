@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"time"
 
 	"aria.fm/app"
 	"aria.fm/internal/whatsnew"
@@ -21,7 +22,9 @@ type fixtureConn struct {
 	// endpoint answers other than with credits.
 	creditsFail, creditsNone bool
 	// notes is what PendingWhatsNew offers, nil for a version with none.
-	notes *whatsnew.Notes
+	// notesPassed are those of the releases the update passed over.
+	notes       *whatsnew.Notes
+	notesPassed []*whatsnew.Notes
 	// signInErr is what SignIn fails with, nil for a sign-in that works.
 	signInErr error
 	// clientID is the listener's own, and clientIDErr what signing in with
@@ -66,9 +69,15 @@ func (f *fixture) SignInWithClientID(id string) error {
 func (f *fixture) SignOut() error      { f.record("sign-out"); return nil }
 func (f *fixture) RetryConnect() error { f.record("retry-connect"); return nil }
 
-func (f *fixture) PendingWhatsNew() *whatsnew.Notes { return f.conn.notes }
-func (f *fixture) GetWhatsNew() *whatsnew.Notes     { return fixtureNotes }
-func (f *fixture) DismissWhatsNew() error           { f.record("dismiss-whats-new"); return nil }
+func (f *fixture) PendingWhatsNew() []*whatsnew.Notes {
+	if f.conn.notes == nil {
+		return nil
+	}
+	return append([]*whatsnew.Notes{f.conn.notes}, f.conn.notesPassed...)
+}
+func (f *fixture) WhatsNewHistory() []*whatsnew.Notes { return fixtureReleases }
+func (f *fixture) GetWhatsNew() *whatsnew.Notes       { return fixtureNotes }
+func (f *fixture) DismissWhatsNew() error             { f.record("dismiss-whats-new"); return nil }
 
 func (f *fixture) GetTrackCredits(string) (*types.TrackCredits, error) {
 	f.record("credits")
@@ -85,12 +94,37 @@ func (f *fixture) GetTrackCredits(string) (*types.TrackCredits, error) {
 // are: "emoji headline — detail", with the emoji and the dash both optional.
 var fixtureNotes = &whatsnew.Notes{
 	Version: "v0.5.0",
+	Date:    time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC),
 	Bullets: []string{
 		"🎚️ Ten-band equalizer — presets for the usual rooms, and the gains stay where you leave them.",
 		"📻 Radio from anything — start a station from a song, an album or an artist, and the queue keeps going.",
 		"Lyrics scroll with the song.",
 	},
 	ChangelogURL: "https://aria.fm/changelog",
+}
+
+// fixtureReleases is the releases up to v0.5.0, enough of them that the list
+// scrolls and one from the year before.
+var fixtureReleases = []*whatsnew.Notes{
+	fixtureNotes,
+	fixtureRelease("v0.4.2", time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC),
+		"🐛 Songs start the first time — the first click after a long pause no longer does nothing"),
+	fixtureRelease("v0.4.1", time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC),
+		"🔍 Search as you type — songs, albums and artists together, with the best match first",
+		"🖼️ Sharper covers — artwork is fetched at the size it is shown"),
+	fixtureRelease("v0.4.0", time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC),
+		"🎤 Lyrics — follow along in the side panel, or fill the window with them",
+		"📋 A queue you can change — drag a song to move it, or take it out",
+		"⌨️ Keyboard shortcuts — press ? to see them all",
+		"🌗 Light and dark — aria.fm follows your desktop"),
+	fixtureRelease("v0.3.0", time.Date(2025, 12, 3, 0, 0, 0, 0, time.UTC),
+		"📱 Play on your other devices — pick one from the player bar",
+		"💿 Album pages — every song, its length and who's on it",
+		"❤️ Liked Songs — all of them, in the order you liked them"),
+}
+
+func fixtureRelease(version string, day time.Time, bullets ...string) *whatsnew.Notes {
+	return &whatsnew.Notes{Version: version, Date: day, Bullets: bullets, ChangelogURL: "https://aria.fm/changelog"}
 }
 
 // fixtureCredits is Pale Moonlight's, with a contributor carrying subroles

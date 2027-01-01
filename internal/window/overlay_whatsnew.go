@@ -2,6 +2,8 @@ package window
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -12,16 +14,20 @@ import (
 
 func init() { registerOverlay("whats-new", (*Shell).whatsNewModal) }
 
-// WhatsNew.tsx (aria.fm-7lx1). WhatsNewModal wraps WhatsNewContent for the
-// first launch after an update; Preferences ▸ About embeds whatsNewContent
-// on demand.
+// WhatsNew.tsx (aria.fm-7lx1), and every release up to this one
+// (aria.fm-obkg, overlay_whatsnew_releases.go). The modal opens on the first
+// launch after an update with what the update brought; its "See all
+// releases" swaps that for the list, which Preferences ▸ What's new shows on demand.
 
-// whatsNew is the state behind both: notes, and whether the modal holds
-// them. The backend owns the gate — PendingWhatsNew returning nothing means
-// stay silent.
+// whatsNew is the modal's state: what it has to show, and whether it is up.
+// The backend owns the gate — PendingWhatsNew returning nothing means stay
+// silent.
 type whatsNew struct {
-	notes *whatsnew.Notes
-	open  bool
+	// pending is newest first: the release the modal is about, then those
+	// the update passed over.
+	pending []*whatsnew.Notes
+	open    bool
+	view    releasesView
 }
 
 // pendingWhatsNew asks the backend's auto-show gate once, as App.tsx does on
@@ -29,15 +35,17 @@ type whatsNew struct {
 func (s *Shell) pendingWhatsNew() {
 	s.run("pending-whats-new", func() error {
 		n := s.b.PendingWhatsNew()
-		if n != nil {
+		if len(n) > 0 {
 			s.update(func() {
 				st := featureState(s, "whats-new", func() *whatsNew { return &whatsNew{} })
-				st.notes, st.open = n, true
+				st.pending, st.open, st.view = n, true, releasesView{}
 			})
 		}
 		return nil
 	})
 }
+
+func whatsNewTitle(n *whatsnew.Notes) string { return "What's new in " + n.Version }
 
 func (s *Shell) whatsNewModal() {
 	c := ui.Current()
@@ -49,27 +57,35 @@ func (s *Shell) whatsNewModal() {
 	// Every dismiss path — Escape, a click outside, the X — records the
 	// version as seen, so the modal fires once per version.
 	ui.Watch(open.Get, func(on, was bool) {
-		if !on && was && st.notes != nil {
-			st.notes = nil
+		if !on && was && st.pending != nil {
+			st.pending = nil
 			s.run("dismiss-whats-new", s.b.DismissWhatsNew)
 			s.touch()
 		}
 	})
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		s.opened(underToasts)
-		notes := st.notes
-		if notes == nil {
+		pending := st.pending
+		if len(pending) == 0 {
 			return
 		}
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
 		backdropBlur(backdrop, 8, s.modalScrim(0.75), 0)
 		// Height is bounded too: notes can be any length, and in a short
-		// window the centered modal would clip at both ends.
+		// window the centered modal would clip at both ends. The list of
+		// releases always overflows, so it stops short of the window's edges.
+		listing := s.when(func() bool { return st.view.at == releasesList })
 		s.body(panel).Style(style.Width(440), style.MaxWidth(bind(s, func() float32 { return 0.9 * s.winW })),
-			style.MaxHeight(func() float32 { return 0.9 * c.Size().Get().Height }),
+			style.MaxHeight(func() float32 {
+				h := 0.9 * c.Size().Get().Height
+				if listing() {
+					h = min(h, 560)
+				}
+				return h
+			}),
 			style.Padding(24, 24, 24, 24), style.Radius(rounded),
 			style.Background(s.color(func() style.Color { return k.Card })), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
-			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Label("What's new in " + notes.Version)
+			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)})).Label(whatsNewTitle(pending[0]))
 		x := ui.ButtonBase().Key("close").Style(style.Position(style.Absolute), style.Top(12), style.Right(12), style.Padding(4), style.Radius(rounded)).
 			Label("Close what's new").Tooltip("Close what's new")
 		x.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
@@ -79,56 +95,131 @@ func (s *Shell) whatsNewModal() {
 		x.Children(func() {
 			ui.Icon(icon("x")).Style(style.FontSize(16))
 		})
-		s.whatsNewContent(notes)
-	})
-}
-
-// whatsNewContent is the modal's body, which Preferences ▸ About embeds as
-// it is.
-func (s *Shell) whatsNewContent(notes *whatsnew.Notes) {
-	k := &s.k
-	// MinHeight(0) so this can shrink inside a height-bounded parent;
-	// without it a flex child refuses to go below its content and the list
-	// never scrolls.
-	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(20)).Children(func() {
-		// Outside the scroller so the heading stays put and the scrollbar
-		// doesn't pass under the close button.
-		textLG.on(ui.Text("What's new in "+notes.Version).Style(style.NoShrink(true))).Style(style.FontWeight(300), style.TextColor(s.color(func() style.Color { return k.Foreground })))
-		// The padding keeps the scrollbar off the text. No max height here:
-		// the parent supplies the bound.
-		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 12, 0, 0))
-		gutter := s.gutterWhileOverflowing("whats-new", list)
-		list.Style(style.PaddingEnd(func() float32 { return 12 + gutter() }))
-		list.Children(func() {
-			ui.Column().Style(style.Gap(16)).Children(func() {
-				// The notes are the ones this body was made for: a new
-				// version's makes the body anew.
-				for i, b := range notes.Bullets {
-					emoji, headline, body := splitBullet(b)
-					ui.Row().Key(i).Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-						if emoji != "" {
-							// leading-none: a 20px line. An emoji's glyphs
-							// are taller than that and MyGo won't draw a
-							// line shorter than its glyphs, so the line is
-							// this box and the glyph is centered on it.
-							ui.Row().Style(style.Height(textXL.px), style.NoShrink(true), style.Margin(2, 0, 0, 0), style.Align(style.Center)).Children(func() {
-								textXL.on(ui.Text(emoji)).Style(style.LineHeight(1))
-							})
-						}
-						ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
-							textBase.on(ui.Text(headline)).Style(style.FontWeight(300), style.LineHeight(1.375), style.TextColor(s.color(func() style.Color { return k.Foreground })))
-							if body != "" {
-								textSM.on(ui.Text(body)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.85) })))
-							}
-						})
-					})
+		releases := bind(s, s.releases)
+		// Each view is made anew as it is come to. MinHeight(0) so it can
+		// shrink inside the bounded panel; without it a flex child refuses to
+		// go below its content and the scroller never scrolls.
+		ui.DynamicOn(bind(s, func() string { return st.view.at }), func(at string) {
+			ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(20)).Children(func() {
+				switch at {
+				case "":
+					s.whatsNewNews(st, pending, releases)
+				case releasesList:
+					s.whatsNewHeading("All releases")
+					s.whatsNewScroller(&st.view.scroll, func() { s.releaseRows(&st.view, ui.Untrack(releases), st.view.openIn(nil)) })
+				default:
+					s.releaseBack(s.act(st.view.back))
+					if n := releaseOf(ui.Untrack(releases), at); n != nil {
+						s.whatsNewHeading(whatsNewTitle(n))
+						s.whatsNewScroller(nil, func() { s.whatsNewBullets(n) })
+						s.changelogLink(n)
+					}
 				}
 			})
 		})
-		// Link is already the accent color, underlined under the pointer,
-		// which is what text-primary hover:underline asks for.
-		textXS.on(ui.Link("Full changelog", notes.ChangelogURL).Style(style.NoShrink(true))).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 	})
+}
+
+// whatsNewNews is what the update brought: the new version under the modal's
+// title, as it always was, then each release passed over under its own.
+func (s *Shell) whatsNewNews(st *whatsNew, pending []*whatsnew.Notes, releases func() []*whatsnew.Notes) {
+	k := &s.k
+	// Outside the scroller so the heading stays put and the scrollbar
+	// doesn't pass under the close button.
+	s.whatsNewHeading(whatsNewTitle(pending[0]))
+	one := len(pending) == 1
+	s.whatsNewScroller(nil, func() {
+		if one {
+			s.whatsNewBullets(pending[0])
+			return
+		}
+		ui.Column().Style(style.Gap(28)).Children(func() {
+			for i, n := range pending {
+				ui.Column().Key(n.Version).Style(style.Gap(16)).Children(func() {
+					if i > 0 {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() { s.releaseName(n) })
+					}
+					s.whatsNewBullets(n)
+					s.changelogLink(n)
+				})
+			}
+		})
+	})
+	// Only when the list would have something this doesn't show.
+	more := s.when(func() bool { return len(releases()) > len(pending) })
+	ui.Show(s.when(func() bool { return one || more() }), func() {
+		ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(16)).Children(func() {
+			if one {
+				s.changelogLink(pending[0])
+			}
+			ui.Box().Style(style.Grow(1))
+			ui.Show(more, func() {
+				b := ui.ButtonBase().Key("all").Label("See all releases")
+				b.Style(s.inkHover(s.tokenOf(&k.MutedForeground), s.tokenOf(&k.Foreground)))
+				b.OnClick(s.act(func() { st.view.at = releasesList }))
+				b.Children(func() { textXS.on(ui.Text("See all releases")) })
+			})
+		})
+	})
+}
+
+func (s *Shell) whatsNewHeading(title string) {
+	k := &s.k
+	textLG.on(ui.Text(title).Style(style.NoShrink(true))).Style(style.FontWeight(300), style.TextColor(s.color(func() style.Color { return k.Foreground })))
+}
+
+// whatsNewScroller scrolls what the modal's height doesn't hold. Given at, it
+// keeps its place there, and starts from it when it is made again.
+func (s *Shell) whatsNewScroller(at **ui.ScrollState, fn func()) {
+	// The padding keeps the scrollbar off the text. No max height here:
+	// the parent supplies the bound.
+	list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 12, 0, 0))
+	scroll := ui.NewScrollState()
+	if at != nil {
+		if *at == nil {
+			*at = scroll
+		}
+		scroll = *at
+	}
+	gutter := overflowGutter(list, scroll)
+	list.Style(style.PaddingEnd(func() float32 { return 12 + gutter() }))
+	list.Children(fn)
+}
+
+// whatsNewBullets is a release's notes: an emoji, a claim and a sentence
+// under it, for each.
+func (s *Shell) whatsNewBullets(notes *whatsnew.Notes) {
+	k := &s.k
+	ui.Column().Style(style.Gap(16)).Children(func() {
+		for i, b := range notes.Bullets {
+			emoji, headline, body := splitBullet(b)
+			ui.Row().Key(i).Style(style.Gap(12), style.Align(style.Start)).Children(func() {
+				if emoji != "" {
+					// leading-none: a 20px line. An emoji's glyphs
+					// are taller than that and MyGo won't draw a
+					// line shorter than its glyphs, so the line is
+					// this box and the glyph is centered on it.
+					ui.Row().Style(style.Height(textXL.px), style.NoShrink(true), style.Margin(2, 0, 0, 0), style.Align(style.Center)).Children(func() {
+						textXL.on(ui.Text(emoji)).Style(style.LineHeight(1))
+					})
+				}
+				ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+					textBase.on(ui.Text(headline)).Style(style.FontWeight(300), style.LineHeight(1.375), style.TextColor(s.color(func() style.Color { return k.Foreground })))
+					if body != "" {
+						textSM.on(ui.Text(sentence(body))).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.85) })))
+					}
+				})
+			})
+		}
+	})
+}
+
+// changelogLink opens the release's page. Link is already the accent color,
+// underlined under the pointer, which is what text-primary hover:underline
+// asks for.
+func (s *Shell) changelogLink(notes *whatsnew.Notes) {
+	k := &s.k
+	textXS.on(ui.Link("Full changelog", notes.ChangelogURL).Style(style.NoShrink(true), style.AlignSelf(style.Start))).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }
 
 // splitBullet reads a bullet authored "emoji headline — detail": the part
@@ -140,6 +231,18 @@ func splitBullet(bullet string) (emoji, headline, body string) {
 		return emoji, text[:dash], text[dash+len(" — "):]
 	}
 	return emoji, text, ""
+}
+
+// sentence is a bullet's body as it is shown, on a line of its own: with its
+// first letter raised, unless its first word has a
+// way of its own to be written: aria.fm, macOS.
+func sentence(text string) string {
+	word, _, _ := strings.Cut(text, " ")
+	if word == "" || strings.Contains(strings.TrimRight(word, ".,;:"), ".") || strings.ToLower(word) != word {
+		return text
+	}
+	r, n := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(r)) + text[n:]
 }
 
 // splitLeadingEmoji takes the pictographic run the bullet opens with,

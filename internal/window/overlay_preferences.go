@@ -29,6 +29,7 @@ var prefsTabs = []struct{ id, glyph, label string }{
 	{"history", "database", "History"},
 	{"account", "user", "Account"},
 	{"cache", "hard-drive", "Cache"},
+	{"whats-new", "sparkles", "What's new"},
 	{"about", "info", "About"},
 }
 
@@ -90,7 +91,14 @@ type prefs struct {
 	// About.
 	checking, applying, applied bool
 	info                        *updater.UpdateInfo
-	showNotes                   bool
+
+	// What's new: where in the releases its reader is, the release About
+	// asked it to open, and how far down the list was left. scroll is the
+	// pane's (aria.fm-obkg).
+	releases  releasesView
+	release   string
+	releasesY float32
+	scroll    *ui.ScrollState
 
 	// Account.
 	signingOut bool
@@ -251,6 +259,9 @@ func (s *Shell) preferences() {
 											s.accountTab(p)
 										case "cache":
 											s.cacheTab(p)
+										case "whats-new":
+											p.releases.at, p.release = p.release, ""
+											s.whatsNewTab(p)
 										case "about":
 											s.aboutTab(p)
 										}
@@ -298,11 +309,11 @@ func (s *Shell) openPreferences(p *prefs) {
 
 // forgetTabState drops what a pane keeps to itself: in the 0.8.x app each
 // pane unmounted when another was chosen and when the modal closed, and its
-// state went with it. A Clear cache waiting on its confirmation, About's
-// inline What's New and an open preset list do not outlive the visit they
+// state went with it. A Clear cache waiting on its confirmation, a release
+// being read and an open preset list do not outlive the visit they
 // were made on (aria.fm-i24e.19.50).
 func (p *prefs) forgetTabState() {
-	p.confirmingClear, p.showNotes, p.presetOpen = false, false, false
+	p.confirmingClear, p.presetOpen, p.releases = false, false, releasesView{}
 	p.curveNaming, p.curveName = false, ""
 	p.copiedUntil = time.Time{}
 }
@@ -395,7 +406,7 @@ func (s *Shell) prefsRail(p *prefs, sm bool) {
 				p.tab = t.id
 			}))
 			// The strip scrolls: the tab chosen, by a click or from
-			// elsewhere (What's New opens About), is brought into view
+			// elsewhere (About opens What's new), is brought into view
 			// once (aria.fm-i24e.33).
 			if !sm {
 				ui.Watch(active, func(on, _ bool) {
@@ -485,7 +496,9 @@ func (s *Shell) prefsPane(p *prefs, sm bool, tab func()) {
 	pane := ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.Padding(16, px, 16, px))
 	// The gutter a tab's overflow brought is let go with the tab: another
 	// tab is other content in a pane of the same size (aria.fm-gt8g).
-	gutter := s.gutterWhileOverflowing("prefs-pane", pane, bind(s, func() any { return p.tab }))
+	// So is the one the list of releases brought, by the release opened.
+	p.scroll = ui.NewScrollState()
+	gutter := overflowGutter(pane, p.scroll, bind(s, func() any { return p.tab + " " + p.releases.at }))
 	pane.Style(style.PaddingEnd(func() float32 { return px + gutter() }))
 	// The pane's content width: as laid out, or before it is what the
 	// dialog's classes come to (max-w-[90vw] less its border, and from sm
@@ -655,8 +668,8 @@ func (s *Shell) toggleSwitch(key string, checked func() bool, label string, togg
 // cubic-bezier(0.4, 0, 0.2, 1).
 var toggleMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0.4, 0, 0.2, 1)}
 
-// generalTab hosts app-level preferences: display scale, update checks,
-// What's New, and the hotkey-hints mode.
+// generalTab hosts app-level preferences: display scale, update checks and
+// the hotkey-hints mode.
 func (s *Shell) generalTab(p *prefs) {
 	ui.Column().Style(style.Gap(16)).Children(func() {
 		s.displayScaleRow()
@@ -676,20 +689,6 @@ func (s *Shell) generalTab(p *prefs) {
 			})
 
 		s.updateChannelRow(p)
-
-		s.prefsRow("whats-new-auto", "Show What's New after updates",
-			"A short summary of what changed, once per version. Always reachable from About.", func() {
-				s.toggleSwitch("whats-new-toggle", func() bool { return p.settings.Update.WhatsNewAutoShow }, "Show What's New after updates", func() {
-					if !p.loaded {
-						return
-					}
-					whatsNewAuto := p.settings.Update.WhatsNewAutoShow
-					p.settings.Update.WhatsNewAutoShow = !whatsNewAuto
-					s.prefsSave("SetWhatsNewAutoShow", "Couldn't save setting",
-						func() { p.settings.Update.WhatsNewAutoShow = whatsNewAuto },
-						func() error { return s.b.SetWhatsNewAutoShow(!whatsNewAuto) })
-				})
-			})
 
 		// The bridge is known once the settings have loaded, which the tab
 		// may be made before (settleSettings).

@@ -221,12 +221,19 @@ func (a *App) GetWhatsNew() *whatsnew.Notes {
 	return whatsnew.For(a.GetVersion())
 }
 
-// PendingWhatsNew returns the notes to auto-show on this launch, or nil
-// when the modal should stay silent: auto-show disabled, no notes
-// authored for this version, or this version already seen. A fresh install
-// seeds last_seen_version regardless of the toggle, so the modal never greets
-// a first run and enabling it later doesn't surface a stale release.
-func (a *App) PendingWhatsNew() *whatsnew.Notes {
+// WhatsNewHistory returns the notes of every release up to the running one,
+// newest first (all of them in a dev build). On-demand, as GetWhatsNew is.
+func (a *App) WhatsNewHistory() []*whatsnew.Notes {
+	return whatsnew.History(a.GetVersion())
+}
+
+// PendingWhatsNew returns the notes to auto-show on this launch, those of
+// every release since the one last seen (aria.fm-obkg), or nil when the
+// modal should stay silent: auto-show disabled, no notes authored, or this
+// version already seen. A fresh install seeds last_seen_version regardless
+// of the toggle, so the modal never greets a first run and enabling it later
+// doesn't surface a stale release.
+func (a *App) PendingWhatsNew() []*whatsnew.Notes {
 	if a.settings == nil {
 		return nil
 	}
@@ -241,7 +248,7 @@ func (a *App) PendingWhatsNew() *whatsnew.Notes {
 	if !s.Update.WhatsNewAutoShow || s.Update.LastSeenVersion == v {
 		return nil
 	}
-	return whatsnew.For(v)
+	return whatsnew.PendingSince(s.Update.LastSeenVersion, v)
 }
 
 // DismissWhatsNew records the running version as seen so the auto-show
@@ -257,12 +264,18 @@ func (a *App) DismissWhatsNew() error {
 }
 
 // SetWhatsNewAutoShow persists the auto-popup preference (Preferences ▸
-// General toggle).
+// What's new toggle). Turning it on counts the running version as seen: while
+// it was off nothing was recorded, and the next launch would otherwise open
+// on every release since (aria.fm-obkg).
 func (a *App) SetWhatsNewAutoShow(on bool) error {
 	if a.settings == nil {
 		return nil
 	}
+	v := a.GetVersion()
 	return a.settings.Update(func(s *settings.Settings) {
+		if on && !s.Update.WhatsNewAutoShow {
+			s.Update.LastSeenVersion = v
+		}
 		s.Update.WhatsNewAutoShow = on
 	})
 }

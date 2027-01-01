@@ -72,7 +72,7 @@ func TestPreferencesOpensOnGeneral(t *testing.T) {
 	_, tt, _ := openPrefs(t, 1280, 800)
 	for _, want := range []string{
 		"PREFERENCES", "General", "Appearance", "Playback", "Account", "Cache", "About",
-		"Display scale", "100%", "Check for updates on launch", "Show What's New after updates",
+		"Display scale", "100%", "Check for updates on launch", "What's new",
 		"Hotkey hints", "Always", "Never",
 		"/HOME/LISTENER/.CONFIG/ARIA.FM/SETTINGS.JSON",
 	} {
@@ -371,13 +371,13 @@ func TestAboutTab(t *testing.T) {
 	if !tt.HasText("Update installed — restart aria.fm to finish.") {
 		t.Errorf("no outcome after installing: %q", tt.Texts())
 	}
-	// The notes entry point opens them inline.
+	// The notes entry point opens them in the What's new tab (aria.fm-obkg).
 	if err := tt.Click("What's new in v0.5.0"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	// The bullet splits at the spaced em-dash: a claim line and its sub.
-	if !tt.HasText("presets for the usual rooms, and the gains stay where you leave them.") {
+	if !tt.HasText("Presets for the usual rooms, and the gains stay where you leave them.") {
 		t.Errorf("the notes didn't open: %q", tt.Texts())
 	}
 }
@@ -765,8 +765,8 @@ func TestEQChangeIsSavedAfterATabChange(t *testing.T) {
 
 // What a tab keeps to itself dies with the tab in PreferencesModal.tsx:
 // each pane unmounts when another is chosen and when the modal closes
-// (`if (!open) return null`), so a half-made Clear cache, the inline What's
-// New and an open preset list never greet the next visit
+// (`if (!open) return null`), so a half-made Clear cache, a release being
+// read and an open preset list never greet the next visit
 // (aria.fm-i24e.19.50).
 func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 	const confirm = "Remove all cached audio, cover art and metadata? Active playback will restart."
@@ -818,7 +818,7 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 	}
 	quiet(t, calls, "forgetting the confirmation cleared the cache")
 
-	// About: the inline What's New.
+	// What's new: the release being read, which About's link opens.
 	showNotes := func() {
 		t.Helper()
 		handled(s, tt, func() { s.prefs().tab = "about" })
@@ -832,14 +832,14 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 		}
 	}
 	showNotes()
-	away(s, tt, "About")
-	if tt.HasText("← Back") {
-		t.Errorf("About still shows the What's New pane after leaving the tab")
+	away(s, tt, "What's new")
+	if tt.HasText("← Back") || !tt.HasText("v0.4.0") {
+		t.Errorf("What's new still shows the release after leaving the tab")
 	}
 	showNotes()
 	reopen(s, tt)
-	if tt.HasText("← Back") || !tt.HasText("What's new in v0.5.0") {
-		t.Errorf("reopened, About still shows the What's New pane")
+	if tt.HasText("← Back") || !tt.HasText("v0.4.0") {
+		t.Errorf("reopened, What's new still shows the release")
 	}
 
 	// Playback: the preset list.

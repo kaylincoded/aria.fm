@@ -209,7 +209,8 @@ $EDITOR docs/release-history.md       # the compact changelog entry, too
 
 Format and section vocabulary: `docs/releases/README.md`. Optional YAML
 front-matter carrying 3–5 bullets feeds the in-app What's New modal
-(`aria.fm-7lx1`); `scripts/release-notes.sh` strips it from the GitLab body.
+(`aria.fm-7lx1`), and its `date` is shown in the app's list of releases: set it
+to the day you tag. `scripts/release-notes.sh` strips both from the GitLab body.
 
 **Write it before cutting the tag.** `release-notes.sh` resolves its sources
 in order: the authored file, then the README changelog entry, then the literal

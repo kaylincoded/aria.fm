@@ -107,7 +107,7 @@ type Backend interface {
 	AllowSoloist() error
 	Next() error
 	Pause() error
-	PendingWhatsNew() *whatsnew.Notes
+	PendingWhatsNew() []*whatsnew.Notes
 	Play(req types.PlayRequest) error
 	PlayOn(deviceID string) error
 	PlayFromLibrary(trackURI string) error
@@ -192,6 +192,7 @@ type Backend interface {
 	// sending it.
 	GatherReport(logPath string) app.ReportAttachments
 	SendReport(ctx context.Context, r report.Report) (report.Receipt, error)
+	WhatsNewHistory() []*whatsnew.Notes
 }
 
 var _ Backend = (*app.App)(nil)

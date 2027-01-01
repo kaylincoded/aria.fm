@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"aria.fm/internal/settings"
@@ -60,8 +61,8 @@ func TestPendingWhatsNewAfterUpdate(t *testing.T) {
 	if n == nil {
 		t.Fatal("PendingWhatsNew after update = nil; want v0.6.4 notes")
 	}
-	if n.Version != "v0.6.4" || len(n.Bullets) == 0 {
-		t.Errorf("notes = %+v; want v0.6.4 with bullets", n)
+	if len(n) != 1 || n[0].Version != "v0.6.4" || len(n[0].Bullets) == 0 {
+		t.Errorf("notes = %+v; want v0.6.4's alone, with bullets", n)
 	}
 
 	// Dismiss writes through: the next launch does not re-show.
@@ -110,5 +111,50 @@ func TestSetWhatsNewAutoShowPersists(t *testing.T) {
 	}
 	if a.settings.Get().Update.WhatsNewAutoShow {
 		t.Error("WhatsNewAutoShow = true after SetWhatsNewAutoShow(false)")
+	}
+}
+
+// An update that passes over releases shows theirs too (aria.fm-obkg):
+// going from 0.11.0 to 0.12.1 used to say nothing of 0.12.0's podcasts.
+func TestPendingWhatsNewCoversReleasesPassedOver(t *testing.T) {
+	withVersion(t, "v0.12.1")
+	dir := t.TempDir()
+	seedSettings(t, dir, `{"update":{"auto_check":true,"whats_new_auto_show":true,"last_seen_version":"v0.11.0"}}`)
+	a := newWhatsNewApp(t, dir)
+
+	n := a.PendingWhatsNew()
+	if n == nil {
+		t.Fatal("PendingWhatsNew = nil")
+	}
+	var got []string
+	for _, r := range n {
+		got = append(got, r.Version)
+	}
+	if want := []string{"v0.12.1", "v0.12.0"}; !slices.Equal(got, want) {
+		t.Errorf("pending %q; want %q", got, want)
+	}
+	if err := a.DismissWhatsNew(); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.PendingWhatsNew(); n != nil {
+		t.Errorf("after dismissing, %+v is pending", n)
+	}
+}
+
+// Nothing is recorded as seen while the modal is off, so turning it on
+// would open the next launch on every release since. It starts from now.
+func TestTurningWhatsNewOnStartsFromThisVersion(t *testing.T) {
+	withVersion(t, "v0.12.1")
+	dir := t.TempDir()
+	seedSettings(t, dir, `{"update":{"auto_check":true,"whats_new_auto_show":false,"last_seen_version":"v0.6.4"}}`)
+	a := newWhatsNewApp(t, dir)
+	if err := a.SetWhatsNewAutoShow(true); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.PendingWhatsNew(); n != nil {
+		t.Errorf("turned on, %d releases are pending; want none until the next update", len(n))
+	}
+	if got := len(a.WhatsNewHistory()); got < 20 {
+		t.Errorf("the history has %d releases", got)
 	}
 }

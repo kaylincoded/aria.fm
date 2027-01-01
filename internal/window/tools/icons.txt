@@ -53,6 +53,7 @@ skip-back
 skip-forward
 sliders
 smartphone
+sparkles
 speaker
 trash-2
 tv

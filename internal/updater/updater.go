@@ -414,6 +414,10 @@ func pickRelease(rels []gitlabRelease, current semver, ch Channel) (gitlabReleas
 	return best, found && compareSemver(bestV, current) > 0
 }
 
+// CompareVersions orders two version strings as compareSemver does: negative
+// when a is the older, 0 when they are the same version.
+func CompareVersions(a, b string) int { return compareSemver(parseSemver(a), parseSemver(b)) }
+
 // compareSemver is a total order on versions, for choosing the highest: by
 // triple, then a release above its own pre-releases, then pre-releases by
 // their suffixes, numbers within them compared as numbers (rc2 < rc10).

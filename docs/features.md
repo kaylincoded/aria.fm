@@ -39,7 +39,7 @@ Everything aria.fm does, in detail. The short version is the [README](../README.
 - Nineteen themes under Preferences ▸ Appearance; 10-band equalizer and volume normalization under Playback
 - Offline audio cache and cover-art cache, both capped, both reported and clearable from Preferences
 - Linux MPRIS (media keys, lockscreen, desktop volume); macOS Now Playing widget and media keys
-- Queue panel; a What's New summary after each update, always reachable from Preferences
+- Queue panel; a What's New summary after each update, and every release's in Preferences ▸ What's new
 - Self-update on AppImage, Windows and macOS; package-manager installs update through their package manager
 - Stats, from a play log kept on your computer: Overview, Recents, Recap, a calendar of days, artist and genre pages, full rankings; the log can be paused, exported and pruned from Preferences ▸ History
 - A devices panel, and remote control of whichever device is playing: plays, the transport, the queue and the volume go to it

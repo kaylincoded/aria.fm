@@ -7,7 +7,7 @@ import (
 const mediaControlsTitle = "Show in the system's media controls"
 
 // General's switch over the system's media controls: the frame's words,
-// on as the settings come, under What's New and over the hotkey hints.
+// on as the settings come, under the update channel and over the hotkey hints.
 func TestGeneralHasTheMediaControlsSwitch(t *testing.T) {
 	s, tt, calls := openPrefs(t, 1280, 800)
 	for _, want := range []string{
@@ -19,8 +19,8 @@ func TestGeneralHasTheMediaControlsSwitch(t *testing.T) {
 		}
 	}
 	row := place(t, tt, mediaControlsTitle)
-	if above, below := place(t, tt, "Show What's New after updates"), place(t, tt, "Hotkey hints"); row.Y <= above.Y || row.Y >= below.Y {
-		t.Errorf("the row is at %v, What's New at %v and the hotkey hints at %v", row.Y, above.Y, below.Y)
+	if above, below := place(t, tt, "Update channel"), place(t, tt, "Hotkey hints"); row.Y <= above.Y || row.Y >= below.Y {
+		t.Errorf("the row is at %v, the update channel at %v and the hotkey hints at %v", row.Y, above.Y, below.Y)
 	}
 	if !s.prefs().settings.UI.MediaControls {
 		t.Fatal("the switch comes off")
@@ -70,7 +70,7 @@ func TestTheMediaControlsSwitchRollsBack(t *testing.T) {
 // drawn; the rows that are there stand as they do without it.
 func TestNoMediaControlsSwitchWithoutABridge(t *testing.T) {
 	_, with, _ := openPrefs(t, 1280, 800)
-	gap := place(t, with, "Hotkey hints").Y - place(t, with, "Show What's New after updates").Y
+	gap := place(t, with, "Hotkey hints").Y - place(t, with, "Update channel").Y
 
 	f := newFixture()
 	f.noMediaControls = true
@@ -81,8 +81,8 @@ func TestNoMediaControlsSwitchWithoutABridge(t *testing.T) {
 	if tt.HasText(mediaControlsTitle) {
 		t.Error("a switch over a bridge that is not there")
 	}
-	bare := place(t, tt, "Hotkey hints").Y - place(t, tt, "Show What's New after updates").Y
+	bare := place(t, tt, "Hotkey hints").Y - place(t, tt, "Update channel").Y
 	if bare >= gap {
-		t.Errorf("without the row the hotkey hints are %v under What's New, with it %v", bare, gap)
+		t.Errorf("without the row the hotkey hints are %v under the update channel, with it %v", bare, gap)
 	}
 }
