@@ -217,33 +217,24 @@ func (s *Shell) setCoverColor(on bool) {
 // glowFill is the lyrics view's ground under a cover: the accent-steeped
 // glow behind the lines being sung, settling to the ground at the edges.
 // Nothing at all without a cover, so the window's ground shows as before.
+// What it fills calls evenly with the same stops.
 func (s *Shell) glowFill() style.Attr {
-	k := &s.k
 	return s.themed(func() style.Attr {
-		if k.Glow == k.Background {
-			return style.Background(style.Transparent)
+		if w := s.glowStops(); !w.flat() {
+			return w.fill()
 		}
-		return ui.GradientFill(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.45}, Oklab: true, Stops: []ui.GradientStop{
-			{Color: k.Glow, At: 0}, {Color: k.Wash, At: 0.6}, {Color: k.Background, At: 1},
-		}})
+		return style.Background(style.Transparent)
 	})
 }
 
 // groundFill is the window's ground: the background, washing down to the
-// wash's color when the cover tints it, flat when it does not.
+// wash's color when the cover tints it, flat when it does not. What it
+// fills calls evenly with the same stops.
 func (s *Shell) groundFill() style.Attr {
-	k := &s.k
 	return s.themed(func() style.Attr {
-		if k.Wash == k.Background {
-			return style.Background(k.Background)
+		if w := s.groundStops(); !w.flat() {
+			return w.fill()
 		}
-		// Flat through the top band, where the pinned headers stand on
-		// the plain background, so no header shows a seam against what
-		// scrolls under it.
-		// Stops, not Start: MyGo's two-color gradient jumped at its Start
-		// in the frames the tests draw.
-		return ui.GradientFill(ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
-			{Color: k.Background, At: 0}, {Color: k.Background, At: coverWashStart}, {Color: k.Wash, At: 1},
-		}})
+		return style.Background(s.k.Background)
 	})
 }
