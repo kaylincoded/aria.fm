@@ -31,7 +31,7 @@ func (s *Shell) sidebar(rail func() bool, drawer bool) {
 
 // sidebarRows is what the sidebar's three rows and its whole footer take
 // below the brand band.
-const sidebarRows = 252
+const sidebarRows = 240
 
 // roomForDiagnostics is whether the sidebar is tall enough for the footer's
 // readouts below every row. Shorter, they go first: the rows, Sign out and
@@ -69,7 +69,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 				s.navOpen = false
 			}))
 		case rail:
-			b := ui.ButtonBase().Key("expand").Style(style.Width(32), style.Height(32), style.Radius(roundMD),
+			b := ui.ButtonBase().Key("expand").Style(style.MarginLeft(1), style.Width(32), style.Height(32), style.Radius(roundMD),
 				s.chromeFill(nil, func() style.Color { return s.frameFill(k.Secondary, 0.55) })).Label("Expand sidebar")
 			s.tip(b, "Expand sidebar", true)
 			b.OnClick(s.act(func() {
@@ -115,8 +115,11 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 	// In a short window the rows scroll rather than run under the footer
 	// (aria.fm-305e).
 	nav := ui.ScrollView().Key("nav").Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Padding(12, 0, 12, 0), style.Gap(2))
+	// The rail is 55 wide inside its border, so what is centered in that sits
+	// on a half pixel. Centered on the whole 56 its glyphs are on whole ones,
+	// and the rows' are where they are with their labels (aria.fm-c9rw).
 	if rail {
-		nav.Style(style.PaddingX(6))
+		nav.Style(style.PaddingLeft(6), style.PaddingRight(5))
 	} else {
 		nav.Style(style.PaddingX(8))
 	}
@@ -148,7 +151,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 
 	foot := ui.Column().Style(style.NoShrink(true), style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(s.frameRule)), style.BorderWidth(1, 0, 0, 0))
 	if rail {
-		foot.Style(style.PaddingX(8), style.Align(style.Center))
+		foot.Style(style.PaddingLeft(9), style.PaddingRight(8), style.Align(style.Center))
 	} else {
 		foot.Style(style.PaddingX(16))
 	}
@@ -321,12 +324,15 @@ func (s *Shell) navRow(label, glyph string, caps shortcutID, rail bool, active, 
 	k := &s.k
 	signedIn := s.when(func() bool { return s.acct.signedIn })
 	// text-sm is the button's, so the key caps in it take its line too.
-	b := textSM.on(ui.ButtonBase().Key("nav-"+label)).Style(style.Padding(6, 0, 6, 0), style.Radius(rounded)).Label(label).
+	b := textSM.on(ui.ButtonBase().Key("nav-" + label)).Style(style.Radius(rounded)).Label(label).
 		Disabled(func() bool { return !signedIn() }).Group()
 	if rail {
-		s.tip(b.Style(style.PaddingX(8)), label, true)
+		s.tip(b.Style(style.Padding(6, 8, 6, 8)), label, true)
 	} else {
-		b.Style(style.PaddingX(12))
+		// A label's line is 4 taller than the glyph, so less padding makes
+		// the row the rail's height: toggling the sidebar moves no glyph
+		// (aria.fm-c9rw).
+		b.Style(style.Padding(4, 12, 4, 12))
 	}
 	b.Style(style.Dynamic(bind(s, func() style.Attr {
 		if active() {

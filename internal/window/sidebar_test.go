@@ -1,7 +1,10 @@
 package window
 
 import (
+	"bytes"
+	"image"
 	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"testing"
@@ -413,4 +416,62 @@ func pageWidthAt(s *Shell, w float32) float32 {
 	defer func(was float32) { s.winW = was }(s.winW)
 	s.winW = w
 	return s.pageWidth()
+}
+
+// The rows are as tall with their labels as in the rail, so no glyph moves
+// up or down when the sidebar is toggled (aria.fm-c9rw).
+func TestTogglingTheSidebarMovesNoRow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	at := func(mode string) (rows [3]ui.Rect) {
+		edit(s, tt, func() { s.sidebarMode = mode })
+		arrive(tt)
+		shot(t, tt, "sidebar-rows-"+mode)
+		for i, label := range []string{"Library", "Search", "Stats"} {
+			rows[i] = place(t, tt, label)
+		}
+		return rows
+	}
+	rail, labeled := at("rail"), at("expanded")
+	for i := range rail {
+		if rail[i].Y != labeled[i].Y || rail[i].H != labeled[i].H {
+			t.Errorf("row %d is at %+v in the rail and %+v with its label", i, rail[i], labeled[i])
+		}
+	}
+	if d := labeled[1].Y - labeled[0].Y; d != 30 {
+		t.Errorf("the rows are %v apart, want 30", d)
+	}
+}
+
+// Nor does one move sideways: a resting glyph is drawn the same, pixel for
+// pixel, in the rail and beside its label, at every scale a display has. Half
+// a pixel between them was seen as a step to the right (aria.fm-c9rw).
+func TestTogglingTheSidebarMovesNoGlyph(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5, 2} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		tt.SetScale(scale)
+		// The glyphs of Search and Stats, which are not the page shown.
+		glyphs := func(mode string) *image.RGBA {
+			edit(s, tt, func() { s.sidebarMode = mode })
+			arrive(tt)
+			search, stats := place(t, tt, "Search"), place(t, tt, "Stats")
+			px := func(v float32) int { return int(v * scale) }
+			out := image.NewRGBA(image.Rect(0, 0, px(28), px(stats.Y+stats.H-search.Y)))
+			draw.Draw(out, out.Bounds(), tt.Image(), image.Pt(px(14), px(search.Y)), draw.Src)
+			return out
+		}
+		rail, labeled := glyphs("rail"), glyphs("expanded")
+		if !bytes.Equal(rail.Pix, labeled.Pix) {
+			t.Errorf("at %vx the glyphs are not drawn in the same place", scale)
+		}
+		if blank := image.NewUniform(rail.At(0, 0)); func() bool {
+			for i := 0; i < len(rail.Pix); i += 4 {
+				if r, _, _, _ := blank.RGBA(); rail.Pix[i] != uint8(r>>8) {
+					return false
+				}
+			}
+			return true
+		}() {
+			t.Fatalf("at %vx there is no glyph where the test looks", scale)
+		}
+	}
 }
