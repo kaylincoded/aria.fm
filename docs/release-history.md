@@ -3,6 +3,10 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.12.6 — Now playing waits for the music
+
+The Now playing panel no longer opens by itself when aria.fm starts, with nothing playing and nothing to show. It opens from its button, or when a song starts if that's turned on in Preferences.
+
 ## 0.12.5 — color from the cover, and aria.fm in light
 
 The window takes its colors from the artwork of what's playing, in aria.fm's own themes, and fades from one song's to the next. aria.fm has a light theme of its own. The songs you've queued can be reordered, removed and cleared. Songs played before start sooner, and a fast run of skips shows each song at once without loading every one. Preferences ▸ What's new lists every release's notes, and What's New covers the versions an update skips. `-profile NAME` runs a second, separate aria.fm with its own account. On Linux, Soloist's setup gets past the ufw firewall and the player bar fits in small tiles. Also: the player bar names the song you hear and its clock waits for the sound, and lyrics that fail to load are tried again.
