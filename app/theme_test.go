@@ -13,6 +13,7 @@ import (
 func TestSetThemeAcceptsShapeNotSlug(t *testing.T) {
 	ok := []string{
 		"aria",
+		"aria-light",
 		"omarchy",
 		"builtin:catppuccin-mocha",
 		"builtin:nord",
@@ -77,5 +78,32 @@ func TestDefaultThemeIsTheNativePalette(t *testing.T) {
 	// are opt-in; nobody gets a theme they did not choose.
 	if got := settings.Defaults().UI.Theme; got != "aria" {
 		t.Errorf("default UI.Theme = %q, want aria", got)
+	}
+}
+
+// aria.fm-kw5t.1: color from the cover is on for everyone who has not
+// turned it off, settings files written before it included, and the switch
+// is kept.
+func TestCoverColorIsOnUntilTurnedOff(t *testing.T) {
+	if settings.Defaults().UI.CoverColorOff {
+		t.Error("color from the cover is off by default")
+	}
+	dir := t.TempDir()
+	store, err := settings.NewStore(dir)
+	if err != nil {
+		t.Fatalf("open settings: %v", err)
+	}
+	a := &App{settings: store}
+	if err := a.SetCoverColor(false); err != nil {
+		t.Fatalf("SetCoverColor: %v", err)
+	}
+	if !store.Get().UI.CoverColorOff {
+		t.Error("turned off, the setting reads on")
+	}
+	if err := a.SetCoverColor(true); err != nil {
+		t.Fatalf("SetCoverColor: %v", err)
+	}
+	if store.Get().UI.CoverColorOff {
+		t.Error("turned on again, the setting reads off")
 	}
 }

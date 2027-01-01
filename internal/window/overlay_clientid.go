@@ -348,7 +348,7 @@ func (s *Shell) clientIDOverlay() {
 			s.modalKeys(modal)
 			modal.Children(func() {
 				scrim := ui.ButtonBase().Key("client-id-scrim").Style(fill).Label("Close Client ID setup").TabStop(false)
-				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				backdropBlur(scrim, 8, s.modalScrim(0.75), 0)
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(s.closeClientID))
 				s.body(ui.Row()).Key("client-id-center").Style(fill, style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
 					keepsPresses(ui.Column().Key("client-id")).Label("Set up a Client ID").Style(

@@ -4,6 +4,7 @@
 package settings
 
 import (
+	"aria.fm/internal/profile"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -22,8 +23,9 @@ import (
 const DefaultAudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
 
 // dirName is the subdir under os.UserConfigDir() that holds the settings
-// file. Distinct from the cache dir (under UserCacheDir).
-const dirName = "aria.fm"
+// file. Distinct from the cache dir (under UserCacheDir). Each profile has
+// its own (aria.fm-lvd1).
+func dirName() string { return profile.ID() }
 
 // DefaultVolumePercent is the local-playback volume applied when no
 // settings.json exists yet. The cloud-side volume is pinned to max, so local
@@ -84,11 +86,16 @@ type HistorySettings struct {
 //     plays them, so older files need no migration and nothing changes
 //     for anyone who has not asked (aria.fm-0hrx.14). This is aria.fm's
 //     own switch, apart from the account's.
+//
+//   - Crossfade: seconds one song fades into the next, 0 (the zero value,
+//     so older files need no migration) for not at all, at most 12
+//     (aria.fm-0hrx.12).
 type PlaybackSettings struct {
 	Autoplay      string `json:"autoplay"`
 	Normalisation string `json:"normalisation"`
 	ExplicitOff   bool   `json:"explicit_off,omitempty"`
 	VolumeLevel   string `json:"volume_level,omitempty"`
+	Crossfade     int    `json:"crossfade,omitempty"`
 	// Soloist plays through the service's own player, for an account that
 	// is refused audio here (aria.fm-hlxw).
 	Soloist bool `json:"soloist,omitempty"`
@@ -105,12 +112,18 @@ type PlaybackSettings struct {
 type UISettings struct {
 	HotkeyHints string `json:"hotkey_hints"`
 	// Theme is the selected palette (Preferences > Appearance, aria.fm-dxxs).
-	// One self-describing string: "aria" for the native palette, "omarchy" to
-	// follow the desktop, or "builtin:<slug>" / "custom:<slug>". The catalog
+	// One self-describing string: "aria" for the native palette,
+	// "aria-light" for its light counterpart, "omarchy" to follow the desktop, or "builtin:<slug>" / "custom:<slug>". The catalog
 	// lives in the UI, so this validates the SHAPE and not the slug;
 	// rejecting an unknown name would make the file unloadable after a
 	// downgrade.
 	Theme string `json:"theme"`
+	// CoverColorOff turns off color from the cover (Preferences >
+	// Appearance, aria.fm-kw5t.1): the window then wears the theme's own
+	// ground and accent whatever plays, as every theme but aria.fm's own two
+	// does either way (aria.fm-kw5t.7). Stored as the opt-out so an absent
+	// key, every file written before it, is on.
+	CoverColorOff bool `json:"cover_color_off,omitempty"`
 	// MediaControls is whether the app shows in the system's media
 	// controls and answers its media keys (Preferences > General,
 	// aria.fm-0hrx.22). On unless switched off: false is a real setting,
@@ -279,7 +292,7 @@ func Open(configDir string) *Store {
 			s.recovery = &Recovery{Err: err, Unsaved: true}
 			return s
 		}
-		configDir = filepath.Join(base, dirName)
+		configDir = filepath.Join(base, dirName())
 	}
 	s.path = filepath.Join(configDir, "settings.json")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
@@ -366,7 +379,7 @@ func NewStore(configDir string) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("settings: resolve config dir: %w", err)
 		}
-		configDir = filepath.Join(base, dirName)
+		configDir = filepath.Join(base, dirName())
 	}
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return nil, fmt.Errorf("settings: create config dir %q: %w", configDir, err)

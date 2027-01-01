@@ -267,14 +267,15 @@ func (a *App) SetWhatsNewAutoShow(on bool) error {
 	})
 }
 
-// themeRef matches the shape of a ui.theme value: "aria", "omarchy", or a
+// themeRef matches the shape of a ui.theme value: "aria", "aria-light", "omarchy", or a
 // provider-qualified slug. Deliberately shape-only — see settings.UISettings.
-var themeRef = regexp.MustCompile(`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`)
+var themeRef = regexp.MustCompile(`^(?:aria|aria-light|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`)
 
 // SetTheme persists the selected palette (Preferences ▸ Appearance,
 // aria.fm-dxxs).
 //
-// "aria" is the native palette and the default on every platform; "omarchy"
+// "aria" is the native palette and the default on every platform and
+// "aria-light" its light counterpart (aria.fm-kw5t.7); "omarchy"
 // follows the desktop and only appears in the list on Linux when a theme is
 // detected; "builtin:<slug>" and "custom:<slug>" name a shipped or
 // user-authored theme.
@@ -288,5 +289,13 @@ func (a *App) SetTheme(ref string) error {
 	}
 	return a.updateSettings(func(s *settings.Settings) {
 		s.UI.Theme = ref
+	})
+}
+
+// SetCoverColor turns color from the cover on or off (aria.fm-kw5t.1). It is
+// kept whatever theme is in use, though only aria.fm's own two wear it.
+func (a *App) SetCoverColor(on bool) error {
+	return a.updateSettings(func(s *settings.Settings) {
+		s.UI.CoverColorOff = !on
 	})
 }

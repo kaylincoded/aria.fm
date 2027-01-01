@@ -37,7 +37,7 @@ func genresNow(t *testing.T, s *Shell, tt *ui.Tester, f *fixture) history.Genres
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _, _, _ := s.statsView.ranges(time.Now())
+	cur, _, _, _ := s.statsView.ranges(testDay())
 	g, err := log.Genres(history.GenresQuery{Filter: cur.Filter(), By: s.statsView.by, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
@@ -52,10 +52,10 @@ func genreNow(t *testing.T, s *Shell, tt *ui.Tester, f *fixture, genre string) h
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _, _, _ := s.statsView.ranges(time.Now())
+	cur, _, _, _ := s.statsView.ranges(testDay())
 	g, err := log.Genre(history.GenreQuery{
 		Genre: genre, Range: cur, By: s.statsView.by, Artists: statsCards, Tracks: statsTopTracks,
-		Now: time.Now(), Loc: time.Now().Location(),
+		Now: testDay(), Loc: testDay().Location(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +273,7 @@ func TestGenresStillBeingGathered(t *testing.T) {
 	}
 	for _, track := range fixtureListened {
 		for _, a := range track.Artists {
-			if err := log.SetArtistGenres(a.URI, fixtureGenres[a.Name], time.Now()); err != nil {
+			if err := log.SetArtistGenres(a.URI, fixtureGenres[a.Name], testDay()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -459,7 +459,7 @@ func TestAGenresMonths(t *testing.T) {
 	for i := range counts {
 		counts[i] = page.Months[i].Count
 	}
-	now := time.Now()
+	now := testDay()
 	most := time.Date(now.Year(), now.Month()-time.Month(history.GenreMonths-1-statsPeak(counts)), 1, 12, 0, 0, 0, now.Location())
 	title := "Each month · most in " + most.Month().String()
 	card := titled(t, tt, "Each month")
@@ -489,7 +489,7 @@ func TestAGenresMonths(t *testing.T) {
 	// and a month to show.
 	s, tt, _ = newTestShell(t, 1280, 900, false)
 	f = s.b.(*fixture)
-	then := time.Now().AddDate(0, 0, -60)
+	then := testDay().AddDate(0, 0, -60)
 	f.stats.plays = func(time.Time) []history.Play {
 		track := &fixtureListened[1]
 		return []history.Play{{
@@ -535,7 +535,7 @@ func TestAGenresPageIsReadAgainOnEachVisit(t *testing.T) {
 		t.Fatalf("%s is not djent", track.Artists[0].Name)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: testDay().Add(-time.Minute).UnixMilli(),
 		TrackRef: track.URI, TrackName: track.Name, Artists: []history.Artist{{Ref: track.Artists[0].URI, Name: track.Artists[0].Name}},
 	}); err != nil || !added {
 		t.Fatalf("one more play: %v, %v", added, err)
@@ -732,7 +732,7 @@ func TestAGenresPageIsInThePagesOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: long, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: long, PlayedAtMs: testDay().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)
@@ -802,13 +802,13 @@ func TestTheOverviewsGenresAreInThePagesOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := log.Genre(history.GenreQuery{Genre: "ambient", Artists: 1, Now: time.Now(), Loc: time.Now().Location()})
+	page, err := log.Genre(history.GenreQuery{Genre: "ambient", Artists: 1, Now: testDay(), Loc: testDay().Location()})
 	if err != nil || len(page.Artists) == 0 {
 		t.Fatalf("nobody is filed under ambient: %+v, %v", page, err)
 	}
 	artist := page.Artists[0]
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 900 * 3_600_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 900 * 3_600_000, PlayedAtMs: testDay().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)

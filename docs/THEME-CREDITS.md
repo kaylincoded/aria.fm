@@ -89,12 +89,62 @@ trust. Every upstream is MIT, or the MIT/X11 wording of it.
 - **Anchors read from:** atom/one-dark-syntax styles/colors.less — @syntax-bg hsl(220,13%,18%), @mono-1 hsl(220,14%,71%)
 - **Values:** background `#282c34`, foreground `#abb2bf`, accent `#61afef`
 
+### Catppuccin Latte
+
+- **Upstream:** `catppuccin/catppuccin`
+- **License:** MIT
+- **Anchors read from:** catppuccin/palette palette.json — latte base, text, blue
+- **Values:** background `#eff1f5`, foreground `#4c4f69`, accent `#1e66f5`
+
+### Tokyo Night Light
+
+- **Upstream:** `tokyo-night/tokyo-night-vscode-theme`
+- **License:** MIT
+- **Anchors read from:** tokyo-night/tokyo-night-vscode-theme themes/tokyo-night-light-color-theme.json — editor.background, editor.foreground, textLink.foreground
+- **Values:** background `#e6e7ed`, foreground `#343b59`, accent `#2959aa`
+- **Note:** Upstream names it Tokyo Night Light; the folke port's Day variant is Apache-2.0, not MIT.
+
+### Gruvbox Light
+
+- **Upstream:** `morhetz/gruvbox`
+- **License:** MIT/X11
+- **Anchors read from:** morhetz/gruvbox colors/gruvbox.vim — light0 (medium), dark1, faded_blue
+- **Values:** background `#fbf1c7`, foreground `#3c3836`, accent `#076678`
+
+### Rosé Pine Dawn
+
+- **Upstream:** `rose-pine/neovim`
+- **License:** MIT
+- **Anchors read from:** rose-pine/neovim lua/rose-pine/palette.lua — dawn base, text, foam
+- **Values:** background `#faf4ed`, foreground `#464261`, accent `#56949f`
+
+### Everforest Light
+
+- **Upstream:** `sainnhe/everforest`
+- **License:** MIT
+- **Anchors read from:** sainnhe/everforest autoload/everforest.vim — light palette, hard bg0, fg, blue
+- **Values:** background `#fffbef`, foreground `#5c6a72`, accent `#3a94c5`
+- **Note:** The hard contrast's ground, not the medium one: medium's bg0 is #fdf6e3, Solarized Light's base3 exactly, and the two tiles would be twins. The light fg is the same for all three contrasts.
+
+### Solarized Light
+
+- **Upstream:** `altercation/solarized`
+- **License:** MIT
+- **Anchors read from:** altercation/solarized README — base3, base01, blue
+- **Values:** background `#fdf6e3`, foreground `#586e75`, accent `#268bd2`
+- **Note:** base01, not base00, for the same reason as the dark variant's base1: base00 (#657b83) on base3 does not clear AA against aria.fm's card. base01 is Solarized's own emphasized-content color on a light ground.
+
+### One Light
+
+- **Upstream:** `atom/one-light-syntax`
+- **License:** MIT
+- **Anchors read from:** atom/atom packages/one-light-syntax/styles/colors.less — @syntax-bg hsl(230,1%,98%), @mono-1 hsl(230,8%,24%), @hue-2 hsl(221,87%,60%)
+- **Values:** background `#fafafa`, foreground `#383a42`, accent `#4078f2`
+
 ## Not shipped, and why
 
 - **Monokai** — the classic palette is unencumbered, but the name carries the
   Monokai Pro trademark.
-- **Light variants** — seven of the ten have official light siblings under the
-  same license (Catppuccin Latte, Solarized Light, Rosé Pine Dawn, Everforest
-  Light, One Light, Tokyo Night Day, Gruvbox Light). They wait on light mode
-  proper (aria.fm-4vgw). Nord, Dracula and Kanagawa have no official light
-  variant, and aria.fm does not invent one.
+- **Light variants of Nord, Dracula and Kanagawa** — they have no official
+  light sibling, and aria.fm does not invent one. The other seven ship theirs
+  (aria.fm-4nmh).

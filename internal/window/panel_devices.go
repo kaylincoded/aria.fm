@@ -183,7 +183,7 @@ func (s *Shell) devicesOpened() {
 	})
 	s.sidePanel("devices-panel", func() {
 		ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center),
-			style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			style.BorderColor(s.color(s.frameRule)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Icon(icon("monitor-speaker")).Style(style.FontSize(14), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 				textSM.on(ui.Text("Devices")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
@@ -208,7 +208,7 @@ func (s *Shell) devicesOpened() {
 						"Couldn't load your devices", formatError(err, "Could not load devices"), func() {
 							ui.ButtonBase().Key("retry").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull),
 								s.themed(func() style.Attr {
-									return style.Of(style.Background(k.Secondary), style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.8))))
+									return style.Of(style.Background(s.frameFill(k.Secondary, 1)), style.Hover(style.Background(s.frameFill(theme.WithAlpha(k.Secondary, 0.8), 0.7))))
 								})).Label("Try again").
 								OnClick(s.act(func() {
 									s.forget(devicesKey)
@@ -330,7 +330,9 @@ func (s *Shell) deviceRow(st *devicesPanel, d *types.Device, here string, on boo
 	}
 	id := d.ID
 	ui.ButtonBase().Key("device-"+d.ID).Style(style.Padding(padY, padX, padY, padX), style.Gap(12), style.Radius(roundSM), style.Justify(style.Start), style.Align(style.Center),
-		s.themed(func() style.Attr { return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6))) })).Label("Play on " + name).
+		s.themed(func() style.Attr {
+			return style.Hover(style.Background(s.frameFill(theme.WithAlpha(k.Secondary, 0.6), 0.55)))
+		})).Label("Play on " + name).
 		OnClick(s.act(func() {
 			if st.moving == "" {
 				s.playOn(st, id, name)

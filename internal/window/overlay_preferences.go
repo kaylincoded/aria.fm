@@ -190,7 +190,7 @@ func (s *Shell) preferences() {
 				// (aria.fm-owz3).
 				scrim := ui.ButtonBase().Key("prefs-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
 					Label("Close preferences").TabStop(false) // the pointer's; Escape is the keyboard's
-				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				backdropBlur(scrim, 8, s.modalScrim(0.75), 0)
 				scrim.OnClick(s.act(s.closePreferences))
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
 					// Escape closes the preset listbox before the modal, as the
@@ -957,6 +957,12 @@ func (s *Shell) displayScaleRow() {
 
 func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd func() bool) {
 	c := ui.Current()
+	s.stepButton(key, glyph, label, atEnd, func() { s.zoomStep(direction, c.Now()) })
+}
+
+// stepButton is one end of a stepper (display scale, crossfade): a glyph
+// that steps the value, dimmed and taking no press at the end of its range.
+func (s *Shell) stepButton(key, glyph, label string, atEnd func() bool, step func()) {
 	k := &s.k
 	disabled := s.when(atEnd)
 	// px-2 py-1 around `.press`, which stands on the baseline of the
@@ -967,7 +973,7 @@ func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd fu
 	b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
 	b.OnClick(s.act(func() {
 		if !atEnd() {
-			s.zoomStep(direction, c.Now())
+			step()
 		}
 	}))
 	b.Style(ui.LiveOpacity(func() float32 { return dim(disabled(), 0.3) })).Children(func() {
@@ -990,6 +996,7 @@ func (s *Shell) appearanceTab(p *prefs) {
 		return p.settings.UI.Theme
 	}
 	ui.Column().Style(style.Gap(16)).Children(func() {
+		s.coverColorRow(p)
 		ui.Column().Children(func() {
 			textSM.on(ui.Text("Theme")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 			textXS.on(ui.Text("Pick the vibe that matches your personality (or desktop theme).")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
@@ -1024,7 +1031,7 @@ func (s *Shell) appearanceTab(p *prefs) {
 func (s *Shell) themeTile(p *prefs, choice themeChoice, active func() bool) {
 	k := &s.k
 	on := s.when(active)
-	b := ui.ButtonBase().Key("theme-" + choice.ref).Label(choice.name).Group()
+	b := ui.ButtonBase().Key("theme-" + choice.ref).Label(choice.label()).Group()
 	b.OnClick(s.act(func() {
 		s.chooseTheme(p, choice.ref)
 	}))

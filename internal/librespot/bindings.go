@@ -42,7 +42,12 @@ const (
 	// EventAccountRefused: this account is given no audio keys, so the
 	// player stopped (ffi >= 0.1.16, aria.fm-c7r6).
 	EventAccountRefused = 17
-	EventError          = 99
+	// Audio keys kept between sessions (ffi feat/remember-keys,
+	// aria.fm-dpa4.9). EventKeyLearned carries a key in hex: it is handled
+	// before anything is logged or emitted (app/audio_keys.go).
+	EventKeyLearned   = 18
+	EventKeyForgotten = 19
+	EventError        = 99
 )
 
 // FFI return codes. Match LRS_OK + LRS_ERR_* on the Rust side.
@@ -90,6 +95,9 @@ type raw struct {
 	loadTracks func(uris string, startIndex int32, positionMs uint32) int32
 	getLyrics  func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	authedGet  func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (aria.fm-q0ea): any method, the answer's status, body and
+	// Retry-After kept whatever the status.
+	authedRequest func(method, url, headers string, body unsafe.Pointer, bodyLen uint64, outBuf unsafe.Pointer, outCap uint64, outLen, outStatus, outRetryAfter unsafe.Pointer) int32
 	// Optional (ffi >= 0.1.16, aria.fm-c7r6): comma-separated track URIs.
 	checkPlayback      func(uris string) int32
 	playerCommand      func(device, command string) int32
@@ -98,6 +106,15 @@ type raw struct {
 	// out a refused audio key, 0 otherwise, or an error code.
 	audioKeyBackingOff func() int32
 	upcomingTracks     func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// Optional (aria.fm-dpa4.9): hands over kept audio keys.
+	rememberKeys func(keys unsafe.Pointer, n uint64) int32
+	// Optional (aria.fm-0hrx.9): the hand-queued tracks, one uid<TAB>uri a
+	// line, and setting them, a uid or a uri a line.
+	queuedTracks func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	setQueue     func(entries string) int32
+	// registerPCMMarks is optional: where in the samples a track starts,
+	// ends or jumps (aria.fm-0hrx.12).
+	registerPCMMarks func(uintptr)
 }
 
 func bind(handle uintptr) *raw {
@@ -151,6 +168,16 @@ func bind(handle uintptr) *raw {
 	optionalBind(&r.audioKeyBackingOff, handle, "lrs_audio_key_backing_off")
 	// ffi >= 0.1.21: the tracks the player has ahead (aria.fm-dpa4.13).
 	optionalBind(&r.upcomingTracks, handle, "lrs_upcoming_tracks")
+	// Kept audio keys (aria.fm-dpa4.9). Absent, every key is asked for.
+	optionalBind(&r.rememberKeys, handle, "lrs_remember_keys")
+	// Queue editing (aria.fm-0hrx.9). Absent, the queue panel says the
+	// queue cannot be changed here and draws no edit controls.
+	optionalBind(&r.queuedTracks, handle, "lrs_queued_tracks")
+	optionalBind(&r.setQueue, handle, "lrs_set_queue")
+	optionalBind(&r.registerPCMMarks, handle, "lrs_register_pcm_mark_callback")
+	// Signed requests with their status (aria.fm-q0ea). Absent, the reads
+	// that need it stay on the Web API.
+	optionalBind(&r.authedRequest, handle, "lrs_authed_request")
 	return r
 }
 

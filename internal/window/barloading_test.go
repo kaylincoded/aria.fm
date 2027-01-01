@@ -175,7 +175,7 @@ func TestALoadEndsWithItsSession(t *testing.T) {
 	if _, ok := tt.Find("Loading"); !ok {
 		t.Fatal("setup: a second into the load the play button does not read Loading")
 	}
-	edit(s, tt, func() { s.applySession(app.SessionStatePayload{State: app.SessionReconnecting}, time.Now()) })
+	edit(s, tt, func() { s.applySession(app.SessionStatePayload{State: app.SessionReconnecting}, testDay()) })
 	if s.st.loading != "" {
 		t.Errorf("with the session gone the bar still holds the load of %q", s.st.loading)
 	}

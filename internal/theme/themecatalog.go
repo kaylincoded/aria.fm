@@ -26,12 +26,23 @@ type catalogEntry struct {
 }
 
 func catalogThemeEntry(slug, name, background, foreground, accent, upstream, license, sourcedFrom, note string) catalogEntry {
+	return catalogModeEntry("dark", slug, name, background, foreground, accent, upstream, license, sourcedFrom, note)
+}
+
+// catalogLightEntry is a light built-in: one of the seven official light
+// siblings of a dark one (aria.fm-4nmh). derive walks its ramp down from
+// the ground; the validator holds it to the same floors.
+func catalogLightEntry(slug, name, background, foreground, accent, upstream, license, sourcedFrom, note string) catalogEntry {
+	return catalogModeEntry("light", slug, name, background, foreground, accent, upstream, license, sourcedFrom, note)
+}
+
+func catalogModeEntry(mode, slug, name, background, foreground, accent, upstream, license, sourcedFrom, note string) catalogEntry {
 	return catalogEntry{
 		Doc: ThemeDoc{
 			Schema:  SchemaVersion,
 			Slug:    slug,
 			Name:    name,
-			Mode:    "dark",
+			Mode:    mode,
 			Tier:    "B",
 			Source:  "builtin",
 			Anchors: ThemeAnchors{Background: background, Foreground: foreground},
@@ -78,6 +89,34 @@ var Catalog = []catalogEntry{
 	catalogThemeEntry("one-dark", "One Dark", "#282c34", "#abb2bf", "#61afef",
 		"atom/one-dark-syntax", "MIT",
 		"atom/one-dark-syntax styles/colors.less — @syntax-bg hsl(220,13%,18%), @mono-1 hsl(220,14%,71%)", ""),
+
+	// The light siblings (aria.fm-4nmh), each read from its upstream's own
+	// file. Nord, Dracula and Kanagawa have no official light variant, and
+	// aria.fm does not invent one.
+	catalogLightEntry("catppuccin-latte", "Catppuccin Latte", "#eff1f5", "#4c4f69", "#1e66f5",
+		"catppuccin/catppuccin", "MIT",
+		"catppuccin/palette palette.json — latte base, text, blue", ""),
+	catalogLightEntry("tokyo-night-light", "Tokyo Night Light", "#e6e7ed", "#343b59", "#2959aa",
+		"tokyo-night/tokyo-night-vscode-theme", "MIT",
+		"tokyo-night/tokyo-night-vscode-theme themes/tokyo-night-light-color-theme.json — editor.background, editor.foreground, textLink.foreground",
+		"Upstream names it Tokyo Night Light; the folke port's Day variant is Apache-2.0, not MIT."),
+	catalogLightEntry("gruvbox-light", "Gruvbox Light", "#fbf1c7", "#3c3836", "#076678",
+		"morhetz/gruvbox", "MIT/X11",
+		"morhetz/gruvbox colors/gruvbox.vim — light0 (medium), dark1, faded_blue", ""),
+	catalogLightEntry("rose-pine-dawn", "Rosé Pine Dawn", "#faf4ed", "#464261", "#56949f",
+		"rose-pine/neovim", "MIT",
+		"rose-pine/neovim lua/rose-pine/palette.lua — dawn base, text, foam", ""),
+	catalogLightEntry("everforest-light", "Everforest Light", "#fffbef", "#5c6a72", "#3a94c5",
+		"sainnhe/everforest", "MIT",
+		"sainnhe/everforest autoload/everforest.vim — light palette, hard bg0, fg, blue",
+		"The hard contrast's ground, not the medium one: medium's bg0 is #fdf6e3, Solarized Light's base3 exactly, and the two tiles would be twins. The light fg is the same for all three contrasts."),
+	catalogLightEntry("solarized-light", "Solarized Light", "#fdf6e3", "#586e75", "#268bd2",
+		"altercation/solarized", "MIT",
+		"altercation/solarized README — base3, base01, blue",
+		"base01, not base00, for the same reason as the dark variant's base1: base00 (#657b83) on base3 does not clear AA against aria.fm's card. base01 is Solarized's own emphasized-content color on a light ground."),
+	catalogLightEntry("one-light", "One Light", "#fafafa", "#383a42", "#4078f2",
+		"atom/one-light-syntax", "MIT",
+		"atom/atom packages/one-light-syntax/styles/colors.less — @syntax-bg hsl(230,1%,98%), @mono-1 hsl(230,8%,24%), @hue-2 hsl(221,87%,60%)", ""),
 }
 
 func CatalogBySlug(slug string) (catalogEntry, bool) {

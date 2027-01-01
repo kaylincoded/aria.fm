@@ -60,6 +60,22 @@ opt-**in**: one row in a list that only appears when detected.
 hand-tuned reference the contrast floors below were measured from. Routing it
 through the engine would let the app's own identity drift with the engine.
 
+**aria.fm in light**, stored as `aria-light` and shown in the picker as "aria.fm"
+with the LIGHT badge, is its counterpart in daylight
+(`aria.fm-kw5t.7`): `theme.AriaLightTokens`. That one is derived, from a neutral
+page a shade under white, because the light rules (cards over the page, the
+frame under it) live in the engine. Its rose is the brand's hue one notch
+deeper, the dark palette's own hover, since `#eb4763` is under 3:1 on a tinted
+light surface.
+
+### Color from the cover
+
+Only those two wear it. A cover replaces the ground's hue, so over anyone
+else's palette it erased the thing they had picked: Nord under a red cover was
+a dark red window with Nord's text. Every other theme, the desktop's and custom
+ones included, keeps all of its colors, and the switch in Preferences ▸
+Appearance is disabled and says why. The stored choice is kept.
+
 ## The brand is not themeable
 
 **`--color-primary`, `--color-primary-hover`, `--color-primary-foreground` and
@@ -292,13 +308,16 @@ Colour values are not copyrightable — these licences cover the theme *files*
 and the *names*. aria.fm hand-authors its token sets rather than vendoring
 anyone's files, so what is actually taken is a palette and a name. MIT notice
 plus attribution in `docs/THEME-CREDITS.md` is the clean posture, and it is
-ten short entries. The credits are part of the third-party notices the app
+seventeen short entries. The credits are part of the third-party notices the app
 carries, which Preferences ▸ About opens.
 
-Seven have official light siblings under the same licence, which is the light
-catalog: Catppuccin Latte, Solarized Light, Rosé Pine Dawn, Everforest Light,
-One Light, Tokyo Night Day, Gruvbox Light. Nord, Dracula and Kanagawa have no
-official light variant — do not invent one.
+Seven have official light siblings under the same licence, and they are the
+light catalog (aria.fm-4nmh): Catppuccin Latte, Solarized Light, Rosé Pine
+Dawn, Everforest Light, One Light, Tokyo Night Light (upstream's name; the
+folke port's "Day" is Apache-2.0), Gruvbox Light. Each is read from its
+upstream's own file, recorded in `docs/THEME-CREDITS.md`, and held to the same
+validator. Nord, Dracula and Kanagawa have no official light variant — do not
+invent one.
 
 ## Custom themes
 
@@ -358,9 +377,10 @@ Mechanics that matter, from reading `~/.local/share/omarchy/bin`:
 Detection is file presence **and** `runtime.GOOS == "linux"`. Every other
 platform is untouched, and the watcher runs only while `omarchy` is selected.
 
-The window is created with `BackgroundColor: "#000000"` (`window.go`) — the pre-paint flash color — so on a light theme it would flash black before first
-paint. Light mode (`aria.fm-4vgw`) has to read the resolved background at
-window create instead.
+The window is created with `BackgroundColor: windowGround(s)` (`window.go`):
+the pre-paint color is the saved theme's ground, applied before the window
+exists, so a light theme does not flash black before its first paint
+(`aria.fm-4vgw.1`).
 
 ## Proof
 

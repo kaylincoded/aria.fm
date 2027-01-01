@@ -1,8 +1,11 @@
 package platform
 
 import (
+	"aria.fm/internal/profile"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -13,6 +16,10 @@ import (
 type LaunchArgs struct {
 	// Fixture: canned data instead of the real player.
 	Fixture bool
+	// Profile is the -profile option's value; ProfileSet is whether it was
+	// given at all.
+	Profile    string
+	ProfileSet bool
 	// version and help print and exit before anything starts.
 	version, help bool
 	// Ignored are the options the app doesn't know, for the log.
@@ -28,7 +35,8 @@ type LaunchArgs struct {
 // second launch's arguments to the first instance.
 func ParseArgs(args []string) LaunchArgs {
 	var a LaunchArgs
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "--" {
 			break
 		}
@@ -38,6 +46,15 @@ func ParseArgs(args []string) LaunchArgs {
 		}
 		name = strings.TrimPrefix(name, "-")
 		name, value, hasValue := strings.Cut(name, "=")
+		if name == "profile" {
+			// The one option with a value: -profile=test or -profile test.
+			if !hasValue && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				value = args[i]
+			}
+			a.Profile, a.ProfileSet = value, true
+			continue
+		}
 		on := true
 		if hasValue {
 			v, err := strconv.ParseBool(value)
@@ -61,15 +78,32 @@ func ParseArgs(args []string) LaunchArgs {
 	return a
 }
 
+// UseProfile makes the profile the command line asks for this run's, over
+// $ARIA_PROFILE, or says why it can't be. It refuses rather than start the
+// default profile, which is another account.
+func UseProfile(a LaunchArgs) error {
+	name := os.Getenv(profile.Env)
+	if a.ProfileSet {
+		if name = a.Profile; name == "" {
+			return errors.New("-profile needs a name, as in -profile test")
+		}
+	}
+	if err := profile.Check(name); err != nil {
+		return err
+	}
+	return os.Setenv(profile.Env, name)
+}
+
 // AnswerArgs prints what --version or --help asks for and reports whether
 // that was all the launch was for.
 func AnswerArgs(a LaunchArgs, out io.Writer) bool {
 	switch {
 	case a.help:
 		_, _ = fmt.Fprintf(out, "aria.fm %s\n\nUsage: aria-fm [options]\n\n"+
-			"  --fixture   show canned data instead of the real player\n"+
-			"  --version   print the version and exit\n"+
-			"  --help      print this and exit\n\n"+
+			"  --fixture        show canned data instead of the real player\n"+
+			"  --profile NAME   run with a separate account, settings and history\n"+
+			"  --version        print the version and exit\n"+
+			"  --help           print this and exit\n\n"+
 			"Options aria.fm doesn't know are ignored.\n", app.Version())
 		return true
 	case a.version:

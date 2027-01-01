@@ -528,7 +528,7 @@ type topHit struct {
 func (s *Shell) topCard(label string, h topHit) {
 	k := &s.k
 	name, art, what, round := h.name, h.art, h.what, h.round
-	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1),
+	b := ui.ButtonBase().Key("search-top-card").Style(style.Width(style.Fill), style.Padding(20), style.Radius(rounded), style.Justify(style.Start), style.BorderWidth(1), s.raised(),
 		style.BorderColor(s.color(func() style.Color { return k.Border })), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))).Label(label + name)
 	b.OnClick(s.act(h.open))

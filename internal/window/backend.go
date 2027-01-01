@@ -103,6 +103,8 @@ type Backend interface {
 	RetrySoloist()
 	SkipSoloist() error
 	RemoveSoloist()
+	// AllowSoloist lets the network through the firewall for its setup.
+	AllowSoloist() error
 	Next() error
 	Pause() error
 	PendingWhatsNew() *whatsnew.Notes
@@ -110,6 +112,9 @@ type Backend interface {
 	PlayOn(deviceID string) error
 	PlayFromLibrary(trackURI string) error
 	PlayQueueAt(uri string) error
+	// EditQueue sets the songs the listener queued, by id or URI
+	// (panel_queue_edit.go, aria.fm-0hrx.9).
+	EditQueue(entries []string) error
 	PlayStation(seedURI string, trackURIs []string) error
 	QueueTracks(tracks []types.Track) (int, error)
 	Previous() error
@@ -127,6 +132,11 @@ type Backend interface {
 	Seek(positionMs int) error
 	SetAutoCheckUpdates(on bool) error
 	SetAutoplay(mode string) error
+	// SetCrossfade is how many seconds one song fades into the next, 0 for
+	// none; CrossfadeNote why it can't work here, "" when it can
+	// (aria.fm-0hrx.12).
+	SetCrossfade(seconds int) error
+	CrossfadeNote() string
 	SetEQ(enabled bool, preset string, gains []float64) error
 	SetHotkeyHints(mode string) error
 	// SetMonoAudio plays the mean of the two channels in both
@@ -137,6 +147,9 @@ type Backend interface {
 	SetRepeat(state string) error
 	SetShuffle(on bool) error
 	SetTheme(ref string) error
+	// SetCoverColor is whether the window takes its colors from the cover
+	// playing (aria.fm-kw5t.1).
+	SetCoverColor(on bool) error
 	// SetVolumeLevel is how loud normalization aims: "loud", "normal" or
 	// "quiet" (aria.fm-0hrx.17).
 	SetVolumeLevel(level string) error

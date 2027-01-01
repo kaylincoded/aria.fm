@@ -19,7 +19,7 @@ func statsArtistNow(t *testing.T, s *Shell, f *fixture, ref string) history.Arti
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
+	now := testDay()
 	cur, _, _, _ := s.statsView.ranges(now)
 	p, err := log.Artist(history.ArtistQuery{
 		ArtistRef: ref, Range: cur, By: s.statsView.by, Tracks: statsTopTracks, Albums: statsCards,
@@ -38,7 +38,7 @@ func statsTopArtist(t *testing.T, s *Shell, f *fixture) history.TopItem {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur, _, _, _ := s.statsView.ranges(time.Now())
+	cur, _, _, _ := s.statsView.ranges(testDay())
 	top, err := log.TopArtists(cur.Filter(), s.statsView.by, 1, 0)
 	if err != nil || len(top) == 0 || top[0].Ref == "" {
 		t.Fatalf("the fixture has no first artist with a ref: %+v, %v", top, err)
@@ -79,7 +79,7 @@ func TestAStatsArtistCardOpensItsPageInStats(t *testing.T) {
 		t.Fatalf("the first artist's card opened %+v: %q", got, tt.Texts())
 	}
 	page := statsArtistNow(t, s, f, first.Ref)
-	sum := strings.Join(statsArtistSum(&page, time.Now().Location()), " · ")
+	sum := strings.Join(statsArtistSum(&page, testDay().Location()), " · ")
 	if page.Totals.Count != first.Count || !shows(tt, first.Name) || !shows(tt, sum) {
 		t.Errorf("%s's page, want %q over the name: %q", first.Name, sum, tt.Texts())
 	}
@@ -151,7 +151,7 @@ func TestSeeInStatsOpensTheArtistsPageInStats(t *testing.T) {
 		t.Fatalf("See in Stats opened %+v", got)
 	}
 	page := statsArtistNow(t, s, s.b.(*fixture), fixtureArtist.URI)
-	sum := strings.Join(statsArtistSum(&page, time.Now().Location()), " · ")
+	sum := strings.Join(statsArtistSum(&page, testDay().Location()), " · ")
 	// Pale Moonlight, three times in four weeks.
 	if page.Totals.Count != 3 || !shows(tt, "Dayseeker") || !shows(tt, sum) || !shows(tt, "Pale Moonlight") || tt.HasText("Afterlife") {
 		t.Errorf("Dayseeker in Stats, want %q: %q", sum, tt.Texts())
@@ -176,7 +176,7 @@ func TestAStatsArtistWithNothingInThePeriod(t *testing.T) {
 	arrive(tt)
 	shot(t, tt, "stats-artist-quiet-period")
 	at := place(t, tt, "Go to artist")
-	if !shows(tt, name) || !strings.HasPrefix(statsArtistSum(ptr(statsArtistNow(t, s, f, ref)), time.Now().Location())[0], "NO PLAYS") ||
+	if !shows(tt, name) || !strings.HasPrefix(statsArtistSum(ptr(statsArtistNow(t, s, f, ref)), testDay().Location())[0], "NO PLAYS") ||
 		!shows(tt, "Nothing played in these 4 weeks.") || tt.HasText("Play top") || tt.HasText("Top tracks") || !tt.HasText("Each month") {
 		t.Errorf("%s in four weeks: %q", name, tt.Texts())
 	}
@@ -207,7 +207,7 @@ func TestAStatsArtistsPageIsReadAgainOnEachVisit(t *testing.T) {
 	}
 	pale := &fixtureListened[0]
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: testDay().Add(-time.Minute).UnixMilli(),
 		TrackRef: pale.URI, TrackName: pale.Name, Artists: []history.Artist{{Ref: ref, Name: pale.Artists[0].Name}},
 	}); err != nil || !added {
 		t.Fatalf("one more play: %v, %v", added, err)
@@ -215,7 +215,7 @@ func TestAStatsArtistsPageIsReadAgainOnEachVisit(t *testing.T) {
 	poke(s, func() { s.navStatsArtist(ref) })
 	arrive(tt)
 	after := statsArtistNow(t, s, f, ref)
-	sum := strings.Join(statsArtistSum(&after, time.Now().Location()), " · ")
+	sum := strings.Join(statsArtistSum(&after, testDay().Location()), " · ")
 	if after.Totals.Count != before.Totals.Count+1 || !shows(tt, sum) {
 		t.Errorf("opened again after a play, want %q: %q", sum, tt.Texts())
 	}

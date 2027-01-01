@@ -210,10 +210,12 @@ func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*typ
 	}, func() (*types.AlbumsPage, error) { return a.sessionAlbums(id, includeGroups, offset) })
 }
 
-// Search queries Spotify's catalog. kinds is a subset of
-// {"track","album","artist","playlist"}; empty means all four.
+// Search queries the catalog, through the session first and the Web
+// API behind it (session_search.go). kinds is a subset of
+// {"track","album","artist","playlist","show","episode"}; empty means the
+// first four.
 func (a *App) Search(query string, kinds []string, limit, offset int) (*sdk.SearchResponse, error) {
-	r, err := a.api.Search(a.ctx, query, kinds, limit, offset)
+	r, err := a.searchResults(query, kinds, limit, offset)
 	if err != nil {
 		return nil, err
 	}

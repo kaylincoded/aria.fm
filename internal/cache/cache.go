@@ -4,14 +4,16 @@
 package cache
 
 import (
+	"aria.fm/internal/profile"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-// dirName is the subdir under os.UserCacheDir() that holds the app's caches.
-const dirName = "aria.fm"
+// dirName is the subdir under os.UserCacheDir() that holds the app's caches,
+// one per profile (aria.fm-lvd1).
+func dirName() string { return profile.ID() }
 
 // Resolve returns the absolute cache root (e.g. ~/.cache/aria.fm) and
 // ensures the audio/ and volume/ subdirs exist. The returned path is the
@@ -25,7 +27,7 @@ func Resolve() (string, error) {
 	if err != nil {
 		return "", nil
 	}
-	root := filepath.Join(base, dirName)
+	root := filepath.Join(base, dirName())
 	for _, sub := range []string{"audio", "volume"} {
 		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
 			return "", err
@@ -45,6 +47,17 @@ func AudioDir(root string) string {
 
 // ImagesDir returns the cover-art cache subdir under root, the one
 // internal/imgproxy writes (aria.fm-5eld).
+// EngineDBFiles are the engine's database in root and the files SQLite
+// keeps beside it: song metadata, all of it fetchable again (aria.fm-9abh).
+// Nil for an empty root.
+func EngineDBFiles(root string) []string {
+	if root == "" {
+		return nil
+	}
+	db := filepath.Join(root, "engine.db")
+	return []string{db, db + "-wal", db + "-shm"}
+}
+
 func ImagesDir(root string) string {
 	if root == "" {
 		return ""

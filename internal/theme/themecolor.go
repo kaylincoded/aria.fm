@@ -17,6 +17,9 @@ type RGB [3]float64
 
 type oklch struct{ L, C, H float64 }
 
+// Oklch is the color of OKLCH lightness l, chroma c and hue h in degrees.
+func Oklch(l, c, h float64) RGB { return OklchToRgb(oklch{L: l, C: c, H: h}) }
+
 func clamp01(v float64) float64 {
 	if v < 0 {
 		return 0

@@ -514,9 +514,9 @@ func TestThemeTileSidebarRunsTheTilesHeight(t *testing.T) {
 		dialog, _ := tt.Find("Preferences")
 		checked := 0
 		for _, choice := range themeChoices(s.theme().ctx) {
-			tile, ok := tt.Find(choice.name)
+			tile, ok := tt.Find(choice.label())
 			if !ok {
-				t.Fatalf("no tile for %q among %q", choice.name, tt.Texts())
+				t.Fatalf("no tile for %q among %q", choice.label(), tt.Texts())
 			}
 			// The grid scrolls: only the tiles the pane shows whole, above
 			// the settings-path footer.

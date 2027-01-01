@@ -15,10 +15,19 @@ import (
 // theme reaches this struct through paletteFrom, which overwrites the
 // themeable fields with derive's output and leaves the brand alone
 // (aria.fm-dxxs).
+//
+// Chrome is the ground of what frames the page, the sidebar and the side
+// panels, and Bar the player bar's. On a dark ground both are Card itself.
+// On a light one they part (raiseLight, aria.fm-4vgw.5): the frame sits well
+// under the page, and the bar between the two, the most colorful of them.
 type Tokens struct {
-	Background      style.Color
-	Foreground      style.Color
-	Card            style.Color
+	Background style.Color
+	Foreground style.Color
+	Card       style.Color
+	Chrome     style.Color
+	Bar        style.Color
+	// ramp is the card derive made, which the validator reads (TokensHex).
+	ramp            style.Color
 	CardFg          style.Color
 	Popover         style.Color
 	PopoverFg       style.Color
@@ -67,6 +76,19 @@ type Tokens struct {
 	// pill's words on Primary at 18% (aria.fm-0hrx.30). Not themeable,
 	// like the brand; a light palette takes a deeper rose.
 	PrimaryInk style.Color
+	// Playing is the playing row's tint. It is the brand rose, unless color from the
+	// cover gives it the cover's own color, fitted to AA: it describes the
+	// song, where the brand (Primary: the heart, the wordmark, the Play
+	// button, the seek line, the playing row's edge and bars) is aria.fm's and never changes (aria.fm-kw5t.4).
+	Playing style.Color
+	// Wash is the far end of the ground's wash, the window's background
+	// blending to it top to bottom. It is Background itself unless color
+	// from the cover tints the ground (CoverTokens, aria.fm-kw5t.1).
+	Wash style.Color
+	// Glow is the lyrics view's ground under a cover: the wash steeped in
+	// the cover's own color, as deep as the lyrics' text over it allows (CoverTokens).
+	// Background itself otherwise.
+	Glow style.Color
 }
 
 // The change colors on a dark ground, as the approved mock has them, and on
@@ -83,10 +105,17 @@ var primaryInkDark, primaryInkLight = style.Hex("#ff8fa3"), style.Hex("#be123c")
 // statStripAlpha is how much of its ground the stat strip lets through.
 const statStripAlpha = 0.32
 
+// statStripAlphaLight is the strip's on a light ground, where it is a pane
+// of the card's near-white: dark figures need more of it over a dark photo
+// than light ones need of black (aria.fm-4vgw.4).
+const statStripAlphaLight = 0.72
+
 var AriaTokens = Tokens{
 	Background:      HSL(0, 0, 0),
 	Foreground:      HSL(0, 0, 98),
 	Card:            HSL(0, 0, 6),
+	Chrome:          HSL(0, 0, 6),
+	Bar:             HSL(0, 0, 6),
 	CardFg:          HSL(0, 0, 98),
 	Popover:         HSL(0, 0, 6),
 	PopoverFg:       HSL(0, 0, 98),
@@ -119,6 +148,33 @@ var AriaTokens = Tokens{
 	NegativeTint:    style.RGBA(255, 122, 107, 0.12),
 	StatStrip:       style.RGBA(10, 10, 12, statStripAlpha),
 	PrimaryInk:      primaryInkDark,
+	Playing:         HSL(350, 80, 60),
+	Wash:            HSL(0, 0, 0),
+	Glow:            HSL(0, 0, 0),
+}
+
+// AriaLightTokens is "aria.fm (light)", our own palette in daylight
+// (aria.fm-kw5t.7): a neutral page a shade under white, so cards stand off it
+// and a cover's color has something to tint, with aria.fm's ramp around it.
+// Derived rather than hand-set, as the light rules (raiseLight, the inks) are
+// the ones every light theme follows.
+//
+// Its rose is the brand's own hue one notch deeper, AriaTokens' hover, as
+// the brand's exact value is under 3:1 on a tinted light surface.
+var AriaLightTokens = ariaLight()
+
+func ariaLight() Tokens {
+	derived, warnings, err := Derive(ThemeDoc{Tier: "B", Anchors: ThemeAnchors{Background: "#f3f3f4", Foreground: "#17171a"}})
+	if err != nil || len(warnings) > 0 {
+		panic(fmt.Sprintf("theme: aria.fm (light) does not derive: %v %v", err, warnings))
+	}
+	k, err := PaletteFrom(derived)
+	if err != nil {
+		panic(err)
+	}
+	k.Primary, k.PrimaryHover = AriaTokens.PrimaryHover, HSL(350, 80, 50)
+	k.Playing = k.Primary
+	return k
 }
 
 // HSL converts a CSS HSL() triple (degrees, percent, percent) so the tokens
@@ -199,10 +255,60 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 		*TokenFields[t](&k) = style.Hex(value)
 	}
 	k.StatStrip = WithAlpha(k.Background, statStripAlpha)
+	k.Wash, k.Glow = k.Background, k.Background
+	k.Playing = k.Primary
+	k.Chrome, k.Bar, k.ramp = k.Card, k.Card, k.Card
 	if DerivedIsLight(derived) {
 		k.PrimaryInk = primaryInkLight
+		raiseLight(&k)
+		k.StatStrip = WithAlpha(k.Card, statStripAlphaLight)
+		// The brand rose is 2.8:1 on a light card; the ring needs 3:1
+		// (WCAG 1.4.11, aria.fm-sqdo), so it takes the rose's light ink
+		// (aria.fm-4vgw).
+		k.Ring = primaryInkLight
 		k.Positive, k.PositiveTint = positiveLight, WithAlpha(positiveLight, 0.12)
 		k.Negative, k.NegativeTint = negativeLight, WithAlpha(negativeLight, 0.12)
 	}
 	return k, nil
 }
+
+// lightRaise is how far from a light ground to white a raised surface goes,
+// and lightRaiseChroma how much of the ground's tint it keeps there: a card
+// on a cream page is ivory, not blue-white.
+const lightRaise, lightRaiseChroma = 0.8, 0.45
+
+// raiseLight gives a light palette its depth (aria.fm-4vgw.4). derive walks
+// every surface away from the ground, which on a dark one lifts a card
+// toward the light and on a light one sinks it: cards, dialogs and menus
+// all came out grayer than the page they lay on, as the sidebar did, and
+// nothing stood in front of anything. So on a light ground the derived card
+// goes under as the frame's and the card itself rises toward white. A
+// document that authored a card lighter than its page keeps it.
+func raiseLight(k *Tokens) {
+	g := RgbToOklch(rgbOfColor(k.Background))
+	if RgbToOklch(rgbOfColor(k.Card)).L <= g.L {
+		k.Card = colorOfRGB(OklchToRgb(oklch{L: g.L + (1-g.L)*lightRaise, C: g.C * lightRaiseChroma, H: g.H}))
+		k.Popover = k.Card
+	}
+	// derive's own step down is one a dark ground shows and a light one
+	// hides: 3.5 of CIELAB's 100, on every theme, and the sidebar, the page
+	// and the bar read as one shade (aria.fm-4vgw.5). The secondary text
+	// deepens to read on the frame.
+	k.Chrome = colorOfRGB(OklchToRgb(inGamut(oklch{L: g.L - lightFrameDrop, C: min(g.C*lightFrameChroma, lightFrameMaxC), H: g.H})))
+	// The bar was the card's near-white once: it glared, and that near white
+	// there is no color to follow a cover with.
+	k.Bar = colorOfRGB(OklchToRgb(inGamut(oklch{L: g.L - lightBarDrop, C: min(g.C*lightBarChroma, lightBarMaxC), H: g.H})))
+	m := RgbToOklch(rgbOfColor(k.MutedForeground))
+	for ; m.L > 0 && contrastColors(k.MutedForeground, k.Chrome) < coverAA; m.L -= 0.005 {
+		k.MutedForeground = colorOfRGB(OklchToRgb(m))
+	}
+}
+
+// lightFrameDrop is how far under a light page its frame sits, in OKLCH
+// lightness; the frame holds lightFrameChroma times the page's color, up to
+// lightFrameMaxC, so that it is a deeper shade of the page and not a grayer
+// one.
+const lightFrameDrop, lightFrameChroma, lightFrameMaxC = 0.07, 1.25, 0.045
+
+// The same of the player bar, which holds more of the color than the frame.
+const lightBarDrop, lightBarChroma, lightBarMaxC = 0.045, 2.6, 0.07

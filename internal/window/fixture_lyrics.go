@@ -3,6 +3,7 @@ package window
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"aria.fm/pkg/types"
 )
@@ -32,6 +33,12 @@ func (f *fixture) GetLyrics(uri string) (*types.Lyrics, error) {
 }
 
 func (f *fixture) PlayQueueAt(string) error { f.record("play-queue-at"); return nil }
+
+// EditQueue takes any edit; the fixture's own queue cannot be edited.
+func (f *fixture) EditQueue(entries []string) error {
+	f.record("edit-queue:" + strings.Join(entries, ","))
+	return nil
+}
 
 func (f *fixture) GetQueue() (*types.Queue, error) {
 	f.record("get-queue")

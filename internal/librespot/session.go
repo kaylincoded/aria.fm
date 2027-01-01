@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -143,6 +145,8 @@ type Session struct {
 	mu         sync.Mutex
 	handler    EventHandler
 	pcmHandler PCMHandler
+	// markHandler takes PCM marks (pcm.go).
+	markHandler MarkHandler
 }
 
 // global is used so the C trampoline (which has no closure state) can
@@ -405,6 +409,76 @@ func (s *Session) AuthedGet(url string) ([]byte, error) {
 	}
 }
 
+// ErrAuthedRequestUnsupported is an engine build without AuthedRequest.
+var ErrAuthedRequestUnsupported = errors.New("this engine build cannot send signed requests")
+
+// ErrRequestRefused is a request the engine would not send: a method, a
+// header or a host it does not allow. A caller bug, not the network.
+var ErrRequestRefused = errors.New("engine refused the request")
+
+// CanAuthedRequest reports whether the loaded library has AuthedRequest.
+func (s *Session) CanAuthedRequest() bool { return s.r.authedRequest != nil }
+
+// authedRequestBuf is the first buffer an answer is read into; a larger
+// answer is asked for again at its own size.
+const authedRequestBuf = 1 << 20
+
+// AuthedRequest sends one signed request through the live session (the
+// session's bearer and client token) and returns the answer with its
+// status, so a retired query hash (412) and a rate limit (429) reach the
+// caller as themselves (aria.fm-q0ea). Only the service's own hosts are
+// allowed. headers are sent as given; the engine sets the auth itself.
+//
+// status, body and retryAfter (the service's Retry-After, zero when it sent
+// none) are the answer, whatever its status. An error means no answer: ErrAuthedRequestUnsupported on an older engine,
+// ErrSessionNotReady with no session, ErrRequestRefused for a request the
+// engine will not send, otherwise the network failed.
+func (s *Session) AuthedRequest(method, url string, headers map[string]string, body []byte) (status int, answer []byte, retryAfter time.Duration, err error) {
+	if s.r.authedRequest == nil {
+		return 0, nil, 0, ErrAuthedRequestUnsupported
+	}
+	names := make([]string, 0, len(headers))
+	for k := range headers {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var hdr strings.Builder
+	for _, k := range names {
+		if strings.ContainsAny(k, "\r\n:") || strings.ContainsAny(headers[k], "\r\n") {
+			return 0, nil, 0, fmt.Errorf("AuthedRequest: header %q: %w", k, ErrRequestRefused)
+		}
+		hdr.WriteString(k + ": " + headers[k] + "\n")
+	}
+	var bodyPtr unsafe.Pointer
+	if len(body) > 0 {
+		bodyPtr = unsafe.Pointer(&body[0])
+	}
+	size := authedRequestBuf
+	for attempt := 0; ; attempt++ {
+		buf := make([]byte, size)
+		var outLen uint64
+		var st int32
+		var retry uint32
+		code := s.r.authedRequest(method, url, hdr.String(), bodyPtr, uint64(len(body)),
+			unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen), unsafe.Pointer(&st), unsafe.Pointer(&retry))
+		switch code {
+		case ffiOK:
+			return int(st), append([]byte(nil), buf[:outLen]...), time.Duration(retry) * time.Second, nil
+		case ffiErrNotInitialized:
+			return 0, nil, 0, ErrSessionNotReady
+		case ffiErrInvalidArg:
+			// Too big for the buffer: the answer came, and says how big.
+			if outLen > uint64(len(buf)) && attempt == 0 {
+				size = int(outLen)
+				continue
+			}
+			return 0, nil, 0, fmt.Errorf("AuthedRequest %s: %w", method, ErrRequestRefused)
+		default:
+			return 0, nil, 0, fmt.Errorf("AuthedRequest %s: %s", method, ffiErrorString(code))
+		}
+	}
+}
+
 // SendCommand sends a player command to a device of the account as its own
 // apps do, without the Web API and its quota (aria.fm-bgo2). An empty device
 // is this session's own.
@@ -497,6 +571,26 @@ func (s *Session) KeysHeld() bool {
 	return s.r.audioKeyBackingOff() == 1
 }
 
+// ErrRememberKeysUnsupported is a cdylib that cannot take kept audio keys
+// (aria.fm-dpa4.9).
+var ErrRememberKeysUnsupported = errors.New("this player build cannot take kept audio keys")
+
+// RememberKeys hands over audio keys kept from earlier sessions: records of
+// a 20-byte file id followed by its 16-byte key. The engine checks each
+// against its file before use (aria.fm-dpa4.9).
+func (s *Session) RememberKeys(records []byte) error {
+	if s.r.rememberKeys == nil {
+		return ErrRememberKeysUnsupported
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	if code := s.r.rememberKeys(unsafe.Pointer(&records[0]), uint64(len(records))); code != ffiOK {
+		return errors.New(ffiErrorString(code))
+	}
+	return nil
+}
+
 // UpcomingTracks is the uri of the track the player has, then those of up
 // to 80 tracks after it, as it last told the service: what a run of skips walks
 // through, past what the Web API's queue names (aria.fm-dpa4.13). Nil with
@@ -511,6 +605,71 @@ func (s *Session) UpcomingTracks() []string {
 		return nil
 	}
 	return strings.Split(string(buf[:outLen]), "\n")
+}
+
+// ErrQueueEditUnsupported is a cdylib without queue editing (aria.fm-0hrx.9).
+var ErrQueueEditUnsupported = errors.New("this player build cannot change the queue")
+
+// CanEditQueue reports whether the loaded library can read and set the queue.
+func (s *Session) CanEditQueue() bool {
+	return s.r.queuedTracks != nil && s.r.setQueue != nil
+}
+
+// QueuedTracks is the hand-queued tracks in the order they play, as the
+// player last told the service (aria.fm-0hrx.9): each one's id, which names
+// the one entry (a song queued twice is two), and its uri. Nil with nothing
+// queued.
+func (s *Session) QueuedTracks() (ids, uris []string, err error) {
+	if s.r.queuedTracks == nil {
+		return nil, nil, ErrQueueEditUnsupported
+	}
+	buf := make([]byte, 16*1024)
+	var outLen uint64
+	switch code := s.r.queuedTracks(unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen)); code {
+	case ffiOK:
+	case ffiErrNotInitialized:
+		return nil, nil, ErrSessionNotReady
+	default:
+		return nil, nil, fmt.Errorf("queued tracks: %s", ffiErrorString(code))
+	}
+	ids, uris = parseQueued(string(buf[:outLen]))
+	return ids, uris, nil
+}
+
+// parseQueued reads QueuedTracks' lines; one without its tab is no entry.
+func parseQueued(text string) (ids, uris []string) {
+	for _, line := range strings.Split(text, "\n") {
+		id, uri, ok := strings.Cut(line, "\t")
+		if !ok || id == "" || uri == "" {
+			continue
+		}
+		ids, uris = append(ids, id), append(uris, uri)
+	}
+	return ids, uris
+}
+
+// SetQueue sets the hand-queued tracks to entries, in that order
+// (aria.fm-0hrx.9): a queued track by its QueuedTrack.ID, or a new one by
+// its uri. Queued tracks left out are removed; one that started playing
+// meanwhile is skipped. The player applies it only while it is the device
+// playing, so the caller checks that, and reads QueuedTracks to see it land.
+func (s *Session) SetQueue(entries []string) error {
+	if s.r.setQueue == nil {
+		return ErrQueueEditUnsupported
+	}
+	for _, e := range entries {
+		if strings.ContainsAny(e, "\n\x00") {
+			return fmt.Errorf("queue entry %q", e)
+		}
+	}
+	switch code := s.r.setQueue(strings.Join(entries, "\n")); code {
+	case ffiOK:
+		return nil
+	case ffiErrNotInitialized:
+		return ErrSessionNotReady
+	default:
+		return fmt.Errorf("set queue: %s", ffiErrorString(code))
+	}
 }
 
 // SetHidden keeps this device out of the lists the service's apps show, or

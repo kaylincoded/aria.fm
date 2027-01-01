@@ -143,18 +143,20 @@ func (s *Shell) view() {
 	if viewMade != nil {
 		viewMade(s)
 	}
-	// The window's width is Shell state: what branches on it follows it
+	// The window's size is Shell state: what branches on it follows it
 	// through the revision (PORTING.md, aria.fm-gt8g).
 	size := c.Size()
-	s.winW = ui.Untrack(func() float32 { return size.Get().Width })
-	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
-		s.winW = w
+	at := ui.Untrack(size.Get)
+	s.winW, s.winH = at.Width, at.Height
+	ui.Watch(size.Get, func(at, _ ui.Size) {
+		s.winW, s.winH = at.Width, at.Height
 		s.touch()
 	})
 	// The stored theme is the app's, whoever is signed in: it is applied
 	// before anything reads the tokens, the stages included, as App.tsx
 	// applies it on mount (aria.fm-i24e.19.30).
 	s.bootTheme()
+	s.followCover()
 	themeInk = &s.k
 	// The clock: set now, moved by every handler (act) and, while
 	// something plays, once a second (tickClock).
@@ -178,9 +180,8 @@ func (s *Shell) view() {
 		s.rig.frame(c.Now(), s.acct.signedIn)
 		s.art.report()
 	})
-	k := &s.k
-	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill),
-		style.Background(bind(s, func() style.Color { return k.Background }))))
+	// The ground, washed by the cover playing (covercolor.go).
+	root := s.body(ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), s.groundFill()))
 	// The painter tells the artwork cache the window's scale (artsize.go).
 	s.art.watch(root)
 	// Space is the transport's wherever the focus is, as the 0.8.x app's
@@ -194,6 +195,7 @@ func (s *Shell) view() {
 	s.focusTheme()
 	s.readLights()
 	root.Children(func() {
+		s.evenly(s.groundStops)
 		// Signed out the stage takes the whole window with no chrome
 		// (stages.go). Toasts live above App, so they survive, and zoom
 		// works before sign-in, its chords and its readout too: both are
@@ -343,7 +345,6 @@ func (s *Shell) pageStack() {
 		// for the pointer and for assistive technology both, and it keeps
 		// its state either way.
 		fade := stackFade(func() bool { return !covered() })
-		k := &s.k
 		// The fade and the opaque ground are the section box's, below, not
 		// the base's: a LiveOpacity layer kept painting what it held before
 		// the DynamicOn inside it swapped the section, until the fade ended,
@@ -378,9 +379,12 @@ func (s *Shell) pageStack() {
 				// longer the stack's, so the old one is never drawn again.
 				ui.DynamicOn(bind(s, func() route { return s.nav.stack[0] }), func(r route) {
 					s.card("section").
-						Style(style.Background(bind(s, func() style.Color { return k.Background })), ui.LiveOpacity(fade)).
+						Style(s.groundFill(), ui.LiveOpacity(fade)).
 						Hidden(s.when(func() bool { return s.nav.stack[0].key() != r.key() })).
-						Children(func() { s.page(r) })
+						Children(func() {
+							s.evenly(s.groundStops)
+							s.page(r)
+						})
 				})
 			})
 

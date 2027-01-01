@@ -1,6 +1,9 @@
 package window
 
 import (
+	"aria.fm/internal/profile"
+	"fmt"
+	"runtime"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
@@ -88,17 +91,19 @@ func keepRunningWithoutWindows(goos string, app appLifecycle, f *Front) {
 	})
 }
 
-// newMainWindow is electron/main.js's createWindow: 1280×800 on black,
+// newMainWindow is electron/main.js's createWindow: 1280×800 on the
+// theme's ground (black for aria.fm's own, aria.fm-4vgw.1),
 // and on macOS no title bar, the traffic lights over the content
-// (darwin.go). The 360×480 minimum is the native app's own.
+// (darwin.go). The minimum is the native app's own (leastWindow).
 func newMainWindow(s *Shell) *mygo.Window {
+	leastW, leastH := leastWindow(runtime.GOOS)
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:           "aria.fm",
+		Title:           profile.Title(),
 		Width:           1280,
 		Height:          800,
-		MinWidth:        360,
-		MinHeight:       480,
-		BackgroundColor: "#000000",
+		MinWidth:        leastW,
+		MinHeight:       leastH,
+		BackgroundColor: windowGround(s),
 		// Hidden and inset on macOS, as the Electron shell's
 		// titleBarStyle "hiddenInset" was: no title bar, the traffic
 		// lights over the content (darwin.go).
@@ -111,4 +116,22 @@ func newMainWindow(s *Shell) *mygo.Window {
 	s.windowOpening = true
 	s.clip = systemClipboard{}
 	return w
+}
+
+// leastWindow is the smallest the window is laid out for. On Linux a tiling
+// compositor makes it smaller than its minimum all the same, and GTK then
+// draws the minimum and has its bottom cut off, the player bar with it: the
+// minimum there is the smallest the layout holds at (aria.fm-qklm).
+func leastWindow(goos string) (w, h int) {
+	if goos == "linux" {
+		return 240, 200
+	}
+	return 360, 480
+}
+
+// windowGround is the color the window is made on, before its first frame
+// paints: the theme the shell starts in (aria.fm-4vgw.1).
+func windowGround(s *Shell) string {
+	c := s.k.Background
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }

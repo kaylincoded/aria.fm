@@ -227,6 +227,8 @@ type frameView struct {
 	// winW is the window's width, which the root keeps from c.Size and
 	// which bindings read through the revision (aria.fm-gt8g).
 	winW float32
+	// winH is its height, kept the same way.
+	winH float32
 	// anchors are what a page's scroll is held by across a change of
 	// width (scrollanchor.go, aria.fm-gt8g.2).
 	anchors anchors

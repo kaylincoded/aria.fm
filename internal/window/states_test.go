@@ -411,7 +411,7 @@ func TestTheSoloistSetupShutsForAnAccountWithoutPremium(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.update(func() { s.openSoloist() })
 	settle(tt)
-	s.update(func() { s.applySession(app.SessionStatePayload{State: app.SessionPremiumRequired}, time.Now()) })
+	s.update(func() { s.applySession(app.SessionStatePayload{State: app.SessionPremiumRequired}, testDay()) })
 	settle(tt)
 	if soloistSetup(s).open || !tt.HasText("aria.fm needs Spotify Premium") {
 		t.Errorf("open %v: %q", soloistSetup(s).open, tt.Texts())

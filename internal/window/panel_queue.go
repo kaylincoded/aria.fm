@@ -28,10 +28,15 @@ type queuePanel struct {
 	// anything to show since the panel opened, so it closes when a queue
 	// drains but not when it was empty on open (aria.fm-bq4w).
 	hadContent bool
+	// editing is closed once the last edit sent has been answered; the
+	// next waits for it (panel_queue_edit.go).
+	editing chan struct{}
+	// drop is where a queued song dragged over the list would go.
+	drop *ui.Signal[queueDrop]
 }
 
 func queueState(s *Shell) *queuePanel {
-	return featureState(s, "queue", func() *queuePanel { return &queuePanel{} })
+	return featureState(s, "queue", func() *queuePanel { return &queuePanel{drop: ui.NewSignal(queueDrop{})} })
 }
 
 // setQueue takes a queue:state event, or a GetQueue answer, into the panel.
@@ -90,7 +95,7 @@ func (s *Shell) queueOpened(st *queuePanel) {
 	}
 	s.sidePanel("queue-panel", func() {
 		ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center),
-			style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			style.BorderColor(s.color(s.frameRule)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Icon(icon("list-music")).Style(style.FontSize(14), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 				textSM.on(ui.Text("Queue")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
@@ -250,8 +255,15 @@ func (s *Shell) queueSections(st *queuePanel) {
 		rows := queuePartsOf(q).rows(q)
 		items := make([]queueItem, 0, len(rows)+1)
 		items = append(items, queueItem{key: "head"})
+		ids := queueRowIDs(q)
 		for i, row := range rows {
-			items = append(items, queueItem{key: q.Queue[row.at].URI + "#" + itoa(i), row: row, t: &q.Queue[row.at]})
+			// A row the listener can edit is keyed by its id, which
+			// follows it as it moves (aria.fm-0hrx.9).
+			key := q.Queue[row.at].URI + "#" + itoa(i)
+			if id := ids[row.at]; id != "" {
+				key = queuedKey(id)
+			}
+			items = append(items, queueItem{key: key, row: row, t: &q.Queue[row.at]})
 		}
 		return items
 	})
@@ -268,6 +280,12 @@ func (s *Shell) queueSections(st *queuePanel) {
 		}
 		r.Element().Label(it.t.Name)
 		opts := trackRowOpts{dense: true, onPlay: s.playQueueAt, list: to, listKey: it.key}
+		if id := queuedID(it.key); id != "" {
+			opts.onRemove = func() { s.removeQueued(st, id) }
+			opts.menuTop = func() []menuItem { return s.queueMenu(st, id) }
+			opts.dragRow = func(row ui.Element) { s.dragQueued(row, id) }
+		}
+		s.takesQueuedDrop(st, r.Element(), it.key, items)
 		if it.row.heading == "" {
 			s.trackRow("q", it.t, opts)
 			return
@@ -281,7 +299,11 @@ func (s *Shell) queueSections(st *queuePanel) {
 			}
 			return style.Pad(16-listGap, 0, 0, 0)
 		}), style.Width(style.Fill)).Children(func() {
-			s.queueHeading(it.row.heading, 8)
+			if q := st.q; queuedID(it.key) != "" || q != nil && q.EditNote != "" && len(q.QueuedAt) > 0 && q.QueuedAt[0] == it.row.at {
+				s.queuedHeading(st, it.row.heading)
+			} else {
+				s.queueHeading(it.row.heading, 8)
+			}
 			s.trackRow("q", it.t, opts)
 		})
 	})
@@ -293,6 +315,19 @@ func (s *Shell) queueSections(st *queuePanel) {
 		}
 		return ks
 	}, func(key string) bool { return key != "head" })
+	// The keys edit the chosen queued song: Delete takes it out, Alt+Up
+	// and Alt+Down move it.
+	chosen := func(fn func(id string)) func() {
+		return func() {
+			if id := queuedID(to.sel.Peek()); id != "" {
+				s.act(func() { fn(id) })()
+			}
+		}
+	}
+	list.OnShortcut(0, ui.KeyDelete, chosen(func(id string) { s.removeQueued(st, id) }))
+	list.OnShortcut(0, ui.KeyBackspace, chosen(func(id string) { s.removeQueued(st, id) }))
+	list.OnShortcut(ui.Alt, ui.KeyUp, chosen(func(id string) { s.moveQueuedBy(st, id, -1) }))
+	list.OnShortcut(ui.Alt, ui.KeyDown, chosen(func(id string) { s.moveQueuedBy(st, id, 1) }))
 	el := textSM.on(list.Element).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16), style.Gap(listGap))
 	// The gutter an overflow brought is let go when the rows change, as
 	// the Preferences pane's is with its tab: a queue that drains to fit

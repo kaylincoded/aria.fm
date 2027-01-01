@@ -8,6 +8,7 @@
 package history
 
 import (
+	"aria.fm/internal/profile"
 	"database/sql"
 	"embed"
 	"fmt"
@@ -36,7 +37,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "aria.fm", "history.db"), nil
+	return filepath.Join(dir, profile.ID(), "history.db"), nil
 }
 
 // dataDir is $XDG_DATA_HOME (or ~/.local/share) where that convention

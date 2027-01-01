@@ -44,6 +44,11 @@ type SoloistState struct {
 	Blocked bool
 	// Device is the name to look for in the service's app.
 	Device string
+	// PhoneOnly is that the service has no desktop app for this computer.
+	PhoneOnly bool
+	// Firewall is this computer's own in the way of being chosen from
+	// another device, nil when it is not or there is no telling.
+	Firewall *SoloistFirewall
 	// Done and Total are the download's bytes, Total 0 while unknown.
 	Done, Total int64
 	// Err is why it failed.
@@ -66,6 +71,7 @@ func (a *App) Soloist() SoloistState {
 	st.Supported, st.Refused, st.Device = supported, a.refused, connectDeviceName()
 	st.Shaped = shaped && (a.soloRoute != nil || !a.soloRouteFailed)
 	st.Blocked = st.Shaped && a.soloBlocked
+	st.PhoneOnly, st.Firewall = soloistPhoneOnly, a.soloWall
 	return st
 }
 
@@ -74,6 +80,9 @@ func (a *App) setSoloist(stage SoloistStage, err error) {
 	a.mu.Lock()
 	same := a.soloState.Stage == stage && errors.Is(a.soloState.Err, err)
 	a.soloState = SoloistState{Stage: stage, Err: err}
+	if stage != SoloistPairing {
+		a.leaveFirewallLocked()
+	}
 	a.mu.Unlock()
 	if !same {
 		a.hideEngine(stage != SoloistOff && stage != SoloistFailed)
@@ -307,6 +316,7 @@ func (a *App) runSoloistOnce(ctx context.Context, h soloist.Home) error {
 		return err
 	}
 	playbackLog.Info("soloist: running", "version", b.Version)
+	work.Go(playbackLog, "watchFirewall", func() { a.watchFirewall(got.Done(), got.Port) })
 	a.mu.Lock()
 	a.soloAgain, a.soloLoud = got.Stop, loudness
 	a.mu.Unlock()

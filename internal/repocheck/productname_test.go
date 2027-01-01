@@ -90,9 +90,9 @@ var nameAsValue = map[string][]string{
 	"internal/window/themepref.go":     {"aria"},
 	"internal/window/fixture_prefs.go": {"aria"},
 	"internal/settings/settings.go":    {"aria"},
-	"app/preferences.go":               {`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`},
+	"app/preferences.go":               {`^(?:aria|aria-light|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`},
 	// The MPRIS bus name's last element: org.mpris.MediaPlayer2.aria.
-	"app/mpris_bridge.go": {"aria"},
+	"internal/profile/profile.go": {"aria"},
 }
 
 // productNameProse are the files a user reads as text: the README, the

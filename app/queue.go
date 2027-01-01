@@ -21,13 +21,13 @@ import (
 // GetQueue returns the now-playing track plus the upcoming queue, or nil
 // if there is no active playback context and nothing is parked.
 //
-// Parked adds are appended after whatever Spotify holds, matching the order
+// Parked adds are appended after whatever the service holds, matching the order
 // they go out on flush.
 func (a *App) GetQueue() (*types.Queue, error) {
 	a.mu.RLock()
 	retired := a.queueRetired
 	a.mu.RUnlock()
-	// A finished list is not a queue, whatever Spotify still says about it.
+	// A finished list is not a queue, whatever the service still says about it.
 	// Parked adds made since then are, so they still come through.
 	if retired {
 		return a.withCounts(a.withPending(nil)), nil
@@ -37,9 +37,28 @@ func (a *App) GetQueue() (*types.Queue, error) {
 		return nil, err
 	}
 	a.noteExplicitAhead(q)
-	q = a.withContext(a.withCounts(a.withPending(q)))
+	a.noteQueueMeta(q)
+	q = a.withContext(a.withEditing(q))
 	a.noteQueueSnap(q)
 	return q, nil
+}
+
+// withEditing is a snapshot with its hand-queued tracks: as the player here
+// holds them, ready to edit, when the queue can be edited here
+// (aria.fm-0hrx.9); otherwise counted as they always were, with the reason
+// editing is not possible where there is one.
+func (a *App) withEditing(q *types.Queue) *types.Queue {
+	p, note := a.queueEditState()
+	if p != nil && q != nil {
+		if held, err := heldQueue(p); err == nil {
+			return withHeldQueue(q, held, p.UpcomingTracks(), a.queueTrackMeta)
+		}
+	}
+	q = a.withCounts(a.withPending(q))
+	if q != nil {
+		q.EditNote = note
+	}
+	return q
 }
 
 // withPending appends the parked queue to a Spotify snapshot, synthesising

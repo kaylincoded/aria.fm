@@ -1,8 +1,11 @@
 package window
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -38,8 +41,15 @@ type soloistForm struct {
 	// a failed setup going back to it, and wrong that it cannot be a key.
 	key          string
 	again, wrong bool
+	// picked is the key that came from the clipboard by itself, and gave the
+	// sum of the last one handed over, which is likely still on it.
+	picked string
+	gave   [sha256.Size]byte
+	// unwatch stops the watch on the clipboard, nil while there is none.
+	unwatch func()
 	// hid is that it was closed while it waited to be picked.
 	hid bool
+	soloistWall
 }
 
 func soloistSetup(s *Shell) *soloistForm {
@@ -50,7 +60,8 @@ func soloistSetup(s *Shell) *soloistForm {
 func (s *Shell) openSoloist() {
 	f := soloistSetup(s)
 	s.preferencesOpen = false
-	*f = soloistForm{open: true, st: f.st}
+	*f = soloistForm{open: true, st: f.st, gave: f.gave, unwatch: f.unwatch, soloistWall: f.soloistWall}
+	s.watchSoloistKey()
 	s.loadSoloist()
 }
 
@@ -59,7 +70,10 @@ func (s *Shell) loadSoloist() {
 	f := soloistSetup(s)
 	background(func() {
 		st := s.b.Soloist()
-		s.update(func() { f.st = st })
+		s.update(func() {
+			f.st = st
+			s.watchSoloistKey()
+		})
 	})
 }
 
@@ -70,7 +84,8 @@ func (s *Shell) closeSoloist() {
 	}
 	skipped := f.step() == app.SoloistOff
 	f.hid = f.step() == app.SoloistPairing
-	f.open, f.key, f.again, f.wrong = false, "", false, false
+	f.open, f.key, f.picked, f.again, f.wrong = false, "", "", false, false
+	s.watchSoloistKey()
 	if skipped {
 		background(func() { logQuiet("SkipSoloist", s.b.SkipSoloist()) })
 	}
@@ -86,10 +101,63 @@ func (s *Shell) submitSoloistKey() {
 				f.wrong = true
 				return
 			}
-			f.key, f.again, f.wrong = "", false, false
+			f.gave = sha256.Sum256([]byte(strings.TrimSpace(key)))
+			f.key, f.picked, f.again, f.wrong = "", "", false, false
+			s.watchSoloistKey()
 		})
 	})
 }
+
+// soloistKeyShape is what the keys look like (aria.fm-hlxw.18). The service
+// doesn't promise it, so only the clipboard is held to it, where a miss costs
+// a paste.
+var soloistKeyShape = regexp.MustCompile(`^spak_[0-9A-Za-z]{32}$`)
+
+// watchSoloistKey listens to the clipboard while the setup asks for the key,
+// and at no other time.
+func (s *Shell) watchSoloistKey() {
+	f := soloistSetup(s)
+	asks := f.open && f.st.Stage != "" && f.step() == app.SoloistOff
+	switch {
+	case !asks && f.unwatch != nil:
+		f.unwatch()
+		f.unwatch = nil
+	case asks && f.unwatch == nil && s.clip != nil:
+		var off func()
+		off = s.clip.OnChanged(func() {
+			s.update(func() {
+				if soloistSetup(s) != f {
+					off() // signed out since
+					return
+				}
+				s.pickSoloistKey()
+			})
+		})
+		f.unwatch = off
+		s.pickSoloistKey()
+	}
+}
+
+// pickSoloistKey fills in a key that was just copied. What was typed stays,
+// unless it was no key, and one that was handed over doesn't come back: when
+// the setup asks again, that is the one that was refused.
+func (s *Shell) pickSoloistKey() {
+	f := soloistSetup(s)
+	if f.unwatch == nil {
+		return
+	}
+	text := strings.TrimSpace(s.clip.Text())
+	if !soloistKeyShape.MatchString(text) || sha256.Sum256([]byte(text)) == f.gave {
+		return
+	}
+	if f.key != "" && f.key != f.picked && !f.wrong {
+		return
+	}
+	f.key, f.picked, f.wrong = text, text, false
+}
+
+// pickedKey is whether the key in the field is the clipboard's, untouched.
+func (f *soloistForm) pickedKey() bool { return f.picked != "" && f.key == f.picked }
 
 // step is what the dialog shows: App's stage, or the key over a failure.
 func (f *soloistForm) step() app.SoloistStage {
@@ -111,6 +179,7 @@ func (s *Shell) soloistMoved(st app.SoloistState) {
 	f := soloistSetup(s)
 	was, wasRefused := f.st.Stage, f.refused()
 	f.st = st
+	s.watchSoloistKey()
 	switch {
 	case f.open:
 	case f.refused() && !wasRefused:
@@ -174,7 +243,7 @@ func (s *Shell) soloistOverlay() {
 			s.modalKeys(modal)
 			modal.Children(func() {
 				scrim := ui.ButtonBase().Key("soloist-scrim").Style(fill).Label("Close Soloist setup").TabStop(false)
-				backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+				backdropBlur(scrim, 8, s.modalScrim(0.75), 0)
 				scrim.OnClick(s.act(s.closeSoloist))
 				scrim.OverlayShortcut(0, ui.KeyEscape, s.act(s.closeSoloist))
 				s.body(ui.Row()).Key("soloist-center").Style(fill, style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
@@ -225,6 +294,7 @@ func (s *Shell) soloistStep(f *soloistForm, at app.SoloistStage) {
 				s.soloistPairing(f, say)
 			case app.SoloistReady:
 				say("Press play in aria.fm and Soloist plays it on this computer. You can close the Spotify app.")
+				s.soloistWallUndo(f)
 			case app.SoloistFailed:
 				textSM.on(ui.Text(s.text(func() string { return soloistProblem(f.st.Err) }))).Style(style.LineHeight(1.5), style.TextColor(quiet))
 			}
@@ -244,7 +314,10 @@ func (s *Shell) soloistStep(f *soloistForm, at app.SoloistStage) {
 		case app.SoloistReady:
 			s.primaryButton("soloist-done", "Done", textXS, roundFull, no).AutoFocus().OnClick(s.act(s.closeSoloist))
 		case app.SoloistFailed:
-			plain("soloist-rekey", "Use a different key", func() { f.again = true })
+			plain("soloist-rekey", "Use a different key", func() {
+				f.again = true
+				s.watchSoloistKey()
+			})
 			s.primaryButton("soloist-retry", "Try again", textXS, roundFull, no).OnClick(s.act(func() { background(s.b.RetrySoloist) }))
 		default:
 			// It goes on without the dialog, and Preferences shows it.
@@ -281,14 +354,17 @@ func (s *Shell) soloistKey(f *soloistForm, say func(string)) {
 	s.soloistSay(2, "Paste it here.", func() {
 		in := ui.TextInputBase(fieldSignal(s, &f.key)).Placeholder("Soloist key").Password(true).OnSubmit(s.act(s.submitSoloistKey))
 		s.dialogInput(textSM.on(in.Key("soloist-key-in").Label("Soloist key"))).AutoFocus()
-		ui.Show(s.when(func() bool { return f.refused() && !f.wrong }), func() {
+		ui.Show(s.when(func() bool { return f.refused() && !f.wrong && !f.pickedKey() }), func() {
 			textXS.on(ui.Text("Soloist couldn't sign in with that key. Make sure you copied all of it, then try again.")).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return k.Destructive })))
+		})
+		ui.Show(s.when(f.pickedKey), func() {
+			textXS.on(ui.Text("Got it from your clipboard. Press Set up to go on.")).Style(style.TextColor(s.color(func() style.Color { return k.Success })))
 		})
 		ui.Show(s.when(func() bool { return f.wrong }), func() {
 			textXS.on(ui.Text("That doesn't look like a Soloist key. Copy it again from Spotify's page.")).Style(style.TextColor(s.color(func() style.Color { return k.Destructive })))
 		})
 	})
-	next := "Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify desktop app."
+	next := "Next, aria.fm downloads Soloist from Spotify, and you choose it once in the Spotify app."
 	if !soloistSetup(s).st.Shaped {
 		next += " The equalizer and mono audio don't work with Soloist on this computer."
 	}
@@ -318,14 +394,25 @@ func (s *Shell) soloistBar(f *soloistForm) {
 func (s *Shell) soloistPairing(f *soloistForm, say func(string)) {
 	k := &s.k
 	say("This signs Soloist in to your account. You only do it once.")
-	s.soloistSay(1, "Open the Spotify desktop app on this computer, signed in to the same account.", nil)
+	// Only another device can choose it here, so the firewall comes first.
+	phone := f.st.PhoneOnly
+	where := "desktop app on this computer, signed in to the same account."
+	if phone {
+		where = "app on your phone or another computer. It has to be on the same network and signed in to the same account."
+		s.soloistWallNotice(f)
+	}
+	s.soloistSay(1, "Open the Spotify "+where, nil)
 	s.soloistSay(2, "Play any song there.", nil)
 	s.soloistSay(3, "Open its list of devices and choose:", func() {
 		textSM.on(ui.Text(s.text(func() string { return f.st.Device }))).Style(style.AlignSelf(style.Start), style.Padding(6, 10, 6, 10), style.Radius(roundSM),
 			style.FontWeight(500), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.6) })), style.TextColor(s.color(func() style.Color { return k.Foreground })))
 	})
 	s.soloistNote("Music may start playing here when you do.")
-	s.soloistNote("Not in the list, Unavailable, or stuck connecting? Try a phone on the same Wi-Fi. A firewall, a VPN or guest Wi-Fi can get in the way. If both say Unavailable, it may not be anything on your side: try again later.")
+	if !phone {
+		s.soloistWallNotice(f)
+	}
+	s.soloistNote("Is everything in the list Unavailable? Turn off your VPN if you use one, then quit that app completely and open it again.")
+	s.soloistNote("Still not there, or stuck connecting? Try a phone on the same Wi-Fi. A firewall or guest Wi-Fi can get in the way. If it's Unavailable there too, it may not be anything on your side: try again later.")
 	textXS.on(ui.Text("Waiting for you to choose it…")).Style(style.TextColor(s.color(func() style.Color { return k.Primary })))
 }
 

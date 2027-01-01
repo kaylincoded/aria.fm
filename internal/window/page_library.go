@@ -255,13 +255,14 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 	k := &s.k
 	return s.tabPillIn(key, label, on, tabInks{
 		ground: func() style.Color { return k.Secondary },
+		front:  func() style.Color { return k.Foreground },
 		rest:   func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) },
 	}, width...)
 }
 
 // tabInks is what a tabPill is colored with: the ground behind the tab in
-// front, and the label of the others.
-type tabInks struct{ ground, rest func() style.Color }
+// front, its label, and the label of the others.
+type tabInks struct{ ground, front, rest func() style.Color }
 
 // heroTabPill is a tabPill over an artist's picture, which shows through
 // it: the Library's ground is solid, and over a picture it was a black
@@ -269,8 +270,16 @@ type tabInks struct{ ground, rest func() style.Color }
 func (s *Shell) heroTabPill(key, label string, on func() bool) ui.Element {
 	k := &s.k
 	return s.tabPillIn(key, label, on, tabInks{
-		ground: func() style.Color { return theme.WithAlpha(k.Foreground, 0.1) },
-		rest:   func() style.Color { return theme.WithAlpha(k.Foreground, 0.6) },
+		ground: func() style.Color {
+			// Dark ink on a pane of its own color has less to stand on
+			// than on the photo (aria.fm-4vgw.4).
+			if s.lightGround() {
+				return theme.WithAlpha(k.Card, 0.6)
+			}
+			return theme.WithAlpha(k.Foreground, 0.1)
+		},
+		front: s.heroInk(1),
+		rest:  s.heroInk(0.6),
 	})
 }
 
@@ -306,7 +315,7 @@ func (s *Shell) tabPillIn(key, label string, on func() bool, inks tabInks, width
 			}),
 			style.Dynamic(bind(s, func() style.Attr {
 				if on() {
-					return style.TextColor(k.Foreground)
+					return style.TextColor(inks.front())
 				}
 				return style.Of(style.TextColor(inks.rest()), style.GroupHover(style.TextColor(theme.WithAlpha(k.Foreground, 0.9))))
 			})))

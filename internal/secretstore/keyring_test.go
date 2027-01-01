@@ -38,7 +38,7 @@ func TestKeyringStoresPerProviderAndKey(t *testing.T) {
 		t.Errorf("beta/token = %q %v", v, ok)
 	}
 	// The entry name is the documented one.
-	if v, err := keyring.Get(service, "providers/alpha/token"); err != nil || v != "a" {
+	if v, err := keyring.Get(service(), "providers/alpha/token"); err != nil || v != "a" {
 		t.Errorf("entry providers/alpha/token = %q, %v", v, err)
 	}
 	if err := k.Delete(ctx, "alpha", "token"); err != nil {
@@ -58,7 +58,7 @@ func TestKeyringStoresPerProviderAndKey(t *testing.T) {
 func TestKeyringReachesLegacyEntries(t *testing.T) {
 	mock(t)
 	ctx := context.Background()
-	if err := keyring.Set(service, "alpha", "old"); err != nil {
+	if err := keyring.Set(service(), "alpha", "old"); err != nil {
 		t.Fatal(err)
 	}
 	k := Keyring{}
@@ -68,13 +68,13 @@ func TestKeyringReachesLegacyEntries(t *testing.T) {
 	if err := k.SetLegacy(ctx, "alpha", []byte("rotated")); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := keyring.Get(service, "alpha"); err != nil || v != "rotated" {
+	if v, err := keyring.Get(service(), "alpha"); err != nil || v != "rotated" {
 		t.Errorf("SetLegacy wrote %q, %v", v, err)
 	}
 	if err := k.DeleteLegacy(ctx, "alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := keyring.Get(service, "alpha"); !errors.Is(err, keyring.ErrNotFound) {
+	if _, err := keyring.Get(service(), "alpha"); !errors.Is(err, keyring.ErrNotFound) {
 		t.Errorf("legacy entry still there: %v", err)
 	}
 	if err := k.DeleteLegacy(ctx, "alpha"); err != nil {

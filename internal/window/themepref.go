@@ -18,6 +18,7 @@ import (
 // One self-describing value:
 //
 //	"aria"              the native palette — globals.css's own, not derived
+//	"aria-light"        our own light palette, aria.fm (light) (aria.fm-kw5t.7)
 //	"builtin:<slug>"    a shipped theme
 //	"custom:<slug>"     a user's theme, from <config>/aria.fm/themes/
 //	"omarchy"           follow the desktop (Linux, aria.fm-q6ub)
@@ -26,10 +27,14 @@ import (
 // setting, a deleted custom theme, omarchy gone) returns the native palette
 // AND says why.
 
-const nativeTheme = "aria"
+const (
+	nativeTheme      = "aria"
+	nativeLightTheme = "aria-light"
+)
 
-// themeApplication is what a caller wants applied: a theme's palette, or
-// nothing (the native one).
+// themeApplication is what a caller wants applied: a theme's palette. native
+// says it is one of aria.fm's own two, which are the ones that wear color
+// from the cover (aria.fm-kw5t.7).
 type themeApplication struct {
 	native bool
 	k      theme.Tokens
@@ -81,6 +86,9 @@ func resolveTheme(ref string, ctx resolveContext) resolution {
 	if ref == "" || ref == nativeTheme {
 		return nativeResolution(nativeTheme, "")
 	}
+	if ref == nativeLightTheme {
+		return resolution{application: themeApplication{native: true, k: theme.AriaLightTokens, mode: "light"}, resolved: ref}
+	}
 	if ref == "omarchy" {
 		if ctx.omarchy == nil {
 			return nativeResolution(nativeTheme, "Omarchy is selected but no desktop theme was found. Using aria.fm's palette.")
@@ -123,7 +131,7 @@ type themePreview struct {
 	foreground      style.Color
 	mutedForeground style.Color
 	// primary is always the brand rose — it is in every theme, which is
-	// the point.
+	// the point. aria.fm (light) wears it a notch deeper, and its tile too.
 	primary style.Color
 }
 
@@ -134,8 +142,17 @@ type themeChoice struct {
 	preview themePreview
 }
 
+// label is what the choice is called aloud. The two of ours share a name,
+// told apart on screen by the badge, which a button's label does not read.
+func (c themeChoice) label() string {
+	if c.ref == nativeLightTheme {
+		return c.name + ", light"
+	}
+	return c.name
+}
+
 // themeChoices is every theme the picker should offer, in display order:
-// aria.fm first, then the built-ins, then anything the user authored, then
+// aria.fm's own two first, then the built-ins, then anything the user authored, then
 // Omarchy only when a desktop theme was detected (docs/theming.md).
 func themeChoices(ctx resolveContext) []themeChoice {
 	rows := []themeChoice{{
@@ -152,6 +169,19 @@ func themeChoices(ctx resolveContext) []themeChoice {
 			foreground:      style.Hex("#fafafa"),
 			mutedForeground: style.Hex("#999999"),
 			primary:         style.Hex(theme.BrandPrimary),
+		},
+	}, {
+		ref:  nativeLightTheme,
+		name: "aria.fm",
+		mode: "light",
+		preview: themePreview{
+			background:      theme.AriaLightTokens.Background,
+			card:            theme.AriaLightTokens.Chrome,
+			secondary:       theme.AriaLightTokens.Secondary,
+			border:          theme.AriaLightTokens.Border,
+			foreground:      theme.AriaLightTokens.Foreground,
+			mutedForeground: theme.AriaLightTokens.MutedForeground,
+			primary:         theme.AriaLightTokens.Primary,
 		},
 	}}
 	for _, e := range theme.Catalog {
@@ -210,13 +240,19 @@ type themeEngine struct {
 	// like nothing is selected.
 	fallback string
 	booted   bool
+	// base is the theme's own palette, before color from the cover tints
+	// it (covercolor.go): what the window wears with the feature off.
+	base theme.Tokens
+	// native is whether base is one of aria.fm's own palettes, which are
+	// the ones color from the cover tints (aria.fm-kw5t.7).
+	native bool
 	// stopOmarchy ends the desktop follower; nil when it is not running.
 	stopOmarchy chan struct{}
 }
 
 func (s *Shell) theme() *themeEngine {
 	return featureState(s, "theme", func() *themeEngine {
-		return &themeEngine{ref: nativeTheme, mode: "dark"}
+		return &themeEngine{ref: nativeTheme, mode: "dark", base: theme.AriaTokens, native: true}
 	})
 }
 
@@ -224,12 +260,27 @@ func (s *Shell) theme() *themeEngine {
 // derive's output replacing s.k, which lib/theme/apply.ts does by writing
 // --color-* onto :root. The swap here is instant; a theme picked in
 // Preferences cross-fades around it (fadeTheme, themefade.go).
+//
+// A fade in flight (a song's colors changing) is turned toward the new
+// palette rather than left to land on the old one.
 func (s *Shell) applyTheme(ref string) {
+	to := s.themeTarget(ref)
+	if f := s.theme().fade; f != nil {
+		f.to = to
+		return
+	}
+	s.k = to
+}
+
+// themeTarget resolves a reference, makes it the theme in use, and returns
+// the palette the window should wear for it.
+func (s *Shell) themeTarget(ref string) theme.Tokens {
 	t := s.theme()
 	r := resolveTheme(ref, t.ctx)
 	t.ref, t.mode, t.fallback = ref, r.application.mode, r.fallbackReason
-	s.k = r.application.k
+	t.base, t.native = r.application.k, r.application.native
 	s.followDesktop(ref == "omarchy")
+	return s.withCover(t.base)
 }
 
 // followDesktop starts or stops the Omarchy follower, which runs only
@@ -262,9 +313,6 @@ func (s *Shell) bootTheme() {
 	if t.booted {
 		return
 	}
-	if doc, ok := readOmarchy(); ok {
-		t.ctx.omarchy = &doc
-	}
 	settingsLoad := func() (settings.Settings, bool) {
 		cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
 			return b.GetSettings(), nil
@@ -285,11 +333,28 @@ func (s *Shell) bootTheme() {
 			return
 		}
 		cfg, _ := settingsLoad()
-		t.booted = true
-		s.applyTheme(cfg.UI.Theme)
+		s.bootThemeFrom(cfg)
 		if !mounting {
 			s.touch()
 		}
 	})
 	mounting = false
+}
+
+// bootThemeFrom applies the stored theme from settings already in hand.
+// The live shell calls it before the window exists, the settings being a
+// read of memory, so the window is made on the theme's ground and the
+// first frame wears it: a light theme opened on black for a moment while
+// the settings were read beside the main thread (aria.fm-4vgw.1).
+func (s *Shell) bootThemeFrom(cfg settings.Settings) {
+	t := s.theme()
+	if t.booted {
+		return
+	}
+	t.booted = true
+	if doc, ok := readOmarchy(); ok {
+		t.ctx.omarchy = &doc
+	}
+	s.cover().off = cfg.UI.CoverColorOff
+	s.applyTheme(cfg.UI.Theme)
 }

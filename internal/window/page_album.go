@@ -236,6 +236,7 @@ func (s *Shell) albumPage(r route) {
 		st.heroURL = url
 		s.art.get(url)
 		s.registerHero(r.key(), url)
+		s.seatHero(r.key(), func() *ui.ScrollState { return st.scroll }, nil)
 		s.touch()
 	})
 	// The rest's failure, toasted once.
@@ -590,7 +591,7 @@ func (s *Shell) moreByShelf(st *albumState, by *types.Artist, shown []types.Albu
 	cols := s.pageColumns()
 	ui.Column().Key("more-by").Style(fade, style.Padding(40, 0, 0, 0), style.Gap(16)).Children(func() {
 		ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			textLG.on(ui.Text("More by "+by.Name)).Style(style.FontWeight(300), style.SingleLine(true), style.Grow(1), style.Basis(0), style.MinWidth(0))
+			textLG.on(ui.Text("More by "+by.Name)).Style(style.TextColor(s.heroInk(1)), style.FontWeight(300), style.SingleLine(true), style.Grow(1), style.Basis(0), style.MinWidth(0))
 			if more {
 				s.outlinePill("more-by-all", "Show all").Style(style.AlignSelf(style.Center), style.NoShrink(true)).OnClick(s.act(func() {
 					s.hintArtist(by)
@@ -636,7 +637,7 @@ func (s *Shell) panelSlice(heroURL string, stage func() ui.Rect, first, last boo
 		bottom, bottomEdge, bottomRound = 8, 1, rounded
 	}
 	panel := ui.Column().Key("panel").Style(style.Padding(top, 8, bottom, 8), style.Overflow(style.Clip),
-		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.4) })),
+		style.Background(s.color(s.panelFill)),
 		style.BorderColor(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.5) })),
 		style.BorderWidth(topEdge, 1, bottomEdge, 1), style.Radius(topRound, topRound, bottomRound, bottomRound))
 	s.frostSlice(panel, heroURL, stage, topRound, bottomRound)
@@ -658,7 +659,7 @@ func (s *Shell) frostSlice(slice ui.Element, heroURL string, stage func() ui.Rec
 	// bitmap alone, so a frost in hand, as coming from the album's artist,
 	// starts whole rather than fading in again behind a first frame with no
 	// list box to place it by (aria.fm-nkch).
-	fade := imgFade(bind(s, func() bool { return s.art.frost(heroURL) != nil }))
+	fade := imgFade(bind(s, func() bool { return s.frostOf(heroURL) != nil }))
 	// The painting reads the fade and the bitmap: each step of the fade
 	// paints the slice again.
 	ui.Watch(fade.Get, func(float32, float32) { slice.Repaint() })
@@ -667,7 +668,7 @@ func (s *Shell) frostSlice(slice ui.Element, heroURL string, stage func() ui.Rec
 	// frost drew off until it ended (aria.fm-nkch); with no list box yet,
 	// on the page's first frames, it went missing (aria.fm-6hos).
 	slice.Draw(func(p *ui.Painter, r ui.Rect) {
-		bmp := s.art.frost(heroURL)
+		bmp := s.frostOf(heroURL)
 		if bmp == nil {
 			return
 		}
@@ -676,7 +677,7 @@ func (s *Shell) frostSlice(slice ui.Element, heroURL string, stage func() ui.Rec
 		if !ok {
 			return
 		}
-		tint := style.RGBA(255, 255, 255, frostOpacity*fade.Peek())
+		tint := style.RGBA(255, 255, 255, s.frostShare()*fade.Peek())
 		// A clip has one radius for all four corners, so a slice round at
 		// one end only is the slice's own rectangle and, inside it, a
 		// rounded one that runs past its square end.
@@ -748,19 +749,19 @@ func (s *Shell) albumHero(a *types.Album, totalMs, count int, own *history.Own, 
 			if note := releaseNote(a.ReleaseDate, a.ReleaseDatePrecision, s.now); note != "" {
 				kind += " · " + note
 			}
-			text10.on(ui.Text(strings.ToUpper(kind))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.55) })))
+			text10.on(ui.Text(strings.ToUpper(kind))).Style(style.LetterSpacing(1), style.TextColor(s.heroInk(0.55)))
 			size := text2XL
 			lines := style.MaxLines(2)
 			if sm {
 				size, lines = text4XL, style.SingleLine(true)
 			}
-			size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.MinWidth(0), lines)
+			size.on(ui.Text(a.Name)).Style(style.FontWeight(300), style.LineHeight(1.25), style.MinWidth(0), lines, style.TextColor(s.heroInk(1)))
 			s.heroArtists(a.Artists, menu)
 			meta(textXS.on(ui.Text(strings.Join(nonEmpty(
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · "))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })), style.FontFeatures("tnum")))
+			), " · "))).Style(style.TextColor(s.heroInk(0.65)), style.FontFeatures("tnum")))
 			// The listener's own plays of the album, in the room beside
 			// the cover (aria.fm-wl67.8).
 			s.ownRow(fixed(own), a.Name, bind(s, s.albumOwnRoom))
@@ -780,11 +781,11 @@ func (s *Shell) albumHero(a *types.Album, totalMs, count int, own *history.Own, 
 //
 // menu opens the header's menu at a link, for a right-click on one.
 func (s *Shell) heroArtists(as []types.Artist, menu func(at ui.Point)) {
-	k := &s.k
 	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
 	// and the comma after it are one item, so a line never starts with a
 	// comma.
 	space := spaceWidth(textSM.px)
+	quiet, whole := s.heroInk(0.85), s.heroInk(1)
 	ui.Row().Key("hero-artists").Style(style.MinWidth(0), style.Wrap(true), style.Align(style.Baseline)).Children(func() {
 		for i := range as {
 			a := &as[i]
@@ -807,11 +808,11 @@ func (s *Shell) heroArtists(as []types.Artist, menu func(at ui.Point)) {
 					// of the label's style, following the link as its group.
 					textSM.on(ui.Text(a.Name)).Style(style.SingleLine(true), style.MinWidth(0),
 						style.Dynamic(bind(s, func() style.Attr {
-							return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+							return style.Of(style.TextColor(quiet()), style.GroupHover(style.TextColor(whole()), style.Underline(true)))
 						})))
 				})
 				if i < len(as)-1 {
-					textSM.on(ui.Text(",")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) })), style.NoShrink(true), style.Margin(0, space, 0, 0))
+					textSM.on(ui.Text(",")).Style(style.TextColor(s.heroInk(0.85)), style.NoShrink(true), style.Margin(0, space, 0, 0))
 				}
 			})
 		}

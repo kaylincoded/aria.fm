@@ -21,6 +21,10 @@ type trackRowOpts struct {
 	trackNumber               int // 0: show the artwork
 	hideArtists, hideAlbum    bool
 	wrapTitle                 bool
+	// namesOnly is a row of its picture and names, with no heart and no
+	// duration: Now playing's next song, which has little room for more
+	// than its title (aria.fm-kw5t.8). Its menu still saves it.
+	namesOnly bool
 	// onPlay plays the row; nil makes a row that doesn't play.
 	onPlay func(uri string)
 	// onAddToQueue shows the add-to-queue button from md.
@@ -42,6 +46,17 @@ type trackRowOpts struct {
 	listKey string
 	// option is the row's place in list, which trackRow fills in.
 	option *trackOption
+	// onRemove takes the row out of the list it is in (the queue's,
+	// aria.fm-0hrx.9): a cross over the duration while the row is
+	// hovered, in the duration's place so nothing moves.
+	onRemove func()
+	// menuTop are items the row's menu starts with, above the track's own.
+	menuTop func() []menuItem
+	// dragRow, when set, makes the row's button a drag source, and its
+	// title, which is one of its own inside it: the button,
+	// not the list row around it, since a press finds the first source or
+	// pointer handler above what it hit, and the button has the menu's.
+	dragRow func(el ui.Element)
 }
 
 // pointerOnly makes el, inside a track list's row, the pointer's: no stop
@@ -140,7 +155,7 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 		style.When(func() bool { return why() != playable || o.onPlay != nil || is(o.current) }, style.Cursor(style.CursorPointer)),
 		s.themed(func() style.Attr {
 			if is(o.current) {
-				return style.Of(style.Background(theme.WithAlpha(k.Primary, 0.10)), style.Hover(style.Background(theme.WithAlpha(k.Primary, 0.15))))
+				return style.Of(style.Background(theme.WithAlpha(k.Playing, 0.10)), style.Hover(style.Background(theme.WithAlpha(k.Playing, 0.15))))
 			}
 			return style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.4)))
 		}))
@@ -156,6 +171,18 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 		}
 	})
 	menu := func(at ui.Point) { s.openTrackMenu(at, t) }
+	if o.menuTop != nil {
+		menu = func(at ui.Point) {
+			tc := *t
+			s.openMenu(at, func() []menuItem {
+				top := o.menuTop()
+				if len(top) == 0 {
+					return s.trackMenu(&tc)
+				}
+				return append(append(top, menuSep()), s.trackMenu(&tc)...)
+			})
+		}
+	}
 	if o.list != nil {
 		// One option of the list's, which a screen reader reads for the
 		// row: the button is the pointer's.
@@ -169,6 +196,9 @@ func (s *Shell) trackRow(key string, t *types.Track, o trackRowOpts) {
 		row.OnClick(play)
 	}
 	s.onRightClick(row, menu)
+	if o.dragRow != nil {
+		o.dragRow(row)
+	}
 	layout := bind(s, func() rowLayout {
 		sm, md := s.winW >= bpSM, s.winW >= bpMD
 		px, gap, size, dw, trail := rowMetrics(o, sm)
@@ -211,7 +241,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			// to carry, which a rose title over a photo was not legible
 			// enough to (aria.fm-ewbl).
 			titleInk := s.color(func() style.Color { return k.Foreground })
-			linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
+			linked := !o.hideAlbum && t.Album.ID != ""
 			// The title's line: the title, and an explicit song's E a small
 			// gap after it, inside the title's cell, so no column after it
 			// moves with it. The title gives way to the E when the cell is
@@ -227,7 +257,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 					// shrinks, so a long title is what gives way to the E.
 					b := ui.ButtonBase().Key("title").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Name).Tooltip(t.Name)
 					o.pointerOnly(b)
-					if !o.wrapTitle {
+					if !o.wrapTitle && !o.dense {
 						// The button is inline in its column, so it sits in one
 						// of the column's own lines: the body's 24px, with the
 						// 20px title 2 under its top. That is what makes a
@@ -247,6 +277,12 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 						s.openTrack(t)
 					}))
 					s.onRightClick(b, menu)
+					// The menu's handler keeps a press from the row's drag, so
+					// a row that is dragged is dragged by its title too
+					// (aria.fm-kw5t.9).
+					if o.dragRow != nil {
+						o.dragRow(b)
+					}
 					s.whileHovered(b, func() { s.warmTrack(t) })
 					b.Children(func() {
 						s.rowTitle(t.Name, o, titleInk, true)
@@ -288,6 +324,9 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				})
 			})
 		}
+		if o.namesOnly {
+			return
+		}
 		// A right-click on the row's own buttons is the row's, as the
 		// contextmenu event bubbles to it (aria.fm-i24e.19.48).
 		s.onRightClick(o.pointerOnly(s.trackHeart("like", t, 14, 6)), menu)
@@ -322,8 +361,24 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 				})
 			})
 		}
-		textXS.on(ui.Text(fmtClock(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
+		clock := textXS.on(ui.Text(fmtClock(t.DurationMs)).Style(style.Width(dw+trail), style.Padding(0, trail, 0, 0), style.TextAlign(style.End))).Style(style.Font(fontMono)).
 			Style(style.TextColor(muted), style.FontFeatures("tnum"), style.NoShrink(true))
+		if o.onRemove != nil {
+			s.removeOverClock(clock, t, o, trail)
+		}
+	})
+}
+
+// removeOverClock puts a row's remove button where its duration is,
+// shown while the row is hovered with the duration hidden under it, so
+// neither the title nor the heart moves (aria.fm-0hrx.9).
+func (s *Shell) removeOverClock(clock ui.Element, t *types.Track, o trackRowOpts, trail float32) {
+	k := &s.k
+	clock.Style(style.GroupHover(style.Opacity(0)))
+	ui.Row().Key("remove-box").Style(style.Position(style.Absolute), style.Right(trail-6), style.Top(0), style.Bottom(0), style.Align(style.Center),
+		style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
+		b := o.pointerOnly(s.glyphPad("remove", "x", "Remove "+t.Name+" from the queue", 14, 6, s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) })))
+		b.OnClick(s.act(o.onRemove))
 	})
 }
 
@@ -438,7 +493,10 @@ func (s *Shell) rowTitle(title string, o trackRowOpts, ink func() style.Color, l
 		}
 		textSM.on(l).Style(style.MinWidth(0))
 		if o.current != nil {
-			l.Style(style.When(s.when(o.current), style.Of(style.FontWeight(700), playingShadow)))
+			l.Style(style.When(s.when(o.current), style.Of(style.FontWeight(700))))
+			// The lift is a dark ground's: on a light one a dark halo
+			// smudges the title (aria.fm-feha).
+			l.Style(style.When(s.when(func() bool { return o.current() && !s.lightGround() }), playingShadow))
 		}
 		if o.wrapTitle {
 			l.Style(style.MaxLines(2), style.MaxWidth(style.Percent(100)))
@@ -606,12 +664,13 @@ func (s *Shell) eqGlyph(playing func() bool) {
 // artist; a right-click on one calls menu with the pointer's place in the
 // window. ink is a color binding.
 //
-// The TSX line is `truncate` over inline-block links: a link that doesn't
-// fit whole is dropped and the line ends with an ellipsis ("…Forever, …"),
-// while the first, when it alone is too long, is clipped. So the names
-// that fit in the line's width are drawn and the rest are not
-// (aria.fm-i24e.19.48). The line's width is a reader, and the names are
-// made anew as how many fit, or the ink, changes (aria.fm-gt8g).
+// The names that fit in the line's width are drawn, the next is cut with an
+// ellipsis, and the rest are not drawn. The TSX line, `truncate` over
+// inline-block links, dropped the next one whole: one long name left
+// "Justice, …" on a line with room for twenty letters more
+// (aria.fm-kw5t.10). It still goes where only a letter or two would fit.
+// The line's width is a reader, and the names are made anew as how many
+// fit, or the ink, changes (aria.fm-gt8g).
 //
 // tip has the names show every artist, comma separated, as the pointer
 // rests on any of them or on the ellipsis: the side panels', which are
@@ -657,12 +716,27 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 				names.Style(style.AlignSelf(style.Start), style.MaxWidth(style.Percent(100))).Tooltip(artistNames(as))
 			}
 			names.Children(func() {
-				for i := range as[:f.shown] {
+				n := f.shown
+				if f.tail == artistsTailCut {
+					n++
+				}
+				for i := range as[:n] {
 					a := &as[i]
 					if i > 0 {
 						textXS.on(ui.Text(",")).Style(style.TextColor(c), style.NoShrink(true), style.Margin(0, space, 0, 0))
 					}
 					b := ui.ButtonBase().Key(i).Group().Style(style.MinWidth(0), style.Radius(linkRadius)).Label(a.Name)
+					switch f.tail {
+					case artistsTailUnmeasured:
+						b.Style(style.NoShrink(true))
+					case artistsTailCut:
+						b.Style(style.NoShrink(i < f.shown))
+						if i == f.shown {
+							// Never whole: where the name fits and the ones
+							// after it do not, its ellipsis says so.
+							b.Style(style.Shrink(1), style.MaxWidth(widths[i]-1))
+						}
+					}
 					for _, fn := range own {
 						fn(b)
 					}
@@ -696,14 +770,22 @@ const (
 	linkRadius   = 3
 )
 
-// What ends an artist line: nothing when every name is shown, else ", …"
-// after the last name that fits, or "…" alone where that is all there is
-// room for.
+// What ends an artist line: nothing when every name is shown, else the next
+// name, cut; ", …" after the last name that fits where there is no room for
+// that, or "…" alone where that is all there is room for. A line's first
+// frame does not know its width yet: its names run past the edge, where
+// shrinking to it would flash every one of them cut (aria.fm-kw5t.10).
 const (
 	artistsTailNone = iota
 	artistsTailComma
 	artistsTailBare
+	artistsTailCut
+	artistsTailUnmeasured
 )
+
+// artistCutMin is the least of a name worth showing: about four letters and
+// the ellipsis.
+const artistCutMin = 36
 
 // artistsFit is how many names a line shows, and what ends it.
 type artistsFit struct{ shown, tail int }
@@ -744,7 +826,10 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 	// Half a DIP of slack: the line's width and the sum of its parts round
 	// apart.
 	const slack = 0.5
-	if avail <= 0 || full <= avail+slack {
+	if avail <= 0 {
+		return artistsFit{len(names), artistsTailUnmeasured}
+	}
+	if full <= avail+slack {
 		return artistsFit{len(names), artistsTailNone}
 	}
 	ell := artistWidth(ui.Span{Text: "…"})
@@ -759,7 +844,10 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 	// (aria.fm-5ne8: wider word spaces made "Somewhere Far Away Forever"
 	// fill a palette row's line exactly, and the cut went unmarked).
 	tail := artistsTailBare
-	if x+sep+ell <= avail+slack {
+	switch {
+	case shown < len(names) && x+sep+min(names[shown], artistCutMin) <= avail:
+		tail = artistsTailCut
+	case x+sep+ell <= avail+slack:
 		tail = artistsTailComma
 	}
 	return artistsFit{shown, tail}

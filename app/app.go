@@ -1,6 +1,7 @@
 package app
 
 import (
+	"aria.fm/internal/profile"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
+	"aria.fm/internal/secretstore"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/soloist"
 	"aria.fm/internal/store"
@@ -74,12 +76,26 @@ const connectDeviceBaseName = "aria.fm"
 // It includes the hostname, "aria.fm (nova)", because librespot derives the
 // device id from the name: two installs on one account with the bare name
 // collapse into one device, and each can latch onto the other machine's id.
+//
+// A profile's name joins it, "aria.fm (nova, test)", for the same reason
+// (aria.fm-lvd1).
 var connectDeviceName = sync.OnceValue(func() string {
-	if h, err := os.Hostname(); err == nil && h != "" {
-		return connectDeviceBaseName + " (" + h + ")"
-	}
-	return connectDeviceBaseName
+	h, _ := os.Hostname()
+	return deviceNameOf(h, profile.Name())
 })
+
+func deviceNameOf(host, profile string) string {
+	var in []string
+	for _, part := range []string{host, profile} {
+		if part != "" {
+			in = append(in, part)
+		}
+	}
+	if len(in) == 0 {
+		return connectDeviceBaseName
+	}
+	return connectDeviceBaseName + " (" + strings.Join(in, ", ") + ")"
+}
 
 // reconnectBackoff is the schedule (one entry per attempt). After the last
 // entry, sessionState transitions to disconnected and waits for a manual
@@ -173,6 +189,16 @@ type App struct {
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
+	// Audio keys kept between sessions (audio_keys.go, aria.fm-dpa4.9).
+	// keysMu guards keys, keysTried and keysSeeded; keyNotes is written by
+	// one goroutine, started by keysWriter.
+	keysMu     sync.Mutex
+	keys       keyKeeper
+	keysTried  bool
+	keysSeeded bool
+	masterKeys masterKeys
+	keysWriter sync.Once
+	keyNotes   chan keyNote
 
 	// episodes is how far the listener got in each episode
 	// (episode_progress.go).
@@ -186,6 +212,10 @@ type App struct {
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
 	overviewFlight singleflight.Group
+	// The session's search (session_search.go, aria.fm-q0ea), made on the
+	// first search once the engine can sign requests.
+	pathSearchOnce sync.Once
+	pathSearch     *pathSearch
 	// artistReadsRefused is set once the Web API has said this Client ID may
 	// not read an artist's songs or releases as we ask (artist_catalog.go).
 	artistReadsRefused atomic.Bool
@@ -249,6 +279,8 @@ func New(
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
 		metaStore:    metaStore,
+		masterKeys:   secretstore.Keyring{},
+		firewall:     systemFirewall,
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
@@ -339,11 +371,12 @@ func (a *App) audioCacheLimit() uint64 {
 func (a *App) Startup() {
 	appLog.Info("aria.fm starting up")
 	if a.librespot != nil {
-		a.librespot.RegisterEventHandler(a.handleLibrespotEvent)
+		a.librespot.RegisterEventHandler(a.onEngineEvent)
 		if a.audio != nil {
 			a.librespot.RegisterPCMCallback(func(pcm []byte) {
 				_, _ = a.audio.Write(pcm)
 			})
+			a.engine().RegisterPCMMarks(a.markPCM)
 		}
 		if err := a.librespot.Init(); err != nil {
 			appLog.Error("librespot.Init failed", "err", err)
@@ -361,6 +394,7 @@ func (a *App) Startup() {
 		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
 		a.applyEQ(s.Audio.EQ)
 		a.applyMono(s.Audio.Mono)
+		a.applyCrossfade(s.Playback.Crossfade)
 	}
 	a.applyMediaControls(a.mediaControlsOn())
 	// The loops live as long as the app: a panic in one ends it rather
@@ -514,8 +548,8 @@ func (a *App) ClearCache() error {
 	return a.requestSessionRestart(true)
 }
 
-// clearNonAudioCaches empties the cover-art directory and the metadata
-// database. Best-effort: failures are logged, not returned, because the
+// clearNonAudioCaches empties the cover-art directory, the metadata
+// database and the engine's database (aria.fm-9abh). Best-effort: failures are logged, not returned, because the
 // audio cache is already gone by now and most of the clear happened
 // (aria.fm-5eld). Both re-populate on demand.
 func (a *App) clearNonAudioCaches() {
@@ -529,6 +563,11 @@ func (a *App) clearNonAudioCaches() {
 	if a.metaStore != nil {
 		if err := a.metaStore.Clear(); err != nil {
 			cacheLog.Warn("ClearCache: clear metadata cache", "err", err)
+		}
+	}
+	for _, f := range cache.EngineDBFiles(a.cacheRoot) {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			cacheLog.Warn("ClearCache: remove the engine database", "file", f, "err", err)
 		}
 	}
 }
@@ -1344,8 +1383,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.setPlayerStopped(false)
 		a.notePlaybackStarted()
 		// The point playback resumed from; it advances from here until the
-		// next state change, so noteLocalPosition timestamps it.
-		a.noteLocalPosition(payload, true)
+		// next state change, so noteLocalPosition timestamps it. A song a
+		// crossfade starts is told before it sounds, by the output's lead
+		// (aria.fm-0hrx.12).
+		a.noteLocalPositionAt(payload, true, a.outputLead())
 		if out := a.ownOutput(); out != nil {
 			out.Resume()
 		}

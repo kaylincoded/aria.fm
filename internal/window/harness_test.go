@@ -29,30 +29,68 @@ var testUpdates = make(chan func(), 1024)
 
 func newTestShell(t *testing.T, w, h int, idle bool) (*Shell, *ui.Tester, chan string) {
 	t.Helper()
+	return newTestShellCover(t, w, h, idle, false)
+}
+
+// newTestShellCover is newTestShell with color from the cover on or off.
+// Every test written before it (aria.fm-kw5t.1) reads the theme's own
+// palette while a song plays, so the tests' fixture stores it off
+// (covercolor_test.go's init), as a listener who switched it off would;
+// the tests of the feature turn it on.
+func newTestShellCover(t *testing.T, w, h int, idle, cover bool) (*Shell, *ui.Tester, chan string) {
+	t.Helper()
 	RegisterFonts()
 	newFlight()
 	calls := make(chan string, 64)
 	f := newFixture()
+	quietCover(f, !cover)
 	f.calls = calls
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	// The window tests run on the wall clock's day, as the v0.11 tester
-	// did: the fixture's dates are relative to it (CI runs in UTC). The
-	// tester's clock then moves only with its frames.
 	tt, start := newTesterNow(t, s.view, w, h)
+	f.stats.end = start
 	fixtureOn(s, start, idle)
 	settle(tt)
 	checksReactivity(t, tt)
 	return s, tt, calls
 }
 
-// newTesterNow is a tester whose clock starts at the wall clock's now,
-// which it returns: the window tests run on the day they run, as the
-// v0.11 tester did, and the fixture's dates are relative to it (CI runs
-// in UTC). The tester's clock then moves only with its frames.
+// quietCover stores color from the cover as off (or on) in a fixture's
+// settings before the window reads them (newTestShellCover).
+func quietCover(f *fixture, off bool) {
+	f.GetSettings()
+	f.settings.UI.CoverColorOff = off
+}
+
+// testDay is the time the window tests run at: noon on a Wednesday in the
+// middle of a month, in the machine's own zone. They ran on the wall
+// clock's day, and on the first days of 2027 eighteen of them failed in CI
+// with nothing changed: "This year" had no plays, and two days ago was last
+// month (aria.fm-qy0l). ARIA_TEST_DAY (2027-01-01) runs them on another day.
+// It runs on from there as the wall clock does, which it is set apart from
+// by testDayOff: wallNow is the same clock.
+func testDay() time.Time { return time.Now().Add(testDayOff) }
+
+var testDayOff = func() time.Duration {
+	day := os.Getenv("ARIA_TEST_DAY")
+	if day == "" {
+		day = "2026-12-16"
+	}
+	d, err := time.ParseInLocation(time.DateOnly, day, time.Local)
+	if err != nil {
+		panic("ARIA_TEST_DAY: " + err.Error())
+	}
+	return time.Until(d.Add(12 * time.Hour))
+}()
+
+func init() { wallNow = testDay }
+
+// newTesterNow is a tester whose clock starts at testDay, which it returns:
+// the fixture's dates are relative to it. The tester's clock then moves only
+// with its frames.
 func newTesterNow(t testing.TB, view func(), w, h int) (*ui.Tester, time.Time) {
-	start := time.Now()
+	start := testDay()
 	return newTesterAt(t, view, w, h, start), start
 }
 

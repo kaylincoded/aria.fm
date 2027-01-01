@@ -617,7 +617,7 @@ func TestStatsChartsSayWhatStandsOut(t *testing.T) {
 	// Four of the five plays began in the nine o'clock hour; two of them
 	// two days ago; 794 s over the four days from the first play to the
 	// last is 198 s a day.
-	twoDaysAgo := time.Now().AddDate(0, 0, -2).Weekday().String()
+	twoDaysAgo := testDay().AddDate(0, 0, -2).Weekday().String()
 	for _, want := range []string{
 		"Time of day · most at 9 pm",
 		"Day of week · most on " + twoDaysAgo,
@@ -679,7 +679,7 @@ func TestStatsAreReadAgainOnEachVisit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again := statsWeek(time.Now())[0]
+	again := statsWeek(testDay())[0]
 	again.PlayedAtMs += 5 * 60_000
 	if ok, err := log.Record(again); err != nil || !ok {
 		t.Fatalf("recording another play: %v, %v", ok, err)
@@ -702,7 +702,7 @@ func TestAPlayRecordedWhileStatsIsOpenIsCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again := statsWeek(time.Now())[0]
+	again := statsWeek(testDay())[0]
 	again.PlayedAtMs += 5 * 60_000
 	if ok, err := log.Record(again); err != nil || !ok {
 		t.Fatalf("recording another play: %v, %v", ok, err)
@@ -763,7 +763,7 @@ func feed(t *testing.T, tt *ui.Tester) []string {
 
 // daysAgo names the day n days before the tester's today as a heading does.
 func daysAgo(tt *ui.Tester, n int) string {
-	return statsDayName(time.Now().AddDate(0, 0, -n).Format(time.DateOnly), time.Now())
+	return statsDayName(testDay().AddDate(0, 0, -n).Format(time.DateOnly), testDay())
 }
 
 func TestRecentsListsThePlaysUnderTheirDays(t *testing.T) {

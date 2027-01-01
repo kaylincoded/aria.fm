@@ -86,6 +86,12 @@ type playbackTrack struct {
 	// that the account gets no audio here. Guarded by mu.
 	soloState SoloistState
 	refused   bool
+	// soloWall is the firewall in Soloist's way, nil for none known, and
+	// soloShut shuts what the listener had it open, nil when it is not
+	// (soloist_firewall.go). Guarded by mu.
+	soloWall *SoloistFirewall
+	soloShut func()
+	firewall firewalls
 	// soloStop ends the running Soloist, nil while there is none. Guarded by mu.
 	soloStop func()
 	// soloVolumeMu is held while Soloist is given a volume, and
@@ -100,6 +106,9 @@ type playbackTrack struct {
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.
 	cloudActive bool
+	// queueMeta is the tracks queue snapshots have named, by URI
+	// (queue_edit.go).
+	queueMeta sync.Map
 	// playerStopped tracks whether the LOCAL player is stopped rather than
 	// paused, as when librespot runs off the end of its track list. The cloud
 	// still reports a track, but a plain resume has nothing loaded and plays

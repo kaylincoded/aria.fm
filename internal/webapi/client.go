@@ -38,6 +38,12 @@ type TokenSource interface {
 	GetAccessToken(ctx context.Context) (string, error)
 }
 
+// TokenRenewer is a TokenSource that can replace a token the service refused
+// before its time.
+type TokenRenewer interface {
+	RenewAccessToken(ctx context.Context, refused string) (string, error)
+}
+
 // ErrNoActiveDevice is returned when Spotify rejects a playback control
 // call because no device is currently active. The UI should prompt the
 // user to start a device (or wait for the librespot engine to connect).
@@ -1406,13 +1412,13 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	if err != nil {
 		return 0, retryAfter, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", bearer+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
 	start := time.Now()
-	resp, err := c.http.Do(req)
+	resp, err := c.send(req, token)
 	dur := time.Since(start).Round(time.Millisecond)
 	if err != nil {
 		webapiLog.Warn(method+" "+path+" → ERR", "dur", dur, "err", err)
@@ -1447,7 +1453,9 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 		if retryAfter <= 0 {
 			retryAfter = quotaWaitUnknown
 		}
-		apiErr.RetryAt = time.Now().Add(retryAfter)
+		// Wall clock time: the monotonic clock stops while the computer
+		// sleeps, and this wait is hours long (aria.fm-kw5t.6).
+		apiErr.RetryAt = time.Now().Add(retryAfter).Round(0)
 		c.quota.close(ep, apiErr.RetryAt)
 	}
 	// Log the full parsed APIError on any non-2xx — message + reason
@@ -1456,6 +1464,39 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	webapiLog.Warn(method+" "+path, "status", resp.StatusCode, "dur", dur, "err", apiErr.Error())
 
 	return resp.StatusCode, retryAfter, classifyError(path, apiErr)
+}
+
+const bearer = "Bearer "
+
+// send is c.http.Do, and once more with a new token when the service refuses
+// the one req carries. The refusal stands when there is no other to be had.
+func (c *Client) send(req *http.Request, token string) (*http.Response, error) {
+	resp, err := c.http.Do(req)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	r, ok := c.tokens.(TokenRenewer)
+	if !ok {
+		return resp, nil
+	}
+	fresh, err := r.RenewAccessToken(req.Context(), token)
+	if err != nil {
+		webapiLog.Warn("the access token was refused and could not be renewed", "err", err)
+		return resp, nil
+	}
+	if fresh == "" || fresh == token {
+		return resp, nil
+	}
+	again := req.Clone(req.Context())
+	if req.GetBody != nil {
+		if again.Body, err = req.GetBody(); err != nil {
+			return resp, nil
+		}
+	}
+	again.Header.Set("Authorization", bearer+fresh)
+	_ = resp.Body.Close()
+	webapiLog.Info("the access token was refused; asking again with a new one", "path", req.URL.Path)
+	return c.http.Do(again)
 }
 
 // classifyError maps a non-2xx Spotify response onto the transient-device
