@@ -21,6 +21,10 @@ type trackRowOpts struct {
 	trackNumber               int // 0: show the artwork
 	hideArtists, hideAlbum    bool
 	wrapTitle                 bool
+	// namesOnly is a row of its picture and names, with no heart and no
+	// duration: Now playing's next song, which has little room for more
+	// than its title (aria.fm-kw5t.8). Its menu still saves it.
+	namesOnly bool
 	// onPlay plays the row; nil makes a row that doesn't play.
 	onPlay func(uri string)
 	// onAddToQueue shows the add-to-queue button from md.
@@ -48,10 +52,11 @@ type trackRowOpts struct {
 	onRemove func()
 	// menuTop are items the row's menu starts with, above the track's own.
 	menuTop func() []menuItem
-	// dragRow, when set, makes the row's button a drag source: the button,
+	// dragRow, when set, makes the row's button a drag source, and its
+	// title, which is one of its own inside it: the button,
 	// not the list row around it, since a press finds the first source or
 	// pointer handler above what it hit, and the button has the menu's.
-	dragRow func(row ui.Element)
+	dragRow func(el ui.Element)
 }
 
 // pointerOnly makes el, inside a track list's row, the pointer's: no stop
@@ -236,7 +241,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 			// to carry, which a rose title over a photo was not legible
 			// enough to (aria.fm-ewbl).
 			titleInk := s.color(func() style.Color { return k.Foreground })
-			linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
+			linked := !o.hideAlbum && t.Album.ID != ""
 			// The title's line: the title, and an explicit song's E a small
 			// gap after it, inside the title's cell, so no column after it
 			// moves with it. The title gives way to the E when the cell is
@@ -252,7 +257,7 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 					// shrinks, so a long title is what gives way to the E.
 					b := ui.ButtonBase().Key("title").Group().Style(style.Justify(style.Start), style.MinWidth(0), style.Shrink(1), style.Radius(linkRadius)).Label(t.Name).Tooltip(t.Name)
 					o.pointerOnly(b)
-					if !o.wrapTitle {
+					if !o.wrapTitle && !o.dense {
 						// The button is inline in its column, so it sits in one
 						// of the column's own lines: the body's 24px, with the
 						// 20px title 2 under its top. That is what makes a
@@ -272,6 +277,12 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 						s.openTrack(t)
 					}))
 					s.onRightClick(b, menu)
+					// The menu's handler keeps a press from the row's drag, so
+					// a row that is dragged is dragged by its title too
+					// (aria.fm-kw5t.9).
+					if o.dragRow != nil {
+						o.dragRow(b)
+					}
 					s.whileHovered(b, func() { s.warmTrack(t) })
 					b.Children(func() {
 						s.rowTitle(t.Name, o, titleInk, true)
@@ -312,6 +323,9 @@ func (s *Shell) rowCells(t *types.Track, o trackRowOpts, l rowLayout, why func()
 					})
 				})
 			})
+		}
+		if o.namesOnly {
+			return
 		}
 		// A right-click on the row's own buttons is the row's, as the
 		// contextmenu event bubbles to it (aria.fm-i24e.19.48).

@@ -103,6 +103,43 @@ func TestNowPlayingPanelOpens(t *testing.T) {
 	shot(t, tt, "now-playing-1280")
 }
 
+// The next song's row is its names: the heart and the duration took the room
+// most titles need (aria.fm-kw5t.8). The queue's own rows keep both.
+func TestNowPlayingNextSongHasRoomForItsName(t *testing.T) {
+	const title = "Running Up That Hill (A Deal With God)"
+	s, tt, _ := newTestShell(t, 1280, 1500, false)
+	openNowPlaying(t, s, tt)
+	edit(s, tt, func() {
+		q := *queueState(s).q
+		q.Queue = slices.Clone(q.Queue)
+		q.Queue[0].Name, q.Queue[0].URI = title, "a-long-name"
+		queueState(s).q = &q
+	})
+	clock := fmtClock(queueState(s).q.Queue[0].DurationMs)
+	// Texts holds a button's name too, as its tooltip's.
+	after := func(from string) []string {
+		texts := tt.Texts()
+		return texts[slices.Index(texts, from)+1:]
+	}
+	heart := func(n string) bool { return strings.HasSuffix(n, " Liked Songs") }
+	texts := after("Open queue")
+	if !slices.Contains(texts, title) {
+		t.Fatalf("no %q among %q", title, texts)
+	}
+	if slices.Contains(texts, clock) {
+		t.Errorf("the next song shows its duration %s: %q", clock, texts)
+	}
+	if slices.ContainsFunc(texts, heart) {
+		t.Errorf("the next song has a heart: %q", texts)
+	}
+	shot(t, tt, "now-next-row")
+	tap(t, tt, "Open queue")
+	texts = after("Close queue")
+	if !slices.Contains(texts, clock) || !slices.ContainsFunc(texts, heart) {
+		t.Errorf("the queue's rows lost their hearts or durations: %q", texts)
+	}
+}
+
 // Its button is the last of the bar's panel buttons, and the panel and the
 // queue's share one place: opening either shuts the other.
 func TestNowPlayingButtonFollowsTheQueues(t *testing.T) {

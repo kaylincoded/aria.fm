@@ -249,7 +249,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 					return
 				}
 				textSM.on(ui.Column()).Children(func() {
-					s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt})
+					s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, namesOnly: true, onPlay: s.playQueueAt})
 				})
 			})
 		})
