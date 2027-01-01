@@ -414,3 +414,27 @@ func pageWidthAt(s *Shell, w float32) float32 {
 	s.winW = w
 	return s.pageWidth()
 }
+
+// The rows are as tall with their labels as in the rail, so no glyph moves
+// up or down when the sidebar is toggled (aria.fm-c9rw).
+func TestTogglingTheSidebarMovesNoRow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	at := func(mode string) (rows [3]ui.Rect) {
+		edit(s, tt, func() { s.sidebarMode = mode })
+		arrive(tt)
+		shot(t, tt, "sidebar-rows-"+mode)
+		for i, label := range []string{"Library", "Search", "Stats"} {
+			rows[i] = place(t, tt, label)
+		}
+		return rows
+	}
+	rail, labeled := at("rail"), at("expanded")
+	for i := range rail {
+		if rail[i].Y != labeled[i].Y || rail[i].H != labeled[i].H {
+			t.Errorf("row %d is at %+v in the rail and %+v with its label", i, rail[i], labeled[i])
+		}
+	}
+	if d := labeled[1].Y - labeled[0].Y; d != 30 {
+		t.Errorf("the rows are %v apart, want 30", d)
+	}
+}

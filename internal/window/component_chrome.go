@@ -31,7 +31,7 @@ func (s *Shell) sidebar(rail func() bool, drawer bool) {
 
 // sidebarRows is what the sidebar's three rows and its whole footer take
 // below the brand band.
-const sidebarRows = 252
+const sidebarRows = 240
 
 // roomForDiagnostics is whether the sidebar is tall enough for the footer's
 // readouts below every row. Shorter, they go first: the rows, Sign out and
@@ -321,12 +321,15 @@ func (s *Shell) navRow(label, glyph string, caps shortcutID, rail bool, active, 
 	k := &s.k
 	signedIn := s.when(func() bool { return s.acct.signedIn })
 	// text-sm is the button's, so the key caps in it take its line too.
-	b := textSM.on(ui.ButtonBase().Key("nav-"+label)).Style(style.Padding(6, 0, 6, 0), style.Radius(rounded)).Label(label).
+	b := textSM.on(ui.ButtonBase().Key("nav-" + label)).Style(style.Radius(rounded)).Label(label).
 		Disabled(func() bool { return !signedIn() }).Group()
 	if rail {
-		s.tip(b.Style(style.PaddingX(8)), label, true)
+		s.tip(b.Style(style.Padding(6, 8, 6, 8)), label, true)
 	} else {
-		b.Style(style.PaddingX(12))
+		// A label's line is 4 taller than the glyph, so less padding makes
+		// the row the rail's height: toggling the sidebar moves no glyph
+		// (aria.fm-c9rw).
+		b.Style(style.Padding(4, 12, 4, 12))
 	}
 	b.Style(style.Dynamic(bind(s, func() style.Attr {
 		if active() {
