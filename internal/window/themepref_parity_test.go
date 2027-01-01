@@ -125,8 +125,9 @@ func TestResolveFallbackWhenThePaletteCannotBeRendered(t *testing.T) {
 
 // themeChoices
 
-// it("puts aria.fm first and offers every built-in")
-func TestThemeChoicesPutsAriaFirstAndOffersEveryBuiltIn(t *testing.T) {
+// it("puts aria.fm first and offers every built-in"), the light ones apart,
+// which are held back (aria.fm-8tg5.3).
+func TestThemeChoicesPutsAriaFirstAndOffersTheBuiltIns(t *testing.T) {
 	rows := themeChoices(resolveContext{})
 	if rows[0].ref != "aria" {
 		t.Errorf("first is %s", rows[0].ref)
@@ -135,8 +136,17 @@ func TestThemeChoicesPutsAriaFirstAndOffersEveryBuiltIn(t *testing.T) {
 	if rows[1].ref != "aria-light" || rows[1].name != "aria.fm" || rows[1].mode != "light" {
 		t.Errorf("second is %s, %q, %s", rows[1].ref, rows[1].name, rows[1].mode)
 	}
-	if len(rows) != 2+len(theme.Catalog) {
-		t.Errorf("%d rows, want %d", len(rows), 2+len(theme.Catalog))
+	offered := map[string]bool{}
+	for _, r := range rows[2:] {
+		offered[r.ref] = true
+	}
+	for _, e := range theme.Catalog {
+		if ref := "builtin:" + e.Doc.Slug; offered[ref] != (e.Doc.Mode == "dark") {
+			t.Errorf("%s (%s) offered: %v", ref, e.Doc.Mode, offered[ref])
+		}
+	}
+	if len(rows) != 12 {
+		t.Errorf("%d rows, want ours and the ten dark ones", len(rows))
 	}
 }
 

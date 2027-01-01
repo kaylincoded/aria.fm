@@ -317,7 +317,8 @@ Dawn, Everforest Light, One Light, Tokyo Night Light (upstream's name; the
 folke port's "Day" is Apache-2.0), Gruvbox Light. Each is read from its
 upstream's own file, recorded in `docs/THEME-CREDITS.md`, and held to the same
 validator. Nord, Dracula and Kanagawa have no official light variant — do not
-invent one.
+invent one. The seven are held out of the picker (`Held`) until the built-ins
+have been gone through (aria.fm-8tg5.3).
 
 ## Custom themes
 

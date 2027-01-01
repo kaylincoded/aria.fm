@@ -20,6 +20,9 @@ type catalogEntry struct {
 	Upstream    string
 	License     string
 	SourcedFrom string
+	// Held keeps the theme out of the picker until the built-ins have been
+	// gone through (aria.fm-8tg5.3). A setting that names it still works.
+	Held bool
 	// Note is why this one is in the list, one line, shown nowhere — for
 	// the reader here.
 	Note string
@@ -33,7 +36,9 @@ func catalogThemeEntry(slug, name, background, foreground, accent, upstream, lic
 // siblings of a dark one (aria.fm-4nmh). derive walks its ramp down from
 // the ground; the validator holds it to the same floors.
 func catalogLightEntry(slug, name, background, foreground, accent, upstream, license, sourcedFrom, note string) catalogEntry {
-	return catalogModeEntry("light", slug, name, background, foreground, accent, upstream, license, sourcedFrom, note)
+	e := catalogModeEntry("light", slug, name, background, foreground, accent, upstream, license, sourcedFrom, note)
+	e.Held = true
+	return e
 }
 
 func catalogModeEntry(mode, slug, name, background, foreground, accent, upstream, license, sourcedFrom, note string) catalogEntry {

@@ -185,6 +185,9 @@ func themeChoices(ctx resolveContext) []themeChoice {
 		},
 	}}
 	for _, e := range theme.Catalog {
+		if e.Held {
+			continue
+		}
 		rows = append(rows, themeChoice{ref: "builtin:" + e.Doc.Slug, name: e.Doc.Name, mode: e.Doc.Mode, preview: previewFor(e.Doc)})
 	}
 	// Sorted, so the list does not reorder itself between reads.
