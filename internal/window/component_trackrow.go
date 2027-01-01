@@ -664,12 +664,13 @@ func (s *Shell) eqGlyph(playing func() bool) {
 // artist; a right-click on one calls menu with the pointer's place in the
 // window. ink is a color binding.
 //
-// The TSX line is `truncate` over inline-block links: a link that doesn't
-// fit whole is dropped and the line ends with an ellipsis ("…Forever, …"),
-// while the first, when it alone is too long, is clipped. So the names
-// that fit in the line's width are drawn and the rest are not
-// (aria.fm-i24e.19.48). The line's width is a reader, and the names are
-// made anew as how many fit, or the ink, changes (aria.fm-gt8g).
+// The names that fit in the line's width are drawn, the next is cut with an
+// ellipsis, and the rest are not drawn. The TSX line, `truncate` over
+// inline-block links, dropped the next one whole: one long name left
+// "Justice, …" on a line with room for twenty letters more
+// (aria.fm-kw5t.10). It still goes where only a letter or two would fit.
+// The line's width is a reader, and the names are made anew as how many
+// fit, or the ink, changes (aria.fm-gt8g).
 //
 // tip has the names show every artist, comma separated, as the pointer
 // rests on any of them or on the ellipsis: the side panels', which are
@@ -715,12 +716,27 @@ func (s *Shell) artistLinks(key string, as []types.Artist, ink func() style.Colo
 				names.Style(style.AlignSelf(style.Start), style.MaxWidth(style.Percent(100))).Tooltip(artistNames(as))
 			}
 			names.Children(func() {
-				for i := range as[:f.shown] {
+				n := f.shown
+				if f.tail == artistsTailCut {
+					n++
+				}
+				for i := range as[:n] {
 					a := &as[i]
 					if i > 0 {
 						textXS.on(ui.Text(",")).Style(style.TextColor(c), style.NoShrink(true), style.Margin(0, space, 0, 0))
 					}
 					b := ui.ButtonBase().Key(i).Group().Style(style.MinWidth(0), style.Radius(linkRadius)).Label(a.Name)
+					switch f.tail {
+					case artistsTailUnmeasured:
+						b.Style(style.NoShrink(true))
+					case artistsTailCut:
+						b.Style(style.NoShrink(i < f.shown))
+						if i == f.shown {
+							// Never whole: where the name fits and the ones
+							// after it do not, its ellipsis says so.
+							b.Style(style.Shrink(1), style.MaxWidth(widths[i]-1))
+						}
+					}
 					for _, fn := range own {
 						fn(b)
 					}
@@ -754,14 +770,22 @@ const (
 	linkRadius   = 3
 )
 
-// What ends an artist line: nothing when every name is shown, else ", …"
-// after the last name that fits, or "…" alone where that is all there is
-// room for.
+// What ends an artist line: nothing when every name is shown, else the next
+// name, cut; ", …" after the last name that fits where there is no room for
+// that, or "…" alone where that is all there is room for. A line's first
+// frame does not know its width yet: its names run past the edge, where
+// shrinking to it would flash every one of them cut (aria.fm-kw5t.10).
 const (
 	artistsTailNone = iota
 	artistsTailComma
 	artistsTailBare
+	artistsTailCut
+	artistsTailUnmeasured
 )
+
+// artistCutMin is the least of a name worth showing: about four letters and
+// the ellipsis.
+const artistCutMin = 36
 
 // artistsFit is how many names a line shows, and what ends it.
 type artistsFit struct{ shown, tail int }
@@ -802,7 +826,10 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 	// Half a DIP of slack: the line's width and the sum of its parts round
 	// apart.
 	const slack = 0.5
-	if avail <= 0 || full <= avail+slack {
+	if avail <= 0 {
+		return artistsFit{len(names), artistsTailUnmeasured}
+	}
+	if full <= avail+slack {
 		return artistsFit{len(names), artistsTailNone}
 	}
 	ell := artistWidth(ui.Span{Text: "…"})
@@ -817,7 +844,10 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 	// (aria.fm-5ne8: wider word spaces made "Somewhere Far Away Forever"
 	// fill a palette row's line exactly, and the cut went unmarked).
 	tail := artistsTailBare
-	if x+sep+ell <= avail+slack {
+	switch {
+	case shown < len(names) && x+sep+min(names[shown], artistCutMin) <= avail:
+		tail = artistsTailCut
+	case x+sep+ell <= avail+slack:
 		tail = artistsTailComma
 	}
 	return artistsFit{shown, tail}
