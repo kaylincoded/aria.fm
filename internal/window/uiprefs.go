@@ -27,10 +27,10 @@ type uiPrefsFile struct {
 	// OldInstallNoticed: the listener has been told that the 0.8.x install
 	// is still on the machine (oldinstall.go), which is said once.
 	OldInstallNoticed bool `json:"oldInstallNoticed,omitempty"`
-	// The Now playing panel (aria.fm-0hrx.7): whether it was open, which
-	// the next launch finds as it was left, and whether it opens when
-	// playback starts, which is off unless asked for.
-	NowPlayingOpen bool `json:"nowPlayingOpen,omitempty"`
+	// OpenNowPlaying: the Now playing panel opens when playback starts,
+	// off unless asked for (aria.fm-0hrx.7). Whether the panel was open is
+	// not kept: a launch has nothing playing for it to show
+	// (aria.fm-w9w2).
 	OpenNowPlaying bool `json:"openNowPlaying,omitempty"`
 	// ArtistOwnOpen: the narrow artist header's Your listening was left
 	// open (aria.fm-0hrx.30).
@@ -71,11 +71,11 @@ func (s *Shell) applyUIPrefs() {
 	if z := s.uiPrefs.file.Zoom; z > 0 {
 		s.zoom().factor = nearestZoomStep(z)
 	}
-	s.nowPlayingOpen, s.openNowOnPlay = s.uiPrefs.file.NowPlayingOpen, s.uiPrefs.file.OpenNowPlaying
+	s.openNowOnPlay = s.uiPrefs.file.OpenNowPlaying
 	s.artistOwnOpen = s.uiPrefs.file.ArtistOwnOpen
 	// Said at boot, so a panel that opens unasked can be traced to the
 	// file or away from it (aria.fm-tjtm).
-	uiLog.Info("ui prefs", "nowPlayingOpen", s.nowPlayingOpen, "openNowPlayingOnPlay", s.openNowOnPlay)
+	uiLog.Info("ui prefs", "openNowPlayingOnPlay", s.openNowOnPlay)
 }
 
 // saveUIPrefs writes the sidebar and zoom as they are now. Best-effort, as
@@ -87,7 +87,7 @@ func (s *Shell) saveUIPrefs() {
 	}
 	// What isn't the shell's to restate is carried over as it was.
 	p.file = uiPrefsFile{OldInstallNoticed: p.file.OldInstallNoticed}
-	p.file.NowPlayingOpen, p.file.OpenNowPlaying = s.nowPlayingOpen, s.openNowOnPlay
+	p.file.OpenNowPlaying = s.openNowOnPlay
 	p.file.ArtistOwnOpen = s.artistOwnOpen
 	if s.sidebarMode != "auto" {
 		p.file.SidebarMode = s.sidebarMode

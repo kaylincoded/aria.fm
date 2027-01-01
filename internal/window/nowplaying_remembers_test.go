@@ -8,9 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The Now playing panel is found at the next launch as the listener left
-// it, whichever way they shut it: open stays open, shut stays shut
-// (aria.fm-tjtm).
+// The Now playing panel is shut at the next launch, whichever way the
+// listener shut it (aria.fm-tjtm).
 func TestNowPlayingStaysShutAfterARestart(t *testing.T) {
 	shut := map[string]func(t *testing.T, s *Shell, tt *ui.Tester){
 		"its X":            func(t *testing.T, s *Shell, tt *ui.Tester) { tap(t, tt, "Close now playing") },

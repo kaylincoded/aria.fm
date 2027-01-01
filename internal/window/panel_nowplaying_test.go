@@ -680,7 +680,7 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	}
 	edit(s, tt, func() { s.preferencesOpen = true })
 	arrive(tt)
-	if !shows(tt, "Off by default. The panel also opens from its button in the bar, and stays as you left it.") {
+	if !shows(tt, "Off by default. The panel also opens from its button in the bar.") {
 		t.Fatalf("no row for it in General: %q", tt.Texts())
 	}
 	clickToggle(t, tt, 1280, "Open Now playing when playback starts")
@@ -727,10 +727,10 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	}
 }
 
-// The preference and the panel's own state are the window's, kept in
-// ui.json: the next launch finds the panel as it was left, and a default
-// is stored as nothing.
-func TestNowPlayingSurvivesARestart(t *testing.T) {
+// The preference is the window's, kept in ui.json, a default stored as
+// nothing. The panel is not: left open, it is shut at the next launch, which
+// has nothing playing for it to show (aria.fm-w9w2).
+func TestNowPlayingPreferenceSurvivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt, _ := newTestShell(t, 1280, 900, false)
 	edit(s, tt, func() { s.uiPrefs = loadUIPrefs(path) })
@@ -743,25 +743,40 @@ func TestNowPlayingSurvivesARestart(t *testing.T) {
 	settle(tt)
 	openNowPlaying(t, s, tt)
 
-	again, tt2, _ := newTestShell(t, 1280, 1300, false)
+	again, tt2, _ := newTestShell(t, 1280, 1300, true)
 	again.uiPrefs = loadUIPrefs(path)
-	again.applyUIPrefs()
+	edit(again, tt2, func() { again.applyUIPrefs() })
 	arrive(tt2)
 	if !again.openNowOnPlay {
 		t.Error("the preference was off after a restart")
 	}
-	if !again.nowPlayingOpen || !shows(tt2, "ABOUT THE ARTIST") {
-		t.Errorf("the panel was shut after a restart it was open before: open %v", again.nowPlayingOpen)
+	if again.nowPlayingOpen || shows(tt2, "Nothing playing.") {
+		t.Errorf("the panel came up at launch with nothing playing: open %v", again.nowPlayingOpen)
 	}
+	shot(t, tt2, "now-playing-at-launch")
 
-	// Shut by whatever shuts it, the queue opening in its place here, and
-	// the preference turned off: nothing stays stored.
-	tap(t, tt2, "Open queue")
+	// The preference turned off: nothing stays stored.
 	again.openNowOnPlay = false
 	again.saveUIPrefs()
 	raw, _ := os.ReadFile(path)
 	if string(raw) != "{}\n" {
 		t.Errorf("defaults stored as %q", raw)
+	}
+}
+
+// A ui.json from a build that kept the panel open opens nothing
+// (aria.fm-w9w2).
+func TestAnOlderFilesOpenPanelStaysShut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ui.json")
+	if err := os.WriteFile(path, []byte(`{"nowPlayingOpen":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, tt, _ := newTestShell(t, 1280, 900, true)
+	s.uiPrefs = loadUIPrefs(path)
+	edit(s, tt, func() { s.applyUIPrefs() })
+	arrive(tt)
+	if s.openPanel() != "" || shows(tt, "Nothing playing.") {
+		t.Errorf("panel %q open at launch, texts %q", s.openPanel(), tt.Texts())
 	}
 }
 
