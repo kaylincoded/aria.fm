@@ -45,8 +45,10 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 	t.Run("sidebar", func(t *testing.T) {
 		_, tt, _ := newTestShell(t, 1280, 800, false)
 		lib, search := found(t, tt, "Library"), found(t, tt, "Search")
-		check("a nav row (py-1.5 text-sm), was 30:", lib.H, 32)
-		check("the nav rows' pitch, was 32:", search.Y-lib.Y, 34)
+		// Not the 0.8.x app's 32 and 34: the rail's, so no glyph moves as
+		// the sidebar is toggled (aria.fm-c9rw).
+		check("a nav row, as tall as the rail's:", lib.H, 28)
+		check("the nav rows' pitch, the rail's:", search.Y-lib.Y, 30)
 		auth := found(t, tt, "AUTH:OK · READY")
 		check("a footer diagnostic line (text-[10px] in the body's 1.5), was 13:", auth.H, 15)
 		// py-3 under a 1px rule: the footer starts 13 above its first line.
