@@ -183,7 +183,7 @@ func (s *Shell) devicesOpened() {
 	})
 	s.sidePanel("devices-panel", func() {
 		ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center),
-			style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			style.BorderColor(s.color(s.frameRule)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Icon(icon("monitor-speaker")).Style(style.FontSize(14), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
 				textSM.on(ui.Text("Devices")).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))

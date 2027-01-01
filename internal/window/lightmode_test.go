@@ -302,3 +302,36 @@ func TestLightModalScrimDims(t *testing.T) {
 		t.Errorf("the dark ground's scrim is %v, want it as it was, %v", got, want)
 	}
 }
+
+// The line under a side panel's header is a trace on every light theme, seen
+// when looked for (aria.fm-4vgw.5, seen live: the theme's border drew the eye
+// there), and the theme's border on a dark one.
+func TestFrameRuleIsQuietOnLight(t *testing.T) {
+	s, tt, _ := newTestShell(t, 940, 710, false)
+	rule := func(k theme.Tokens) style.Color {
+		var c style.Color
+		onShell(s, tt, func() {
+			was := s.k
+			s.k = k
+			c = s.frameRule()
+			s.k = was
+		})
+		return c
+	}
+	edit(s, tt, func() { s.applyTheme("builtin:catppuccin-mocha") })
+	if got := rule(s.k); got != s.k.Border {
+		t.Errorf("a dark theme's rule is %v, want its border %v", got, s.k.Border)
+	}
+	edit(s, tt, func() { s.applyTheme(nativeLightTheme) })
+	for slug, k := range lightPalettes(t) {
+		c, on := rule(k), themeRGB(k.Chrome)
+		ink, a := themeRGB(c), float64(c.A)/255
+		var drawn theme.RGB
+		for i := range drawn {
+			drawn[i] = ink[i]*a + on[i]*(1-a)
+		}
+		if d := theme.RgbToOklch(on).L - theme.RgbToOklch(drawn).L; d < 0.006 || d > 0.018 {
+			t.Errorf("%s: the rule is %.3f under its panel, want a trace of 0.006 to 0.018", slug, d)
+		}
+	}
+}

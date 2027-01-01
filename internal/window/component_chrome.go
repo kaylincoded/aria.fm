@@ -48,7 +48,7 @@ func (s *Shell) roomForDiagnostics() bool {
 func (s *Shell) sidebarIn(rail, drawer bool) {
 	k := &s.k
 	// Brand band: BackBar's geometry, so both share one rule.
-	band := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0))
+	band := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderColor(s.color(s.frameRule)), style.BorderWidth(0, 0, 1, 0))
 	// Under the title strip the rail's band is no longer at the
 	// window's top.
 	if rail {
@@ -146,7 +146,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 		})
 	})
 
-	foot := ui.Column().Style(style.NoShrink(true), style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0))
+	foot := ui.Column().Style(style.NoShrink(true), style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(s.frameRule)), style.BorderWidth(1, 0, 0, 0))
 	if rail {
 		foot.Style(style.PaddingX(8), style.Align(style.Center))
 	} else {
@@ -239,6 +239,19 @@ func (s *Shell) frameFill(dark style.Color, a float32) style.Color {
 	}
 	return dark
 }
+
+// frameRule is the line under a side panel's header, and the sidebar's two.
+// On a light frame the theme's border is a groove cut in it, which drew the
+// eye to the header (aria.fm-4vgw.5); there it is a trace of the ink.
+func (s *Shell) frameRule() style.Color {
+	if s.lightGround() {
+		return theme.WithAlpha(s.k.Foreground, frameRuleLight)
+	}
+	return s.k.Border
+}
+
+// frameRuleLight is how much of the ink that trace is.
+const frameRuleLight = 0.022
 
 // barTrack is a quiet fill on the player bar, the volume's track and a count:
 // on a light theme the bar is as deep as the ramp's own, which vanished on
