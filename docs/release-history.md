@@ -5,7 +5,7 @@ change live in [`docs/releases/`](releases/); this file is the short form.
 
 ## 0.12.7 — the sidebar holds still
 
-The sidebar's icons no longer move when you open or close it, and its rows sit closer together. Tooltips no longer pop up right after a click puts something new under the pointer.
+The sidebar's icons no longer move when you open or close it, and its rows sit closer together. Tooltips no longer pop up right after a click. The window moves to MyGo v1.0.0-beta.20.
 
 ## 0.12.6 — Now playing waits for the music
 
