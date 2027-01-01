@@ -48,10 +48,8 @@ func newTestShellCover(t *testing.T, w, h int, idle, cover bool) (*Shell, *ui.Te
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
-	// The window tests run on the wall clock's day, as the v0.11 tester
-	// did: the fixture's dates are relative to it (CI runs in UTC). The
-	// tester's clock then moves only with its frames.
 	tt, start := newTesterNow(t, s.view, w, h)
+	f.stats.end = start
 	fixtureOn(s, start, idle)
 	settle(tt)
 	checksReactivity(t, tt)
@@ -65,12 +63,34 @@ func quietCover(f *fixture, off bool) {
 	f.settings.UI.CoverColorOff = off
 }
 
-// newTesterNow is a tester whose clock starts at the wall clock's now,
-// which it returns: the window tests run on the day they run, as the
-// v0.11 tester did, and the fixture's dates are relative to it (CI runs
-// in UTC). The tester's clock then moves only with its frames.
+// testDay is the time the window tests run at: noon on a Wednesday in the
+// middle of a month, in the machine's own zone. They ran on the wall
+// clock's day, and on the first days of 2027 eighteen of them failed in CI
+// with nothing changed: "This year" had no plays, and two days ago was last
+// month (aria.fm-qy0l). ARIA_TEST_DAY (2027-01-01) runs them on another day.
+// It runs on from there as the wall clock does, which it is set apart from
+// by testDayOff: wallNow is the same clock.
+func testDay() time.Time { return time.Now().Add(testDayOff) }
+
+var testDayOff = func() time.Duration {
+	day := os.Getenv("ARIA_TEST_DAY")
+	if day == "" {
+		day = "2026-12-16"
+	}
+	d, err := time.ParseInLocation(time.DateOnly, day, time.Local)
+	if err != nil {
+		panic("ARIA_TEST_DAY: " + err.Error())
+	}
+	return time.Until(d.Add(12 * time.Hour))
+}()
+
+func init() { wallNow = testDay }
+
+// newTesterNow is a tester whose clock starts at testDay, which it returns:
+// the fixture's dates are relative to it. The tester's clock then moves only
+// with its frames.
 func newTesterNow(t testing.TB, view func(), w, h int) (*ui.Tester, time.Time) {
-	start := time.Now()
+	start := testDay()
 	return newTesterAt(t, view, w, h, start), start
 }
 

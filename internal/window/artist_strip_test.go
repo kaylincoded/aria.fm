@@ -45,7 +45,7 @@ func within(r, box ui.Rect) bool {
 
 func TestTheArtistStripReadsInOrder(t *testing.T) {
 	_, tt := ownShell(t, 1280, dayseeker)
-	stats := weekStats(time.Now())
+	stats := weekStats(testDay())
 	texts := tt.Texts()
 	i := slices.Index(texts, "1.3M")
 	if i < 0 || i+len(stats) > len(texts) || !slices.Equal(texts[i:i+len(stats)], stats) {
@@ -116,7 +116,7 @@ func TestMediumPutsTheWayToStatsUnderTheStrip(t *testing.T) {
 			t.Errorf("at %d See in Stats is at %+v, the strip at %+v: want it 12 under, flush left", w, p, strip)
 		}
 		// Every figure is still in the one row.
-		for _, text := range weekStats(time.Now()) {
+		for _, text := range weekStats(testDay()) {
 			if !within(place(t, tt, text), strip) {
 				t.Errorf("at %d %q is out of the strip", w, text)
 			}
@@ -168,7 +168,7 @@ func TestNarrowFoldsYourListeningAndRemembersIt(t *testing.T) {
 		t.Fatalf("a click left it shut: expanded %v", isOpen)
 	}
 	strip = stripOf(t, tt)
-	stats := weekStats(time.Now())[2:]
+	stats := weekStats(testDay())[2:]
 	for _, text := range append(stats, "See in Stats →") {
 		if !within(place(t, tt, text), strip) {
 			t.Errorf("open, %q is at %+v outside the strip at %+v", text, place(t, tt, text), strip)

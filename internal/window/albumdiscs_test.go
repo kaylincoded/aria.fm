@@ -246,7 +246,7 @@ func TestReleaseNote(t *testing.T) {
 // window's own clock, in its own zone, so the dates here are counted from
 // today as that zone has it.
 func TestTheLineOverAnAlbumsName(t *testing.T) {
-	today := time.Now()
+	today := testDay()
 	day := func(years, days int) string { return today.AddDate(-years, 0, -days).Format("2006-01-02") }
 	birthday := "ALBUM · 4 YEARS AGO TODAY"
 	if _, m, d := today.Date(); (m == time.January && d == 1) || today.AddDate(-4, 0, 0).Day() != today.Day() {

@@ -70,7 +70,7 @@ func recapShell(t *testing.T, w int, plays func(end time.Time) []history.Play) (
 	arrive(tt)
 	tap(t, tt, "Month")
 	arrive(tt)
-	now := time.Now()
+	now := testDay()
 	return s, tt, f, history.PeriodAt(history.Month, now, now.Location(), time.Monday)
 }
 
@@ -148,7 +148,7 @@ func TestRecapOfTheMonthThatIsRunning(t *testing.T) {
 	// the same listening on its first three days, and less from then on.
 	// 1 minute against 1 on the 1st, 3 by the 2nd, 5 by the 3rd, and 13
 	// once the 5th is in.
-	now := time.Now()
+	now := testDay()
 	moved := " vs this point in " + month.Prev().Start.Format("January")
 	want := "−92%" + moved
 	switch now.Day() {
@@ -212,8 +212,8 @@ func TestRecapStepsBackToItsFirstPeriodAndNoFurther(t *testing.T) {
 	tap(t, tt, "Year")
 	arrive(tt)
 	texts := recap(t, tt)
-	if !tt.HasText(time.Now().Format("2006")) || !slices.ContainsFunc(texts, func(s string) bool { return strings.HasPrefix(s, "Month by month · most in ") }) ||
-		!inOrder(texts, []string{"JAN", "DEC"}) || !strings.HasPrefix(texts[0], time.Now().Format("2006")+" so far: ") {
+	if !tt.HasText(testDay().Format("2006")) || !slices.ContainsFunc(texts, func(s string) bool { return strings.HasPrefix(s, "Month by month · most in ") }) ||
+		!inOrder(texts, []string{"JAN", "DEC"}) || !strings.HasPrefix(texts[0], testDay().Format("2006")+" so far: ") {
 		t.Errorf("the year reads %q", texts)
 	}
 }
@@ -223,7 +223,7 @@ func TestRecapWeeksBeginOnMonday(t *testing.T) {
 	_, tt, _, _ := recapShell(t, 1600, fixturePlays)
 	tap(t, tt, "Week")
 	arrive(tt)
-	now := time.Now()
+	now := testDay()
 	week := history.PeriodAt(history.Week, now, now.Location(), time.Monday)
 	if name := statsPeriodName(week, true); !tt.HasText(name) || week.Start.Weekday() != time.Monday {
 		t.Errorf("the running week is not named %q: %q", name, tt.Texts())
@@ -326,7 +326,7 @@ func TestRecapBeforeAnythingIsPlayed(t *testing.T) {
 	if err := tt.Click("Earlier"); err == nil {
 		arrive(tt)
 	}
-	if now := time.Now(); !tt.HasText(now.Format("January 2006")) {
+	if now := testDay(); !tt.HasText(now.Format("January 2006")) {
 		t.Errorf("Earlier left the running month of an empty history: %q", tt.Texts())
 	}
 }

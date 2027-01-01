@@ -25,7 +25,7 @@ func loadLive(ctx context.Context, a *app.App, s *Shell, update func(func())) {
 		// reach:state is emitted only on change, so seed the second axis
 		// too or the strip would wait for the next poll (aria.fm-o8dt).
 		reach := a.GetReachState()
-		at := time.Now()
+		at := wallNow()
 		update(func() {
 			s.acct = acct
 			s.conn.reach = reach
@@ -55,7 +55,7 @@ func loadLive(ctx context.Context, a *app.App, s *Shell, update func(func())) {
 	// playback:state is emitted only on a change (aria.fm-31dr).
 	background(func() {
 		if ps, err := a.CurrentPlaybackSnapshot(); err == nil && ps != nil {
-			at := time.Now()
+			at := wallNow()
 			update(func() { s.seedPlayback(ps, at) })
 		}
 	})
