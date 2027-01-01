@@ -44,6 +44,7 @@ CHROOTS=(
   fedora-rawhide-x86_64 fedora-rawhide-aarch64
 )
 
+. scripts/gitlab-curl.sh
 . scripts/copr-bump.sh
 
 # -- step 1: the release's tarballs must exist before we can even build a
@@ -51,7 +52,7 @@ CHROOTS=(
 for a in x86_64 aarch64; do
   url="${BASE}/aria-fm-v${PKGVER}-linux-${a}.tar.gz"
   echo "==> checking ${url}"
-  curl -fsSI "$url" >/dev/null || {
+  gitlab_curl -fsSI "$url" >/dev/null || {
     echo "error: ${a} tarball for v${PKGVER} not published yet." >&2
     echo "       wait for the release pipeline, then rerun." >&2
     exit 1
