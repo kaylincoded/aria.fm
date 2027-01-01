@@ -78,13 +78,6 @@ func nowPanelState(s *Shell) *nowPanel {
 func (s *Shell) nowPlayingPanel() {
 	st := nowPanelState(s)
 	open := s.when(func() bool { return s.nowPlayingOpen })
-	// The panel is found at the next launch as it was left: open or shut,
-	// whoever opened or shut it.
-	ui.Watch(open, func(on, _ bool) {
-		if p := s.uiPrefs; p != nil && p.file.NowPlayingOpen != on {
-			s.saveUIPrefs()
-		}
-	})
 	// The panel mounts as it opens and unmounts as it closes.
 	ui.Show(open, func() { s.nowPlayingOpened(st) })
 }
@@ -699,7 +692,8 @@ func (s *Shell) nowPlayingButton(key string, size, pad float32) {
 // plays. With the preference on it opens the panel, unless another panel
 // is open: the queue is not taken away from whoever is playing from it.
 // Nothing else opens the panel but its button, so one shut by hand stays
-// shut through a pause and through the songs that follow on their own.
+// shut through a pause and through the songs that follow on their own, and
+// a launch, with nothing playing, leaves it shut (aria.fm-w9w2).
 func (s *Shell) playStarted() {
 	if s.openNowOnPlay && s.openPanel() == "" {
 		s.showPanel(panelNowPlaying)
@@ -711,7 +705,7 @@ func (s *Shell) playStarted() {
 // zoom (uiprefs.go) and waits on no read of the backend's settings.
 func (s *Shell) openNowPlayingRow() {
 	s.prefsRow("open-now-playing", "Open Now playing when playback starts",
-		"Off by default. The panel also opens from its button in the bar, and stays as you left it.", func() {
+		"Off by default. The panel also opens from its button in the bar.", func() {
 			s.toggleSwitch("open-now-playing-toggle", func() bool { return s.openNowOnPlay }, "Open Now playing when playback starts", s.act(func() {
 				s.openNowOnPlay = !s.openNowOnPlay
 				s.saveUIPrefs()
