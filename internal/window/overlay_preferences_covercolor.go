@@ -10,7 +10,7 @@ const coverColorTitle = "Color from the cover"
 // keeps its own colors (aria.fm-kw5t.7).
 const (
 	coverColorDesc    = "The window takes its colors from the artwork of the song playing."
-	coverColorDescOff = "Works with the aria.fm and aria.fm (light) themes. The others keep their own colors."
+	coverColorDescOff = "Works with the two aria.fm themes, dark and light. The others keep their own colors."
 )
 
 // coverColorRow is the switch: on, the window takes its colors from the

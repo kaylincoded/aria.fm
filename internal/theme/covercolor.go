@@ -45,14 +45,14 @@ const (
 	// the same chroma reads several times stronger near white than near
 	// black, and a page lit in the cover's color is far louder than a dark
 	// one tinted with it (aria.fm-kw5t.7).
-	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.014
+	coverGroundChromaDark, coverGroundChromaLight = 0.032, 0.027
 	// coverGroundLight is how light a light ground is while it carries a
 	// hue: white has none to give either.
-	coverGroundLight = 0.955
+	coverGroundLight = 0.948
 	// The wash's far end sits this much lighter (darker on a light ground)
 	// than the ground, at this chroma, toward the accent's hue.
 	coverWashLift                             = 0.05
-	coverWashChromaDark, coverWashChromaLight = 0.06, 0.042
+	coverWashChromaDark, coverWashChromaLight = 0.06, 0.058
 	// coverAccentChroma caps the accent: past it a neon cover's accent
 	// shouts over the whole window.
 	coverAccentChroma = 0.17
@@ -68,7 +68,7 @@ const (
 	// The glow's step above the wash on a dark ground, and its chroma:
 	// enough to read as the cover's color, short of a poster.
 	coverGlowLift                             = 0.07
-	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.055
+	coverGlowChromaDark, coverGlowChromaLight = 0.1, 0.072
 	// coverRoomSat is how far past the cover's own saturation (chroma over
 	// lightness) the room may go: a little, so a soft cover still names its
 	// color on a dark ground (coverRoomColor).

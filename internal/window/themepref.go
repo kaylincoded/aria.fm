@@ -142,6 +142,15 @@ type themeChoice struct {
 	preview themePreview
 }
 
+// label is what the choice is called aloud. The two of ours share a name,
+// told apart on screen by the badge, which a button's label does not read.
+func (c themeChoice) label() string {
+	if c.ref == nativeLightTheme {
+		return c.name + ", light"
+	}
+	return c.name
+}
+
 // themeChoices is every theme the picker should offer, in display order:
 // aria.fm's own two first, then the built-ins, then anything the user authored, then
 // Omarchy only when a desktop theme was detected (docs/theming.md).
@@ -163,7 +172,7 @@ func themeChoices(ctx resolveContext) []themeChoice {
 		},
 	}, {
 		ref:  nativeLightTheme,
-		name: "aria.fm (light)",
+		name: "aria.fm",
 		mode: "light",
 		preview: themePreview{
 			background:      theme.AriaLightTokens.Background,

@@ -62,6 +62,28 @@ func TestLightHeroHoldsItsText(t *testing.T) {
 	}
 }
 
+// A dim portrait is not overexposed (aria.fm-4vgw.4, seen live): its lights
+// stay short of white and its face keeps its modeling. Printed from 0.805
+// with its lights at white, a near-black one came out baby blue with a blank
+// face.
+func TestLightHeroIsNotOverexposed(t *testing.T) {
+	const lo, hi = 0.15, 0.6
+	at := func(l float64) float64 { return theme.RgbToOklch(keyTone(theme.Oklch(l, 0.02, 60), lo, hi)).L }
+	if l := at(hi); l > 0.94 {
+		t.Errorf("the lights of a dim photo are printed at %.3f, near white", l)
+	}
+	if d := at(hi) - at(0.35); d < 0.1 {
+		t.Errorf("a face's lights and shadows are %.3f apart, want at least 0.1", d)
+	}
+	if l := at(0.25); l > 0.78 {
+		t.Errorf("a near-black backdrop is printed at %.3f", l)
+	}
+	// A bright photo is still bright.
+	if l := theme.RgbToOklch(keyTone(theme.RGB{1, 1, 1}, 0.2, 1)).L; l < 0.97 {
+		t.Errorf("white in a bright photo is printed at %.3f", l)
+	}
+}
+
 // The photo stays on the page however far it is scrolled: it was washed out
 // to a tenth of itself (aria.fm-4vgw.4). The hero is half black and half
 // red here, and scrolled those halves must still be told apart at a glance,

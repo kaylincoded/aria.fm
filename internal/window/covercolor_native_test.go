@@ -156,7 +156,7 @@ func TestCoverColorSwitchIsForOurThemesOnly(t *testing.T) {
 		t.Error("the choice was lost with the theme")
 	}
 
-	pick("aria.fm (light)", nativeLightTheme)
+	pick("aria.fm, light", nativeLightTheme)
 	shot(t, tt, "cover-prefs-light-1280")
 	if !enabled() || !tt.HasText(coverColorDesc) {
 		t.Errorf("on aria.fm (light) the switch is not offered: %q", tt.Texts())
@@ -170,7 +170,7 @@ func TestCoverColorSwitchIsForOurThemesOnly(t *testing.T) {
 		t.Fatalf("the switch called %q", got)
 	}
 	pick("Nord", "builtin:nord")
-	pick("aria.fm (light)", nativeLightTheme)
+	pick("aria.fm, light", nativeLightTheme)
 	if s.k != theme.AriaLightTokens || !s.cover().off {
 		t.Errorf("turned off, aria.fm (light) wears %v", s.k.Background)
 	}

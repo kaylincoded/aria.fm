@@ -2,6 +2,7 @@ package window
 
 import (
 	"image"
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/style"
@@ -40,14 +41,19 @@ func heroScrimStops(k *theme.Tokens) []ui.GradientStop {
 const (
 	// keyDark and keyLight are the OKLCH lightness the photo's darks and
 	// lights are printed at. keyDark is what the header's faintest ink
-	// (heroInk) holds AA over on every light built-in.
-	keyDark, keyLight = 0.805, 0.985
-	// keyChroma is the share of its color the photo keeps there, and
-	// keyMaxC the most: that light, a color at full strength is neon.
-	keyChroma, keyMaxC = 0.8, 0.075
+	// (heroInk) holds AA over on every light built-in. At 0.805 a night
+	// portrait had a fifth of the scale to live in, and came out
+	// overexposed.
+	keyDark, keyLight = 0.72, 0.985
+	// keyMaxC is the most color the photo keeps there: that light, a color
+	// at full strength is neon.
+	keyMaxC = 0.1
 	// keyRange is the least spread of lightness that is stretched to fill
 	// the print: less is a flat photo, and stretched further, noise.
-	keyRange = 0.4
+	keyRange = 0.25
+	// keyGamma holds the middle tones down, so a face is modeled and not
+	// one bright patch.
+	keyGamma = 1.2
 	// keyWidth is how wide it is printed: soft beside the photo, which is
 	// easier to read over.
 	keyWidth = 512
@@ -56,7 +62,7 @@ const (
 	// over at the header, and heroFar the share of it at the far edge.
 	heroHoldMin, heroFar = 0.35, 0.1
 	// heroInkOn is what the header's ink stands at on the bare ground.
-	heroInkOn = 10.0
+	heroInkOn = 14.0
 	// glassAA is a hair over AA, for the 8-bit rounding of what is drawn.
 	glassAA = 4.6
 	// heroSettleOver is how far down a page is scrolled when the photo has
@@ -65,14 +71,15 @@ const (
 )
 
 // keyTone is c in the print, lo and hi being the photo's own darks and
-// lights. A color is printed a little under white, where there is room for
-// it, and never darker to the eye than the gray of keyDark: at one lightness
+// lights. The lights land by how light they are in the photo itself, or a
+// dim one's would be blown out to white; a color is printed a little under
+// that, where there is room for it, and never darker to the eye than the gray of keyDark: at one lightness
 // a magenta gives text less to stand on than a green.
 func keyTone(c theme.RGB, lo, hi float64) theme.RGB {
 	o := theme.RgbToOklch(c)
-	at := min(max((o.L-lo)/(hi-lo), 0), 1)
-	chroma := min(o.C*keyChroma, keyMaxC)
-	top := keyLight - 0.9*chroma
+	at := math.Pow(min(max((o.L-lo)/(hi-lo), 0), 1), keyGamma)
+	chroma := min(o.C, keyMaxC)
+	top := keyDark + (keyLight-keyDark)*min(1, 0.25+0.8*hi) - 0.3*chroma
 	out := theme.Oklch(keyDark+(top-keyDark)*at, chroma, o.H)
 	for l := keyDark + (top-keyDark)*at; l < 1 && luminance(out) < keyFloor; {
 		l += 0.005
@@ -103,9 +110,7 @@ func highKey(img image.Image) *ui.Bitmap {
 	}
 	slices.Sort(ls)
 	lo, hi := ls[len(ls)*3/100], ls[len(ls)*97/100]
-	if short := keyRange - (hi - lo); short > 0 {
-		lo, hi = lo-short/2, hi+short/2
-	}
+	hi = max(hi, lo+keyRange)
 	for i := 0; i+3 < len(dst.Pix); i += 4 {
 		out := keyTone(at(i), lo, hi)
 		for ch := range 3 {
@@ -228,7 +233,7 @@ func (s *Shell) quietInk(a float32) func() style.Color {
 }
 
 // heroFaint is the faintest a light ground's ink over a photo is set.
-const heroFaint = 0.9
+const heroFaint = 0.94
 
 // tintOver is the brand at share a over a photo: a tint alone on a dark
 // ground, and on a light one over the card's near-white, which a rose ink

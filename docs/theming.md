@@ -60,7 +60,8 @@ opt-**in**: one row in a list that only appears when detected.
 hand-tuned reference the contrast floors below were measured from. Routing it
 through the engine would let the app's own identity drift with the engine.
 
-**aria.fm (light)**, stored as `aria-light`, is its counterpart in daylight
+**aria.fm in light**, stored as `aria-light` and shown in the picker as "aria.fm"
+with the LIGHT badge, is its counterpart in daylight
 (`aria.fm-kw5t.7`): `theme.AriaLightTokens`. That one is derived, from a neutral
 page a shade under white, because the light rules (cards over the page, the
 frame under it) live in the engine. Its rose is the brand's hue one notch

@@ -132,7 +132,7 @@ func TestThemeChoicesPutsAriaFirstAndOffersEveryBuiltIn(t *testing.T) {
 		t.Errorf("first is %s", rows[0].ref)
 	}
 	// Ours are two since aria.fm (light) (aria.fm-kw5t.7).
-	if rows[1].ref != "aria-light" || rows[1].name != "aria.fm (light)" || rows[1].mode != "light" {
+	if rows[1].ref != "aria-light" || rows[1].name != "aria.fm" || rows[1].mode != "light" {
 		t.Errorf("second is %s, %q, %s", rows[1].ref, rows[1].name, rows[1].mode)
 	}
 	if len(rows) != 2+len(theme.Catalog) {
