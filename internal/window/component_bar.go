@@ -113,7 +113,7 @@ func (s *Shell) nowPlayingBar() {
 			return style.Pad(0, p, 0, p)
 		})),
 		style.Gap(bind(s, func() float32 { return at(s.winW >= bpMD, 16, 12) })),
-		style.Background(s.color(func() style.Color { return k.Card })))
+		style.Background(s.color(func() style.Color { return k.Bar })), s.lightShadow(barShadow))
 	box, height := barBox(idle,
 		func() float32 { return at(idle(), stripH, barH) },
 		s.color(func() style.Color {
@@ -376,7 +376,7 @@ func (s *Shell) queueButton(key string, size, pad float32) {
 				// leading-4: a 16px line whatever the size.
 				text10.on(ui.Text(s.text(func() string { return formatQueueCount(s.queueCount()) }))).Style(style.LineHeight(16/text10.px), style.FontFeatures("tnum"),
 					style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })),
-					style.Background(s.color(func() style.Color { return k.Secondary })), style.Radius(roundFull), style.Padding(1, 6, 1, 6))
+					style.Background(s.color(func() style.Color { return s.barTrack() })), style.Radius(roundFull), style.Padding(1, 6, 1, 6))
 			})
 		})
 	})
@@ -886,7 +886,7 @@ func (s *Shell) volume(width float32) {
 		if hover.Peek() || held.Peek() {
 			fill = k.Foreground
 		}
-		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, k.Secondary, 2)
+		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, s.barTrack(), 2)
 		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W * at, H: 4}, fill, 2)
 		d := 10 * thumb.Peek()
 		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.Foreground, d/2)

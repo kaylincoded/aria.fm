@@ -48,7 +48,7 @@ func TestCoverColorTour(t *testing.T) {
 }
 
 // TestCoverColorCovers writes the Library and the lyrics under very
-// different covers and over a tinted theme, for the eye (aria.fm-kw5t.1).
+// different covers and over aria.fm (light), for the eye (aria.fm-kw5t.1).
 func TestCoverColorCovers(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{1280, 800}, {420, 800}} {
 		s, tt, _ := coverShell(t, sz.w, sz.h)
@@ -56,7 +56,7 @@ func TestCoverColorCovers(t *testing.T) {
 			name  string
 			song  int
 			theme string
-		}{{"blue", 0, ""}, {"warm", 2, ""}, {"rose-catppuccin", 3, "builtin:catppuccin-mocha"}, {"warm-solarized", 2, "builtin:solarized-dark"}} {
+		}{{"blue", 0, ""}, {"warm", 2, ""}, {"rose-light", 3, nativeLightTheme}, {"warm-light", 2, nativeLightTheme}} {
 			if c.theme != "" {
 				edit(s, tt, func() { s.applyTheme(c.theme) })
 			}

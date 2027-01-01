@@ -60,6 +60,22 @@ opt-**in**: one row in a list that only appears when detected.
 hand-tuned reference the contrast floors below were measured from. Routing it
 through the engine would let the app's own identity drift with the engine.
 
+**aria.fm in light**, stored as `aria-light` and shown in the picker as "aria.fm"
+with the LIGHT badge, is its counterpart in daylight
+(`aria.fm-kw5t.7`): `theme.AriaLightTokens`. That one is derived, from a neutral
+page a shade under white, because the light rules (cards over the page, the
+frame under it) live in the engine. Its rose is the brand's hue one notch
+deeper, the dark palette's own hover, since `#eb4763` is under 3:1 on a tinted
+light surface.
+
+### Color from the cover
+
+Only those two wear it. A cover replaces the ground's hue, so over anyone
+else's palette it erased the thing they had picked: Nord under a red cover was
+a dark red window with Nord's text. Every other theme, the desktop's and custom
+ones included, keeps all of its colors, and the switch in Preferences ▸
+Appearance is disabled and says why. The stored choice is kept.
+
 ## The brand is not themeable
 
 **`--color-primary`, `--color-primary-hover`, `--color-primary-foreground` and

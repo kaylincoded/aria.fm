@@ -103,6 +103,108 @@ func TestNowPlayingPanelOpens(t *testing.T) {
 	shot(t, tt, "now-playing-1280")
 }
 
+// The next song's row is its names: the heart and the duration took the room
+// most titles need (aria.fm-kw5t.8). The queue's own rows keep both.
+func TestNowPlayingNextSongHasRoomForItsName(t *testing.T) {
+	const title = "Running Up That Hill (A Deal With God)"
+	s, tt, _ := newTestShell(t, 1280, 1500, false)
+	openNowPlaying(t, s, tt)
+	edit(s, tt, func() {
+		q := *queueState(s).q
+		q.Queue = slices.Clone(q.Queue)
+		q.Queue[0].Name, q.Queue[0].URI = title, "a-long-name"
+		queueState(s).q = &q
+	})
+	clock := fmtClock(queueState(s).q.Queue[0].DurationMs)
+	// Texts holds a button's name too, as its tooltip's.
+	after := func(from string) []string {
+		texts := tt.Texts()
+		return texts[slices.Index(texts, from)+1:]
+	}
+	heart := func(n string) bool { return strings.HasSuffix(n, " Liked Songs") }
+	texts := after("Open queue")
+	if !slices.Contains(texts, title) {
+		t.Fatalf("no %q among %q", title, texts)
+	}
+	if slices.Contains(texts, clock) {
+		t.Errorf("the next song shows its duration %s: %q", clock, texts)
+	}
+	if slices.ContainsFunc(texts, heart) {
+		t.Errorf("the next song has a heart: %q", texts)
+	}
+	shot(t, tt, "now-next-row")
+	tap(t, tt, "Open queue")
+	texts = after("Close queue")
+	if !slices.Contains(texts, clock) || !slices.ContainsFunc(texts, heart) {
+		t.Errorf("the queue's rows lost their hearts or durations: %q", texts)
+	}
+}
+
+// A long second artist took the whole line with it: "Justice, …" on a card
+// with room for most of "King Gizzard & The Lizard Wizard"
+// (aria.fm-kw5t.10).
+func TestNextSongsArtistsFillTheirLine(t *testing.T) {
+	names := []string{"Justice", "King Gizzard & The Lizard Wizard", "SZA", "Tame Impala"}
+	s, tt, _ := newTestShell(t, 1280, 1500, false)
+	openNowPlaying(t, s, tt)
+	edit(s, tt, func() {
+		q := *queueState(s).q
+		q.Queue = slices.Clone(q.Queue)
+		q.Queue[0].URI, q.Queue[0].Artists = "four-artists", nil
+		for _, n := range names {
+			q.Queue[0].Artists = append(q.Queue[0].Artists, types.Artist{ID: n, Name: n})
+		}
+		queueState(s).q = &q
+	})
+	// The card's first frame has the names where the next ones do.
+	shot(t, tt, "now-next-artists-first")
+	first := tt.Image()
+	settle(tt)
+	shot(t, tt, "now-next-artists")
+	second := place(t, tt, names[1])
+	// Up to the last letters, where the ellipsis goes.
+	after, moved := tt.Image(), 0
+	for y := int(second.Y); y < int(second.Y+second.H); y++ {
+		for x := int(second.X) - 45; x < int(second.X+second.W)-30; x++ {
+			if first.RGBAAt(x, y) != after.RGBAAt(x, y) {
+				moved++
+			}
+		}
+	}
+	if moved > 0 {
+		t.Errorf("the names are drawn elsewhere on their first frame: %d pixels differ", moved)
+	}
+	// The row ends 8 inside the card's own 14 and its edge, the card 16
+	// inside the panel.
+	end := float32(1280 - 16 - 1 - 14 - 8)
+	if left := end - (second.X + second.W); left < 0 || left > 2*linkRingRoom+2 {
+		t.Errorf("the second artist ends at x=%.0f, want it at the row's end, %.0f", second.X+second.W, end)
+	}
+	if tt.HasText(names[2]) || tt.HasText("…") {
+		t.Errorf("something follows the cut name: %q", tt.Texts())
+	}
+}
+
+// What ends a line of names, by the room after the last whole one.
+func TestArtistCutNeedsRoomForAFewLetters(t *testing.T) {
+	const space = 3
+	names := []float32{100, 200}
+	sep, ell := artistWidth(ui.Span{Text: ","})+space, artistWidth(ui.Span{Text: "…"})
+	for _, c := range []struct {
+		room float32
+		want int
+	}{
+		{sep + artistCutMin, artistsTailCut},
+		{sep + artistCutMin - 1, artistsTailComma},
+		{sep + ell, artistsTailComma},
+		{sep + ell - 2, artistsTailBare},
+	} {
+		if got := artistsThatFit(names, names[0]+c.room, space); got != (artistsFit{1, c.want}) {
+			t.Errorf("%.1f after the first name: %+v, want one name and tail %d", c.room, got, c.want)
+		}
+	}
+}
+
 // Its button is the last of the bar's panel buttons, and the panel and the
 // queue's share one place: opening either shuts the other.
 func TestNowPlayingButtonFollowsTheQueues(t *testing.T) {

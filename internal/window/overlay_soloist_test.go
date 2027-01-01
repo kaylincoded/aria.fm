@@ -96,7 +96,8 @@ func TestARefusedAccountIsTakenThroughSettingUpSoloist(t *testing.T) {
 	r.at(app.SoloistStarting, nil)
 	r.wants(t, "Starting Soloist")
 	r.at(app.SoloistPairing, nil)
-	r.wants(t, "Choose Soloist in Spotify, once", "aria.fm (nova)")
+	r.wants(t, "Choose Soloist in Spotify, once", "aria.fm (nova)",
+		"Is everything in the list Unavailable? Turn off your VPN if you use one, then quit that app completely and open it again.")
 	shot(t, r.tt, "soloist-3-pair")
 	r.at(app.SoloistReady, nil)
 	r.wants(t, "Soloist is ready")

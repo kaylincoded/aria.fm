@@ -64,6 +64,8 @@ type heroState struct {
 	// urls is the registry: a route key to the hero it resolved, "" before
 	// its data lands.
 	urls map[string]string
+	// seats is how each route's page sits on its hero (seatHero).
+	seats map[string]heroSeat
 	// shown is the hero up now, held while a hero-bearing route resolves its
 	// artwork so the change isn't a hard cut.
 	shown string
@@ -73,12 +75,27 @@ type heroState struct {
 }
 
 func (s *Shell) hero() *heroState {
-	return featureState(s, "hero", func() *heroState { return &heroState{urls: map[string]string{}} })
+	return featureState(s, "hero", func() *heroState { return &heroState{urls: map[string]string{}, seats: map[string]heroSeat{}} })
 }
 
 // registerHero is useRegisterHeroBackdrop: a page's route key and the hero
 // URL it resolved, which is "" until its data lands.
 func (s *Shell) registerHero(key, url string) { s.hero().urls[key] = url }
+
+// heroSeat is how a page sits on its hero, which a light ground's photo
+// follows (aria.fm-4vgw.4): how far down it is scrolled, and how far from
+// the page's left its header's bare text runs, nil for all the way across.
+type heroSeat struct{ scrolled, reach func() float32 }
+
+// seatHero gives the hero layer the page's seat, by its route's key.
+func (s *Shell) seatHero(key string, scroll func() *ui.ScrollState, reach func() float32) {
+	s.hero().seats[key] = heroSeat{scrolled: func() float32 {
+		if st := scroll(); st != nil {
+			return st.Y()
+		}
+		return 0
+	}, reach: reach}
+}
 
 // heroRouteKind is PageStack's heroRoute: a route that always registers a
 // hero once its data lands, so the layer holds the previous one until then
@@ -174,21 +191,25 @@ func (s *Shell) heroBackdrop(r func() route) {
 				// dark backing. Each is keyed by its URL, as the
 				// component's.
 				ui.For(layers, func(src string) string { return src }, func(src string) {
-					s.heroMedia(src)
+					s.heroMedia(src, func() string { return r().key() })
 				})
 			})
 			// Living color: the drifting album-palette field, screened over
 			// the cover so only the bright accent pools add colored light.
-			// It holds its colors while a new cover's palette resolves.
-			ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH)).Children(func() {
-				// One field follows the palette, so a new cover's colors
-				// glide in rather than the field starting over.
-				s.shaderBackdrop("hero", func() *palette {
-					if hp := pal(); hp.ok {
-						return &hp.p
-					}
-					return nil
-				}, shaderScreen, shaderOpacity)
+			// It holds its colors while a new cover's palette resolves. Not
+			// on a light ground: light screened over a photo there only
+			// bleaches it (aria.fm-4vgw.4).
+			ui.Show(s.when(func() bool { return !s.lightGround() }), func() {
+				ui.Box().Key("living").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(windowH)).Children(func() {
+					// One field follows the palette, so a new cover's colors
+					// glide in rather than the field starting over.
+					s.shaderBackdrop("hero", func() *palette {
+						if hp := pal(); hp.ok {
+							return &hp.p
+						}
+						return nil
+					}, shaderScreen, shaderOpacity)
+				})
 			})
 			// Scrim for text legibility (aria.fm-6al): full mood behind the
 			// header, deepening to the page background. The upper stops are
@@ -197,18 +218,37 @@ func (s *Shell) heroBackdrop(r func() route) {
 			// ground washes instead of darkening. The last stop is the
 			// background, so the hero dissolves into whatever color the page
 			// is with no seam.
-			ui.Box().Key("scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), s.themed(func() style.Attr {
-				return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: s.heroScrim()})
-			}))
+			// Not on a light ground, whose photo carries its own (drawHero).
+			fill := style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+			ui.Show(s.when(func() bool { return !s.lightGround() }), func() {
+				ui.Box().Key("scrim").Style(fill, s.themed(func() style.Attr {
+					return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: s.heroScrim()})
+				}))
+			})
 		})
 	})
+}
+
+// heroPose is how a light ground's hero stands behind the page of route key:
+// how far across its print is whole, and how far the page's scroll has
+// settled the photo into it (heroMasks).
+func (s *Shell) heroPose(key string) (hold, settled float32) {
+	seat := s.hero().seats[key]
+	hold = 1
+	if seat.reach != nil && s.winW >= bpMD {
+		hold = heroHold(seat.reach() / max(s.pageWidth(), 1))
+	}
+	if seat.scrolled != nil {
+		settled = smooth(seat.scrolled() / heroSettleOver)
+	}
+	return hold, settled
 }
 
 // heroMedia is HeroMedia: one hero's opaque base, its instant palette floor
 // and its photo fading up over them as its bytes arrive, the whole faded
 // for the cross-fade: an incoming hero rises from nothing over the one it
 // replaces, and an outgoing one with nothing incoming fades out.
-func (s *Shell) heroMedia(src string) {
+func (s *Shell) heroMedia(src string, routeKey func() string) {
 	k := &s.k
 	f := &s.hero().fade
 	reduced := reduceMotion()
@@ -231,6 +271,7 @@ func (s *Shell) heroMedia(src string) {
 	})
 	s.art.onScreen(src)
 	s.art.onScreen("floor:" + src)
+	s.art.onScreen("print:" + src)
 	layer := ui.Box().Key("hero-media:"+src).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.LiveOpacity(shown))
 	layer.Children(func() {
 		// Opaque base: the palette floor and photo are 70%, so without it
@@ -252,23 +293,69 @@ func (s *Shell) heroMedia(src string) {
 		// arrives fades up; one already decoded when the slot is first
 		// made shows at once (the component's shownSrcs).
 		bmp := bind(s, func() *ui.Bitmap { return s.art.get(src) })
-		photo := animateBy(func() float32 { return at(bmp() != nil, 1, 0) }, func(float32) ui.Animation { return heroPhotoAnim })
+		// On a light ground the photo waits for its print, without which
+		// nothing over it reads.
+		print := bind(s, func() *ui.Bitmap {
+			if s.lightGround() {
+				return s.art.print(src)
+			}
+			return nil
+		})
+		photo := animateBy(func() float32 { return at(bmp() != nil && (print() != nil || !s.lightGround()), 1, 0) }, func(float32) ui.Animation { return heroPhotoAnim })
 		slot := ui.Box().Key("photo").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.LiveOpacity(photo))
+		type pose struct{ hold, settled float32 }
+		stands := bind(s, func() pose {
+			if !s.lightGround() {
+				return pose{}
+			}
+			hold, settled := s.heroPose(routeKey())
+			return pose{hold, settled}
+		})
 		ui.Effect(func() {
 			bmp()
+			print()
 			slot.Repaint()
 		})
 		// object-cover at object-position center 20%, which ui.Cover
 		// (centered) can't say: painted, anchored as the frost is.
-		tint := style.RGBA(255, 255, 255, photoOpacity)
+		ui.Watch(bind(s, func() style.Color { return k.Background }), func(style.Color, style.Color) { slot.Repaint() })
 		slot.Draw(func(p *ui.Painter, r ui.Rect) {
 			b := ui.Untrack(bmp)
 			if b == nil {
 				return
 			}
+			opts := ui.ImageOptions{Tint: style.RGBA(255, 255, 255, photoOpacity)}
+			if s.lightGround() {
+				if ui.Untrack(print) == nil {
+					return
+				}
+				opts = ui.ImageOptions{}
+			}
 			iw, ih := b.Size()
 			p.Clip(r, 0, func() {
-				p.ImageRegion(b, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), ui.ImageOptions{Tint: tint})
+				p.ImageRegion(b, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), opts)
+			})
+		})
+		// On a light ground the print goes over the photo in two coats, each
+		// masked to where it covers (heroMasks).
+		slot.Children(func() {
+			coat := func(key string) ui.Element {
+				c := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+				ui.Effect(func() { print(); c.Repaint() })
+				ui.Watch(bind(s, func() style.Color { return k.Background }), func(style.Color, style.Color) { c.Repaint() })
+				c.Draw(func(p *ui.Painter, r ui.Rect) {
+					if pr := ui.Untrack(print); pr != nil && ui.Untrack(bmp) != nil {
+						drawHeroPrint(p, r, pr, keyPaper(k))
+					}
+				})
+				return c
+			}
+			across, down := coat("across"), coat("down")
+			ui.Effect(func() {
+				at := stands()
+				a, d := heroMasks(at.hold, at.settled)
+				across.Mask(a)
+				down.Mask(d)
 			})
 		})
 		if photoBlur > 0 {

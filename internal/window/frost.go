@@ -1,8 +1,10 @@
 package window
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
 	"io"
 	"time"
 
@@ -37,7 +39,7 @@ func (s *Shell) frostPanel(key, heroURL string, stage func() ui.Rect, pad float3
 	k := &s.k
 	panel := ui.Column().Key("frost-"+key).Style(style.Overflow(style.Clip), style.Radius(rounded), style.BorderWidth(1),
 		style.BorderColor(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.5) })),
-		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.4) })))
+		style.Background(s.color(s.panelFill)), s.lightShadow(panelShadow))
 	// The scroller's box, not the panel's: the frost is the hero layer
 	// seen through the panel, so it stays where the scroller is while the
 	// panel scrolls across it, as FrostPanel's translate(-left, scrollTop -
@@ -45,7 +47,7 @@ func (s *Shell) frostPanel(key, heroURL string, stage func() ui.Rect, pad float3
 	// scrolls; the panel's moves on every frame of a scroll, and placing
 	// the frost from it drew it a frame behind — the flicker on scroll.
 	s.art.onScreen("frost:" + heroURL)
-	bmp := bind(s, func() *ui.Bitmap { return s.art.frost(heroURL) })
+	bmp := bind(s, func() *ui.Bitmap { return s.frostOf(heroURL) })
 	size := c.Size()
 	// FrostPanel fades its copy in over 300ms once it has loaded. The fade
 	// follows the bitmap alone: a frost already in hand, as on a page
@@ -82,7 +84,7 @@ func (s *Shell) frostPanel(key, heroURL string, stage func() ui.Rect, pad float3
 		if !ok {
 			return
 		}
-		tint := style.RGBA(255, 255, 255, frostOpacity*fade.Peek())
+		tint := style.RGBA(255, 255, 255, s.frostShare()*fade.Peek())
 		p.Clip(r, rounded, func() {
 			p.ImageRegion(b, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
 		})
@@ -111,10 +113,13 @@ func (a *artwork) frost(url string) *ui.Bitmap {
 	}
 	a.m[key] = nil
 	a.start(key, func() (func(), bool) {
-		bmp, none := a.renderFrost(url)
+		bmp, glass, none := a.renderFrost(url)
 		switch {
 		case bmp != nil:
-			return func() { a.keep(key, bmp, false) }, true
+			return func() {
+				a.glass[key] = glass
+				a.keep(key, bmp, false)
+			}, true
 		case none:
 			return func() { a.noFrost[url] = true }, true
 		}
@@ -137,7 +142,7 @@ func (a *artwork) frostComing(url string) bool {
 // renderFrost loads the blurred rendition of the hero at url. none says
 // there isn't one to be had, which is an answer; a nil bitmap without it
 // is a load that failed and is worth asking for again.
-func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
+func (a *artwork) renderFrost(url string) (bmp, glass *ui.Bitmap, none bool) {
 	if a.images != nil {
 		// The proxy's ?frost=1, cached beside the cover. An unproxied URL
 		// has no rendition, as the 0.8.x proxy's 404: the panel goes
@@ -146,35 +151,38 @@ func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 		defer cancel()
 		frosted, err := a.images.FrostImage(ctx, url)
 		if err != nil {
-			return nil, errors.Is(err, imgproxy.ErrNotProxied)
+			return nil, nil, errors.Is(err, imgproxy.ErrNotProxied)
 		}
-		bmp, err := ui.DecodeBitmap(frosted)
-		if err != nil {
-			return nil, false
-		}
-		return bmp, false
+		bmp, glass = decodeFrost(frosted)
+		return bmp, glass, false
 	}
 	resp, err := a.client.Get(url)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
-		return nil, false
+		return nil, nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	frosted, err := imgproxy.FrostRendition(data)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
-	bmp, err = ui.DecodeBitmap(frosted)
+	bmp, glass = decodeFrost(frosted)
+	return bmp, glass, false
+}
+
+// decodeFrost is a frost rendition's bitmap and its glass, or neither.
+func decodeFrost(data []byte) (bmp, glass *ui.Bitmap) {
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, false
+		return nil, nil
 	}
-	return bmp, false
+	return ui.NewBitmap(img), frostGlass(img)
 }
 
 // frostIn is where the frost of bmp goes in the panel's paint, r being

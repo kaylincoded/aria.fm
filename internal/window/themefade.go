@@ -31,7 +31,16 @@ type themeFade struct {
 	at       time.Time
 	dur      time.Duration
 	ease     func(float32) float32
+	// last is the frame before, frames how many the fade has had and gap the
+	// longest wait between two: what the log says of a fade that stuttered.
+	last   time.Time
+	frames int
+	gap    time.Duration
 }
+
+// fadeStutter is a wait between two frames of a fade long enough to see:
+// three frames at 60 Hz.
+const fadeStutter = 50 * time.Millisecond
 
 // fadeTheme applies ref as applyTheme does, then fades the tokens to it
 // from where they were, frame by frame while the fade runs.
@@ -72,10 +81,16 @@ func (s *Shell) stepThemeFade(now time.Time) bool {
 	}
 	if f.at.IsZero() {
 		f.at = now
+	} else {
+		f.frames, f.gap = f.frames+1, max(f.gap, now.Sub(f.last))
 	}
+	f.last = now
 	p := float32(now.Sub(f.at)) / float32(f.dur)
 	if p >= 1 || reduceMotion() {
 		s.k, t.fade = f.to, nil
+		if f.gap >= fadeStutter {
+			uiLog.Info("a color fade dropped frames", "frames", f.frames, "over_ms", f.dur.Milliseconds(), "longest_wait_ms", f.gap.Milliseconds())
+		}
 		s.touch()
 		return false
 	}
@@ -100,6 +115,8 @@ func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
 		Background:      lerpColor(a.Background, b.Background, t),
 		Foreground:      lerpColor(a.Foreground, b.Foreground, t),
 		Card:            lerpColor(a.Card, b.Card, t),
+		Chrome:          lerpColor(a.Chrome, b.Chrome, t),
+		Bar:             lerpColor(a.Bar, b.Bar, t),
 		CardFg:          lerpColor(a.CardFg, b.CardFg, t),
 		Popover:         lerpColor(a.Popover, b.Popover, t),
 		PopoverFg:       lerpColor(a.PopoverFg, b.PopoverFg, t),

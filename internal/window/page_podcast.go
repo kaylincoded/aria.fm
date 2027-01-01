@@ -104,7 +104,7 @@ func (s *Shell) showPageView(r route) {
 	st := pageState(s, r, newShowState)
 	dm := ui.NewMemoFunc(bind(s, func() *showData { return s.showData(r, st) }), func(a, b *showData) bool { return false })
 	data := dm.Get
-	s.podcastBackdrop(r, func() string { return data().hero })
+	s.podcastBackdrop(r, st.scroll, func() string { return data().hero })
 	ui.DynamicOn(func() detailPhase {
 		d := data()
 		switch {
@@ -126,10 +126,11 @@ func (s *Shell) showPageView(r route) {
 }
 
 // podcastBackdrop keeps the page's hero the picture at url.
-func (s *Shell) podcastBackdrop(r route, url func() string) {
+func (s *Shell) podcastBackdrop(r route, scroll *ui.ScrollState, url func() string) {
 	ui.Watch(url, func(u, _ string) {
 		s.art.get(u)
 		s.registerHero(r.key(), u)
+		s.seatHero(r.key(), func() *ui.ScrollState { return scroll }, nil)
 		s.touch()
 	})
 }
@@ -564,9 +565,7 @@ func (s *Shell) podcastHero(h podcastHead) {
 	}
 	header := ui.Row().Key("header").Style(style.Margin(0, 0, 24, 0), style.Gap(gap), style.Align(style.Stretch))
 	s.onRightClick(header, h.menu)
-	soft := func(a float32) func() style.Color {
-		return s.color(func() style.Color { return theme.WithAlpha(k.Foreground, a) })
-	}
+	soft, by := s.heroInk, s.heroInk(0.85)
 	buttons := func(top float32) {
 		ui.Row().Key("buttons").Style(style.Margin(top, 0, 0, 0), style.Gap(10), style.Wrap(true), style.Align(style.Center)).Children(h.buttons)
 	}
@@ -586,7 +585,7 @@ func (s *Shell) podcastHero(h podcastHead) {
 			if sm {
 				size = text4XL
 			}
-			size.on(ui.Text(h.name).Key("name")).Style(style.FontWeight(300), style.LineHeight(1.25), style.MinWidth(0), style.MaxLines(2))
+			size.on(ui.Text(h.name).Key("name")).Style(style.TextColor(s.heroInk(1)), style.FontWeight(300), style.LineHeight(1.25), style.MinWidth(0), style.MaxLines(2))
 			if h.by != "" {
 				if h.open == nil {
 					textSM.on(ui.Text(h.by).Key("by")).Style(style.SingleLine(true), style.MinWidth(0), style.TextColor(soft(0.85)))
@@ -594,7 +593,7 @@ func (s *Shell) podcastHero(h podcastHead) {
 					b := ui.ButtonBase().Key("by").Group().Style(style.AlignSelf(style.Start), style.MinWidth(0), style.MaxWidth(style.Percent(100)), style.Radius(linkRadius)).Label(h.by).OnClick(s.act(h.open))
 					b.Children(func() {
 						textSM.on(ui.Text(h.by)).Style(style.SingleLine(true), style.MinWidth(0), s.themed(func() style.Attr {
-							return style.Of(style.TextColor(theme.WithAlpha(k.Foreground, 0.85)), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
+							return style.Of(style.TextColor(by()), style.GroupHover(style.TextColor(k.Foreground), style.Underline(true)))
 						}))
 					})
 				}
@@ -698,8 +697,7 @@ func (s *Shell) heroProgress(e func() *types.Episode, w float32) {
 
 // heroMore is the hero's button for its menu.
 func (s *Shell) heroMore(menu func(at ui.Point)) {
-	k := &s.k
-	b := s.glyphPad("hero-more", "more-horizontal", "More", 18, 8, s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) }))
+	b := s.glyphPad("hero-more", "more-horizontal", "More", 18, 8, s.heroInk(0.65))
 	b.OnClick(s.act(func() {
 		x, y := b.LocalToWindow(0, b.Bounds().H+4)
 		menu(ui.Point{X: x, Y: y})
@@ -719,7 +717,6 @@ func (s *Shell) episodeAct(e *types.Episode, resume bool, idle string) (words, g
 }
 
 func (s *Shell) showHero(r route, p *types.Show, total int, data func() *showData) {
-	k := &s.k
 	menu := func(at ui.Point) {
 		s.openMenu(at, func() []menuItem { return s.showMenu(p, func() { s.refreshShow(r.id) }) })
 	}
@@ -765,7 +762,7 @@ func (s *Shell) showHero(r route, p *types.Show, total int, data func() *showDat
 			})
 			ui.Show(func() bool { return line() != "" }, func() {
 				ui.Column().Key("next-line").Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
-					textXS.on(ui.Text(line)).Style(style.SingleLine(true), style.MinWidth(0), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })))
+					textXS.on(ui.Text(line)).Style(style.SingleLine(true), style.MinWidth(0), style.TextColor(s.heroInk(0.65)))
 					s.heroProgress(func() *types.Episode { return data().next }, 0)
 				})
 			})
@@ -799,7 +796,7 @@ func (s *Shell) episodePage(r route) {
 	st := pageState(s, r, func() *episodeState { return &episodeState{scroll: ui.NewScrollState()} })
 	dm := ui.NewMemoFunc(bind(s, func() *episodeData { return s.episodeData(r) }), func(a, b *episodeData) bool { return false })
 	data := dm.Get
-	s.podcastBackdrop(r, func() string { return data().hero })
+	s.podcastBackdrop(r, st.scroll, func() string { return data().hero })
 	type shown struct {
 		ph     detailPhase
 		closed int
@@ -849,7 +846,7 @@ func (s *Shell) episodePage(r route) {
 				return
 			}
 			ui.Row().Key("more-head").Style(style.Margin(28, 0, 12, 0), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				textLG.on(ui.Text("More from "+e.Show.Name)).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+				textLG.on(ui.Text("More from "+e.Show.Name)).Style(style.TextColor(s.heroInk(1)), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 				ui.ButtonBase().Key("more-all").Group().Label("Show all episodes").Style(style.NoShrink(true)).OnClick(s.act(func() { s.openShow(e.Show) })).Children(func() {
 					text13.on(ui.Text("Show all")).Style(style.NoWrap(true), s.inkOf(func() style.Color { return theme.WithAlpha(s.k.Foreground, 0.65) }, func() style.Color { return s.k.Foreground }))
 				})
@@ -917,7 +914,6 @@ func (s *Shell) episodeData(r route) *episodeData {
 }
 
 func (s *Shell) episodeHero(e *types.Episode, locked bool) {
-	k := &s.k
 	menu := func(at ui.Point) { s.openEpisodeMenu(at, e) }
 	art := artURL(e.Images, "large")
 	h := podcastHead{art: art, glyph: "podcast", kind: "Podcast episode", name: e.Name, menu: menu,
@@ -961,7 +957,7 @@ func (s *Shell) episodeHero(e *types.Episode, locked bool) {
 		}
 		s.saveHeart("episode-save", libEpisode, e.ID, 18, 8)
 		if !locked {
-			s.glyphPad("episode-queue", "list-plus", "Add to queue", 18, 8, s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.65) })).OnClick(s.act(func() { s.queueEpisode(e) }))
+			s.glyphPad("episode-queue", "list-plus", "Add to queue", 18, 8, s.heroInk(0.65)).OnClick(s.act(func() { s.queueEpisode(e) }))
 		}
 		s.heroMore(menu)
 	}
@@ -970,8 +966,7 @@ func (s *Shell) episodeHero(e *types.Episode, locked bool) {
 
 // lockNote is a lock and why, where a button to play would stand.
 func (s *Shell) lockNote(words string) {
-	k := &s.k
-	ink := style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.85) }))
+	ink := style.TextColor(s.heroInk(0.85))
 	ui.Row().Key("lock-note").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Margin(0, 6, 0, 0)).Children(func() {
 		ui.Icon(icon("lock")).Style(style.FontSize(14), ink, style.NoShrink(true))
 		textSM.on(ui.Text(words)).Style(ink, style.MinWidth(0))

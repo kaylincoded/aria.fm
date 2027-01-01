@@ -23,7 +23,7 @@ func (s *Shell) sidebar(rail func() bool, drawer bool) {
 		}
 		return sidebarW
 	})
-	ui.Column().Style(style.Width(width), style.NoShrink(true), style.Background(s.color(func() style.Color { return k.Card })),
+	ui.Column().Style(style.Width(width), style.NoShrink(true), style.Background(s.color(func() style.Color { return k.Chrome })),
 		style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 1, 0, 0)).Children(func() {
 		ui.DynamicOn(rail, func(rail bool) { s.sidebarIn(rail, drawer) })
 	})
@@ -48,7 +48,7 @@ func (s *Shell) roomForDiagnostics() bool {
 func (s *Shell) sidebarIn(rail, drawer bool) {
 	k := &s.k
 	// Brand band: BackBar's geometry, so both share one rule.
-	band := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0))
+	band := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.BorderColor(s.color(s.frameRule)), style.BorderWidth(0, 0, 1, 0))
 	// Under the title strip the rail's band is no longer at the
 	// window's top.
 	if rail {
@@ -70,7 +70,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 			}))
 		case rail:
 			b := ui.ButtonBase().Key("expand").Style(style.Width(32), style.Height(32), style.Radius(roundMD),
-				s.chromeFill(nil, func() style.Color { return k.Secondary })).Label("Expand sidebar")
+				s.chromeFill(nil, func() style.Color { return s.frameFill(k.Secondary, 0.55) })).Label("Expand sidebar")
 			s.tip(b, "Expand sidebar", true)
 			b.OnClick(s.act(func() {
 				if s.sidebarMode != "expanded" {
@@ -101,7 +101,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 			})
 		default:
 			b := ui.ButtonBase().Key("collapse").Style(style.Width(28), style.Height(28), style.Radius(roundMD),
-				s.chromeFill(nil, func() style.Color { return k.Secondary })).Label("Collapse sidebar").Tooltip("Collapse sidebar").Group()
+				s.chromeFill(nil, func() style.Color { return s.frameFill(k.Secondary, 0.55) })).Label("Collapse sidebar").Tooltip("Collapse sidebar").Group()
 			b.OnClick(s.act(func() {
 				s.sidebarMode = "rail"
 				s.saveUIPrefs()
@@ -146,7 +146,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 		})
 	})
 
-	foot := ui.Column().Style(style.NoShrink(true), style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0))
+	foot := ui.Column().Style(style.NoShrink(true), style.Padding(12, 0, 12, 0), style.Gap(8), style.BorderColor(s.color(s.frameRule)), style.BorderWidth(1, 0, 0, 0))
 	if rail {
 		foot.Style(style.PaddingX(8), style.Align(style.Center))
 	} else {
@@ -230,6 +230,39 @@ func (s *Shell) chromeFill(rest, hover func() style.Color) style.Attr {
 	}))
 }
 
+// frameFill is a fill on the frame, the sidebar or a side panel: dark on a
+// dark ground, and on a light one, whose frame is as deep as the ramp's
+// fills, the card's near-white at alpha a (aria.fm-4vgw.5).
+func (s *Shell) frameFill(dark style.Color, a float32) style.Color {
+	if s.lightGround() {
+		return theme.WithAlpha(s.k.Card, a)
+	}
+	return dark
+}
+
+// frameRule is the line under a side panel's header, and the sidebar's two.
+// On a light frame the theme's border is a groove cut in it, which drew the
+// eye to the header (aria.fm-4vgw.5); there it is a trace of the ink.
+func (s *Shell) frameRule() style.Color {
+	if s.lightGround() {
+		return theme.WithAlpha(s.k.Foreground, frameRuleLight)
+	}
+	return s.k.Border
+}
+
+// frameRuleLight is how much of the ink that trace is.
+const frameRuleLight = 0.022
+
+// barTrack is a quiet fill on the player bar, the volume's track and a count:
+// on a light theme the bar is as deep as the ramp's own, which vanished on
+// it (aria.fm-4vgw.5).
+func (s *Shell) barTrack() style.Color {
+	if s.lightGround() {
+		return theme.WithAlpha(s.k.Foreground, 0.16)
+	}
+	return s.k.Secondary
+}
+
 // groupInk is a text color that moves with the theme, rest and the one it
 // takes while the group around it (Element.Group) is hovered.
 func (s *Shell) groupInk(rest, hover func() style.Color) style.Attr {
@@ -297,9 +330,13 @@ func (s *Shell) navRow(label, glyph string, caps shortcutID, rail bool, active, 
 	}
 	b.Style(style.Dynamic(bind(s, func() style.Attr {
 		if active() {
-			return style.Background(k.Accent)
+			fill := style.Background(s.frameFill(k.Accent, 1))
+			if s.lightGround() {
+				return style.Of(fill, style.Shadow(tileShadow))
+			}
+			return fill
 		}
-		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(k.Secondary)))
+		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(s.frameFill(k.Secondary, 0.55))))
 	})), style.Opacity(func() float32 { return dim(!signedIn(), 0.3) }))
 	ink := style.Dynamic(bind(s, func() style.Attr {
 		if active() || ancestor() {

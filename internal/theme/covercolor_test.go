@@ -2,6 +2,7 @@ package theme
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -33,23 +34,11 @@ var coverCases = []struct {
 	{"chartreuse", Cover{Base: ParseHex("#1e2808"), Vibrant: ParseHex("#a0c030"), Light: ParseHex("#d0e890")}, true},
 }
 
-// coverGrounds are the palettes a cover is laid over: aria.fm's own and
-// every built-in.
+// coverGrounds are the palettes a cover is laid over: aria.fm's own two. No
+// other theme wears one (aria.fm-kw5t.7).
 func coverGrounds(t *testing.T) map[string]Tokens {
 	t.Helper()
-	out := map[string]Tokens{"aria": AriaTokens}
-	for _, e := range Catalog {
-		derived, _, err := Derive(e.Doc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		k, err := PaletteFrom(derived)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out[e.Doc.Slug] = k
-	}
-	return out
+	return map[string]Tokens{"aria": AriaTokens, "aria-light": AriaLightTokens}
 }
 
 func rgbOf(c style.Color) RGB {
@@ -104,6 +93,20 @@ func TestCoverAccentClearsAAOnEveryGround(t *testing.T) {
 						c    style.Color
 					}{{"accent", k.Primary}, {"accent ink", k.PrimaryInk}} {
 						r, was := contrastOf(ink.c, on.c), contrastOf(ink.c, on.theme)
+						// On the light page the rose is under AA before any
+						// cover. There it is held to the 3:1 a mark or a
+						// control needs, and its ink, the rose as text, to AA
+						// (aria.fm-kw5t.7).
+						if ground == "aria-light" {
+							floor := 3.0
+							if ink.name == "accent ink" && on.name != "wash" {
+								floor = AAText
+							}
+							if r < floor {
+								t.Errorf("%s on %s is %.2f:1, want %.1f", ink.name, on.name, r, floor)
+							}
+							continue
+						}
 						if r < AAText && r < was-brandSlack {
 							t.Errorf("%s on %s is %.2f:1, on the theme's own %.2f:1", ink.name, on.name, r, was)
 						}
@@ -159,16 +162,7 @@ func TestCoverTintFollowsTheCoversHue(t *testing.T) {
 // The tint is a wash, not a repaint: the ground stays dark on a dark theme
 // and light on a light one, and the surfaces keep aria.fm's ramp.
 func TestCoverTintKeepsThePolarity(t *testing.T) {
-	light := AriaTokens
-	light.Background, light.Foreground = style.Hex("#faf4ed"), style.Hex("#575279")
-	derived, _, err := Derive(ThemeDoc{Tier: "B", Anchors: ThemeAnchors{Background: "#faf4ed", Foreground: "#575279"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if light, err = PaletteFrom(derived); err != nil {
-		t.Fatal(err)
-	}
-	for name, base := range map[string]Tokens{"dark": AriaTokens, "light": light} {
+	for name, base := range coverGrounds(t) {
 		for _, c := range coverCases {
 			k, ok := CoverTokens(base, c.cover)
 			if !ok {
@@ -251,6 +245,177 @@ func TestASoftCoverGivesASoftRoom(t *testing.T) {
 				t.Errorf("%s: the pale cover's %s %s (L%.2f C%.3f) is more saturated than the cover (L%.2f C%.3f)",
 					ground, name, hexOfColor(c), o.L, o.C, m.L, m.C)
 			}
+		}
+	}
+}
+
+// aria.fm (light) is a light palette like any other: it passes the gate, its
+// rose is the brand's hue and holds 3:1 as a mark with a white label at 3:1
+// or better on it, and cards stand off the page (aria.fm-kw5t.7).
+func TestAriaLightStandsAsATheme(t *testing.T) {
+	k := AriaLightTokens
+	if v := ValidateTokens(TokensHex(k), nil); len(v) > 0 {
+		t.Errorf("fails validation: %v", v)
+	}
+	brand, rose := RgbToOklch(ParseHex(BrandPrimary)), RgbToOklch(rgbOf(k.Primary))
+	if d := rose.H - brand.H; d > 3 || d < -3 {
+		t.Errorf("the rose's hue is %.0f, the brand's %.0f", rose.H, brand.H)
+	}
+	for name, on := range map[string]style.Color{"page": k.Background, "card": k.Card, "frame": k.Chrome, "chip": k.Secondary, "label": k.PrimaryFg} {
+		if r := contrastOf(k.Primary, on); r < 3 {
+			t.Errorf("the rose against the %s is %.2f:1", name, r)
+		}
+	}
+	if !IsLight(rgbOf(k.Background)) || RgbToOklch(rgbOf(k.Card)).L <= RgbToOklch(rgbOf(k.Background)).L {
+		t.Errorf("page %v, card %v: want a light page with the card over it", k.Background, k.Card)
+	}
+}
+
+// A cover has to show on the light page. It did not: the tint was held back
+// until the rose read within a hair of what it does on the untinted page,
+// which left a wash of a few 8-bit steps, and a listener with the setting on
+// saw no change but the playing row (aria.fm-kw5t.7). The distance is
+// Euclidean in OKLab, where about 0.02 is a step the eye finds between two
+// fields side by side.
+func TestACoverShowsOnTheLightPage(t *testing.T) {
+	lab := func(c style.Color) [3]float64 {
+		o := RgbToOklch(rgbOf(c))
+		return [3]float64{o.L, o.C * math.Cos(o.H*math.Pi/180), o.C * math.Sin(o.H*math.Pi/180)}
+	}
+	apart := func(a, b style.Color) float64 {
+		x, y := lab(a), lab(b)
+		return math.Sqrt((x[0]-y[0])*(x[0]-y[0]) + (x[1]-y[1])*(x[1]-y[1]) + (x[2]-y[2])*(x[2]-y[2]))
+	}
+	for _, c := range coverCases {
+		if !c.tints {
+			continue
+		}
+		// As the window hands covers over: with their mean, here the vivid
+		// swatch's own color and a dusty one's.
+		v := RgbToOklch(c.cover.Vibrant)
+		for what, m := range map[string]oklch{"vivid": v, "dusty": {L: 0.6, C: min(v.C, 0.05), H: v.H}} {
+			cover := c.cover
+			cover.Mean = OklchToRgb(m)
+			k, ok := CoverTokens(AriaLightTokens, cover)
+			if !ok {
+				t.Errorf("%s/%s: no palette", c.name, what)
+				continue
+			}
+			// The page moves little, as the dark one does
+			// (TestTheLightPageIsTintedAndNotPainted); the wash is where
+			// the cover shows.
+			page, wash := 0.008, 0.04
+			if what == "dusty" {
+				page, wash = 0.005, 0.022
+			}
+			if d := apart(k.Background, AriaLightTokens.Background); d < page {
+				t.Errorf("%s/%s: the page %s is %.3f from the untinted one", c.name, what, hexOfColor(k.Background), d)
+			}
+			if d := apart(k.Wash, AriaLightTokens.Background); d < wash {
+				t.Errorf("%s/%s: the wash %s is %.3f from the untinted page", c.name, what, hexOfColor(k.Wash), d)
+			}
+		}
+	}
+}
+
+// Near white sRGB holds little chroma, and a tint past it clips to another
+// hue: a blue cover's lyrics glowed cyan (aria.fm-kw5t.7). Every tint of the
+// light page keeps the hue it was given, so page, wash and glow agree.
+func TestTheLightTintsKeepTheirHue(t *testing.T) {
+	for _, h := range []float64{0, 30, 60, 90, 130, 160, 200, 230, 260, 290, 330} {
+		c := OklchToRgb(oklch{L: 0.65, C: 0.11, H: h})
+		mean := RgbToOklch(c).H
+		k, ok := CoverTokens(AriaLightTokens, Cover{Base: c, Vibrant: c, Light: c, Mean: c})
+		if !ok {
+			t.Errorf("hue %.0f: no palette", h)
+			continue
+		}
+		want := goldNotOlive(RgbToOklch(c), true).H
+		for name, got := range map[string]style.Color{"wash": k.Wash, "glow": k.Glow} {
+			o := RgbToOklch(rgbOf(got))
+			d := math.Abs(math.Mod(o.H-want+540, 360) - 180)
+			if d > 8 {
+				t.Errorf("cover hue %.0f: the %s %s is hue %.0f, want %.0f", mean, name, hexOfColor(got), o.H, want)
+			}
+		}
+	}
+}
+
+// labOf is a color in CIELAB, whose distances are close to what the eye
+// makes of a difference near black and near white alike, where OKLab's
+// overstate the dark end.
+func labOf(c style.Color) [3]float64 {
+	lin := func(v uint8) float64 {
+		x := float64(v) / 255
+		if x <= 0.04045 {
+			return x / 12.92
+		}
+		return math.Pow((x+0.055)/1.055, 2.4)
+	}
+	f := func(v float64) float64 {
+		if v > 0.008856 {
+			return math.Cbrt(v)
+		}
+		return 7.787*v + 16.0/116
+	}
+	r, g, b := lin(c.R), lin(c.G), lin(c.B)
+	x, y, z := f((0.4124*r+0.3576*g+0.1805*b)/0.9505), f(0.2126*r+0.7152*g+0.0722*b), f((0.0193*r+0.1192*g+0.9505*b)/1.089)
+	return [3]float64{116*y - 16, 500 * (x - y), 200 * (y - z)}
+}
+
+func deltaE(a, b style.Color) float64 {
+	x, y := labOf(a), labOf(b)
+	return math.Sqrt((x[0]-y[0])*(x[0]-y[0]) + (x[1]-y[1])*(x[1]-y[1]) + (x[2]-y[2])*(x[2]-y[2]))
+}
+
+// The light page is tinted between two that were tried and seen live
+// (aria.fm-kw5t.7). The first moved the page and the sidebar five times as
+// far from neutral as the dark theme's under the same cover, and the window
+// read as painted. The second moved them as far as the dark theme's and no
+// further, and read as gray: near white the same step is harder to see. So
+// it goes a little past the dark one, and never under a step that shows.
+func TestTheLightPageIsTintedAndNotPainted(t *testing.T) {
+	for _, m := range []struct {
+		name, mean, vibrant, light string
+		least                      float64
+	}{
+		{"red", "#7d0103", "#d01010", "#e06060", 6}, {"orange", "#fe5e12", "#fe5e12", "#ffb080", 6},
+		{"green", "#afdaa3", "#3cc060", "#a0e0a0", 6}, {"blue", "#89b3f5", "#89b3f5", "#c0d8ff", 6},
+		{"purple", "#c9a1f0", "#c060f0", "#e0c0ff", 6}, {"dark", "#30201a", "#a04020", "#d0a080", 3},
+		{"deep green", "#3f6b52", "#30b070", "#a0d8b0", 4},
+	} {
+		c := Cover{Base: ParseHex("#101512"), Mean: ParseHex(m.mean), Vibrant: ParseHex(m.vibrant), Light: ParseHex(m.light)}
+		d, okD := CoverTokens(AriaTokens, c)
+		l, okL := CoverTokens(AriaLightTokens, c)
+		if !okD || !okL {
+			t.Fatalf("%s: no palette", m.name)
+		}
+		// The frame is the most a dark theme's flat surfaces move; its page
+		// is near black, where hardly any color shows.
+		most := deltaE(d.Chrome, AriaTokens.Chrome) + 5
+		for name, got := range map[string]float64{
+			"page": deltaE(l.Background, AriaLightTokens.Background), "frame": deltaE(l.Chrome, AriaLightTokens.Chrome),
+		} {
+			// The frame is the deepest plane of a light window and carries
+			// the most of the cover (aria.fm-4vgw.5).
+			if name == "frame" {
+				most += 2
+			}
+			if got > most {
+				t.Errorf("%s: the light %s moves %.1f, the dark frame %.1f: painted", m.name, name, got, deltaE(d.Chrome, AriaTokens.Chrome))
+			}
+			if got < m.least {
+				t.Errorf("%s: the light %s moves %.1f, want at least %.1f to be seen", m.name, name, got, m.least)
+			}
+		}
+		if got, dark := deltaE(l.Wash, AriaLightTokens.Wash), deltaE(d.Wash, AriaTokens.Wash); got > dark+3 {
+			t.Errorf("%s: the light wash moves %.1f, the dark one %.1f", m.name, got, dark)
+		}
+		if testing.Verbose() {
+			t.Logf("%-10s dark page %4.1f frame %4.1f wash %4.1f glow %4.1f | light page %4.1f frame %4.1f wash %4.1f glow %4.1f  %s %s %s", m.name,
+				deltaE(d.Background, AriaTokens.Background), deltaE(d.Chrome, AriaTokens.Chrome), deltaE(d.Wash, AriaTokens.Wash), deltaE(d.Glow, AriaTokens.Glow),
+				deltaE(l.Background, AriaLightTokens.Background), deltaE(l.Chrome, AriaLightTokens.Chrome), deltaE(l.Wash, AriaLightTokens.Wash), deltaE(l.Glow, AriaLightTokens.Glow),
+				hexOfColor(l.Background), hexOfColor(l.Chrome), hexOfColor(l.Wash))
 		}
 	}
 }

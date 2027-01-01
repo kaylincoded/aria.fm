@@ -1,6 +1,6 @@
-librespot-ffi v0.1.21: third-party Rust crates
+librespot-ffi v0.1.22: third-party Rust crates
 
-The 287 Rust crates the librespot-ffi library is built from, over every
+The 294 Rust crates the librespot-ffi library is built from, over every
 target it is published for (Linux x86_64 and aarch64, Windows x86_64, macOS
 arm64 and x86_64): the crates it links and the macro crates those are
 compiled with, not what only build scripts or tests use. Each is listed
@@ -9,8 +9,8 @@ every license follows, with the crates it is used under.
 Where a crate offers a choice, it is used under the first it allows of:
 MIT, Apache-2.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0.
 
-Generated from librespot-ffi v0.1.21's Cargo.lock (sha256
-2170452a494bb0679e126b87401138dd13d73904d6dcc3538bc34af053941b12) by
+Generated from librespot-ffi v0.1.22's Cargo.lock (sha256
+ebf0d1702be0c4a3726af6bb5a4cb691aa4d634f2577ba5039b1354db5c54afa) by
 cargo-about 0.9.3.
 
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
@@ -55,9 +55,12 @@ env_filter 1.0.1 (MIT OR Apache-2.0)
 env_logger 0.11.10 (MIT OR Apache-2.0)
 equivalent 1.0.2 (Apache-2.0 OR MIT)
 errno 0.3.14 (MIT OR Apache-2.0)
+fallible-iterator 0.3.0 (MIT OR Apache-2.0)
+fallible-streaming-iterator 0.1.9 (MIT OR Apache-2.0)
 fastrand 2.4.1 (Apache-2.0 OR MIT)
 flate2 1.1.9 (MIT OR Apache-2.0)
 fnv 1.0.7 (Apache-2.0  OR  MIT)
+foldhash 0.1.5 (Zlib)
 foldhash 0.2.0 (Zlib)
 form_urlencoded 1.2.2 (MIT OR Apache-2.0)
 futures-channel 0.3.32 (MIT OR Apache-2.0)
@@ -74,8 +77,10 @@ getrandom 0.3.4 (MIT OR Apache-2.0)
 getrandom 0.4.2 (MIT OR Apache-2.0)
 governor 0.10.4 (MIT)
 h2 0.4.14 (MIT)
+hashbrown 0.15.5 (MIT OR Apache-2.0)
 hashbrown 0.16.1 (MIT OR Apache-2.0)
 hashbrown 0.17.1 (MIT OR Apache-2.0)
+hashlink 0.10.0 (MIT OR Apache-2.0)
 headers 0.4.1 (MIT)
 headers-core 0.3.0 (MIT)
 hmac 0.12.1 (MIT OR Apache-2.0)
@@ -121,6 +126,7 @@ librespot-metadata 0.8.0 (MIT)
 librespot-oauth 0.8.0 (MIT)
 librespot-playback 0.8.0 (MIT)
 librespot-protocol 0.8.0 (MIT)
+libsqlite3-sys 0.35.0 (MIT)
 linux-raw-sys 0.12.1 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)
 litemap 0.8.2 (Unicode-3.0)
 lock_api 0.4.14 (MIT OR Apache-2.0)
@@ -180,6 +186,7 @@ regex-syntax 0.8.10 (MIT OR Apache-2.0)
 reqwest 0.12.28 (MIT OR Apache-2.0)
 ring 0.17.14 (Apache-2.0 AND ISC)
 rsa 0.9.10 (MIT OR Apache-2.0)
+rusqlite 0.37.0 (MIT)
 rustix 1.1.4 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)
 rustls 0.22.4 (Apache-2.0 OR ISC OR MIT)
 rustls 0.23.42 (Apache-2.0 OR ISC OR MIT)
@@ -2549,6 +2556,33 @@ DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 MIT License (MIT)
+  libsqlite3-sys 0.35.0
+  rusqlite 0.37.0
+--------------------------------------------------------------------------------
+
+Copyright (c) 2014 The rusqlite developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+MIT License (MIT)
   headers-core 0.3.0
 --------------------------------------------------------------------------------
 
@@ -2693,6 +2727,32 @@ DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 MIT License (MIT)
+  fallible-iterator 0.3.0
+--------------------------------------------------------------------------------
+
+Copyright (c) 2015 The rust-openssl-verify Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+MIT License (MIT)
   schannel 0.1.29
 --------------------------------------------------------------------------------
 
@@ -2799,6 +2859,7 @@ DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 MIT License (MIT)
+  hashbrown 0.15.5
   hashbrown 0.16.1
   hashbrown 0.17.1
 --------------------------------------------------------------------------------
@@ -2990,6 +3051,32 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+MIT License (MIT)
+  fallible-streaming-iterator 0.1.9
+--------------------------------------------------------------------------------
+
+Copyright (c) 2016 The fallible-streaming-iterator Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 --------------------------------------------------------------------------------
@@ -5800,6 +5887,38 @@ THE SOFTWARE.
 
 
 --------------------------------------------------------------------------------
+MIT License (MIT)
+  hashlink 0.10.0
+--------------------------------------------------------------------------------
+
+This work is derived in part from the `linked-hash-map` crate, Copyright (c)
+2015 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
 Mozilla Public License 2.0 (MPL-2.0)
   priority-queue 2.7.0
 --------------------------------------------------------------------------------
@@ -6623,6 +6742,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 --------------------------------------------------------------------------------
 zlib License (Zlib)
+  foldhash 0.1.5
   foldhash 0.2.0
 --------------------------------------------------------------------------------
 

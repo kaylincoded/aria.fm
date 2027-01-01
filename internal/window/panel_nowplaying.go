@@ -121,7 +121,7 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 			OnPressInside(func() { st.pressedIn = true }).OnPressOutside(func() { st.pressedIn = false })
 		panel.Children(func() {
 			ui.Row().Style(style.NoShrink(true), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center),
-				style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				style.BorderColor(s.color(s.frameRule)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					head := s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })
 					ui.Icon(icon("panel-right")).Style(style.FontSize(14), style.TextColor(head))
@@ -249,7 +249,7 @@ func (s *Shell) nowPlayingSong(st *nowPanel, t *types.Track) {
 					return
 				}
 				textSM.on(ui.Column()).Children(func() {
-					s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt})
+					s.trackRow("next-row", &q.Queue[0], trackRowOpts{dense: true, namesOnly: true, onPlay: s.playQueueAt})
 				})
 			})
 		})
@@ -287,7 +287,7 @@ func (s *Shell) nowAutoplay() {
 // the state.
 func (s *Shell) nowCard(key, title, link, linkLabel string, linkOff func() bool, onLink func(), body func()) {
 	k := &s.k
-	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1),
+	ui.Column().Key(key).Style(style.Margin(12, 0, 0, 0), style.Padding(14), style.Radius(roundMD), style.BorderWidth(1), s.raised(),
 		style.BorderColor(s.color(func() style.Color { return k.Border }))).Children(func() {
 		ui.Row().Key("head").Style(style.Margin(0, 0, 10, 0), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			text10.on(ui.Text(strings.ToUpper(title))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))

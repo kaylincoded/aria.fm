@@ -461,10 +461,11 @@ func TestRightToLeftTitleStaysAtTheLeft(t *testing.T) {
 	}
 }
 
-// A row's artists are one `truncate` line of inline-block links. A link
-// that doesn't fit whole is dropped and the line ends with an ellipsis
-// ("…Forever, …"), not with a name cut mid-letter; the first name alone,
-// too long for the cell, is clipped (aria.fm-i24e.19.48).
+// A row's artists are one line of links. The first that doesn't fit whole
+// is cut with an ellipsis, in the room there is, and the ones after it are
+// not drawn (aria.fm-kw5t.10; the line used to drop it whole and end in
+// ", …", aria.fm-i24e.19.48). Where only a letter or two of it would fit it
+// is still dropped.
 func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	const first, second, third = "Somewhere Far Away Forever", "Seven Long Winters Collective", "Guest"
 	track := fixtureSongs[0]
@@ -484,15 +485,22 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	if !has(tt, first) {
 		t.Fatalf("the first artist is gone: %q", tt.Texts())
 	}
-	if has(tt, second) {
-		r, _ := tt.Find(second)
-		t.Errorf("the second artist doesn't fit and is still drawn, cut at the cell's edge (its link is at x=%.0f, %.0f wide)", r.X, r.W)
+	cut, ok := tt.Find(second)
+	if !ok {
+		t.Fatalf("the second artist is dropped whole, with room for part of it: %q", tt.Texts())
+	}
+	heart, ok := tt.Find("Remove from Liked Songs")
+	if !ok {
+		t.Fatalf("no heart: %q", tt.Texts())
+	}
+	if cut.X+cut.W > heart.X {
+		t.Errorf("the second artist runs to x=%.0f, over the heart at %.0f", cut.X+cut.W, heart.X)
 	}
 	if has(tt, third) {
 		t.Error("an artist after the one that didn't fit is drawn")
 	}
-	if !tt.HasText("…") {
-		t.Errorf("the cut line doesn't end with an ellipsis: %q", tt.Texts())
+	if tt.HasText("…") {
+		t.Errorf("a second ellipsis follows the cut name's own: %q", tt.Texts())
 	}
 
 	// Wide enough for all three: every name, no ellipsis.
@@ -505,6 +513,10 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	}
 	if tt.HasText("…") {
 		t.Error("1280 wide: every artist fits and the line still ends with an ellipsis")
+	}
+	// A name narrower than its letters is drawn with an ellipsis.
+	if whole, _ := tt.Find(second); cut.W >= whole.W || cut.W < artistCutMin {
+		t.Errorf("420 wide: the second artist is %.0f wide and %.0f whole, want it cut and at least %d", cut.W, whole.W, artistCutMin)
 	}
 
 	// The now-playing bar's artist line is the same line: at 622 wide its
@@ -532,7 +544,7 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	_, tt = open(420)
 	tt.Resize(1280, 800)
 	settle(tt)
-	if !has(tt, second) || !has(tt, third) || tt.HasText("…") {
+	if r, _ := tt.Find(second); r.W <= cut.W || !has(tt, third) || tt.HasText("…") {
 		t.Errorf("after widening from 420 to 1280 the line is still cut: %q", tt.Texts())
 	}
 }

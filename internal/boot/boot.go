@@ -67,6 +67,9 @@ func Open() (*app.App, *imgproxy.Service, error) {
 	}
 
 	authMgr, sessionAuthMgr := sp.WebAPI, sp.Session
+	// webapi.New takes a source that can't renew without a word, and then a
+	// refused token stays in use (aria.fm-kw5t.6).
+	var _ webapi.TokenRenewer = authMgr
 	var lrs *librespot.Session
 	if s, err := librespot.Open(); err != nil {
 		bootLog.Error("librespot.Open", "err", err)

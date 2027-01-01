@@ -1112,7 +1112,7 @@ func (s *Shell) statsTile(ce statsTotal, size textSize, padX float32, spelled bo
 // statsTileBody is the tile in its slot.
 func (s *Shell) statsTileBody(ce statsTotal, size textSize, padX float32, spelled bool) {
 	k := &s.k
-	tile := ui.Column().Key("tile").Style(style.Height(statsTileH), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Justify(style.SpaceBetween), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })))
+	tile := ui.Column().Key("tile").Style(style.Height(statsTileH), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Justify(style.SpaceBetween), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })), s.lightShadow(tileShadow))
 	if ce.hero {
 		tile.Style(style.Overflow(style.Clip), style.Dynamic(bind(s, func() style.Attr {
 			return ui.GradientFill(ui.LinearGradient{From: lerpColor(k.Card, k.Primary, 0.14), To: k.Card, Angle: 135, End: 0.6})

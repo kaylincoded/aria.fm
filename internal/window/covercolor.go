@@ -18,6 +18,11 @@ import (
 // (theme.CoverTokens, aria.fm-kw5t.3). A gray cover leaves the theme as it
 // is. Preferences > Appearance turns it off.
 //
+// Only aria.fm and aria.fm (light) wear it. A theme someone picked for its
+// colors keeps them, every surface and the playing row included, whatever
+// plays (aria.fm-kw5t.7); the song is still followed, so going back to one
+// of our own puts its cover on at once.
+//
 // Fast by construction: the palette is the one the album hero already
 // extracts beside the main thread and caches per cover (albumpalette.go),
 // read here from the bar's own small cover, which is already loaded; the
@@ -27,8 +32,14 @@ import (
 
 const (
 	// coverFadeDur is how long a song's colors take to become the next
-	// song's: slow enough to read as the room changing, not a cut.
-	coverFadeDur = 1800 * time.Millisecond
+	// song's: long enough to read as a fade, short enough to land with the
+	// skip that asked for it (aria.fm-vgth). At 1800ms each 8-bit step of
+	// the change stood for several frames and showed, and 800ms still
+	// trailed the song.
+	coverFadeDur = 400 * time.Millisecond
+	// coverAhead is how many songs up next have their covers read before
+	// they play.
+	coverAhead = 2
 	// coverCacheLimit is how many cover palettes' tokens are kept; each is
 	// a few hundred bytes and costs microseconds to make again.
 	coverCacheLimit = 64
@@ -38,10 +49,11 @@ const (
 	coverWashStart = 0.32
 )
 
-// coverFadeEase is CSS's ease-in-out: the colors leave and land slowly. The
-// hero cross-fade's curve, which it was, made four fifths of the change in
-// its first quarter, and a slow fade read as a cut (aria.fm-vgth).
-var coverFadeEase = ui.CubicBezier(0.42, 0, 0.58, 1)
+// coverFadeEase leaves with a touch of ease and lands softly. A symmetric
+// ease-in-out moved a fiftieth of the way in its first tenth, which read as
+// lag after a skip; one that makes most of the change at once read as a cut
+// (aria.fm-vgth).
+var coverFadeEase = ui.CubicBezier(0.25, 0.05, 0.5, 1)
 
 // coverColor is what the feature keeps: whether it is off, and the cover
 // whose colors the window wears.
@@ -81,11 +93,11 @@ func coverOf(p palette) theme.Cover {
 }
 
 // withCover is base as the window wears it now: tinted by the cover
-// playing, or base itself with the feature off or nothing to take a color
-// from.
+// playing, or base itself with the feature off, under a theme that is not
+// aria.fm's own, or with nothing to take a color from.
 func (s *Shell) withCover(base theme.Tokens) theme.Tokens {
 	c := s.cover()
-	if c.off || !c.has {
+	if c.off || !c.has || !s.theme().native {
 		return base
 	}
 	key := coverTokensKey{pal: c.pal, background: base.Background, foreground: base.Foreground}
@@ -152,6 +164,30 @@ func (s *Shell) followCover() {
 		s.retint()
 		s.touch()
 	})
+	// The covers up next are read while the song before them plays, so the
+	// fade starts with the song: one not seen before had to download first,
+	// and the window sat in the last song's colors meanwhile.
+	next := bind(s, func() [coverAhead]string {
+		var urls [coverAhead]string
+		// Nothing playing, the queue's state is not asked for: asking makes
+		// it, and it must not outlive the session that ended.
+		if s.st.track == nil || c.off || !s.theme().native {
+			return urls
+		}
+		q := queueState(s).q
+		if q == nil {
+			return urls
+		}
+		for i := range min(coverAhead, len(q.Queue)) {
+			urls[i] = artURL(q.Queue[i].Album.Images, "small")
+		}
+		return urls
+	})
+	ui.Watch(next, func(urls, _ [coverAhead]string) {
+		for _, url := range urls {
+			s.art.palette(url)
+		}
+	})
 }
 
 // retint fades the window to the palette it should wear now, from
@@ -181,33 +217,24 @@ func (s *Shell) setCoverColor(on bool) {
 // glowFill is the lyrics view's ground under a cover: the accent-steeped
 // glow behind the lines being sung, settling to the ground at the edges.
 // Nothing at all without a cover, so the window's ground shows as before.
+// What it fills calls evenly with the same stops.
 func (s *Shell) glowFill() style.Attr {
-	k := &s.k
 	return s.themed(func() style.Attr {
-		if k.Glow == k.Background {
-			return style.Background(style.Transparent)
+		if w := s.glowStops(); !w.flat() {
+			return w.fill()
 		}
-		return ui.GradientFill(ui.RadialGradient{Center: ui.Point{X: 0.5, Y: 0.45}, Oklab: true, Stops: []ui.GradientStop{
-			{Color: k.Glow, At: 0}, {Color: k.Wash, At: 0.6}, {Color: k.Background, At: 1},
-		}})
+		return style.Background(style.Transparent)
 	})
 }
 
 // groundFill is the window's ground: the background, washing down to the
-// wash's color when the cover tints it, flat when it does not.
+// wash's color when the cover tints it, flat when it does not. What it
+// fills calls evenly with the same stops.
 func (s *Shell) groundFill() style.Attr {
-	k := &s.k
 	return s.themed(func() style.Attr {
-		if k.Wash == k.Background {
-			return style.Background(k.Background)
+		if w := s.groundStops(); !w.flat() {
+			return w.fill()
 		}
-		// Flat through the top band, where the pinned headers stand on
-		// the plain background, so no header shows a seam against what
-		// scrolls under it.
-		// Stops, not Start: MyGo's two-color gradient jumped at its Start
-		// in the frames the tests draw.
-		return ui.GradientFill(ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
-			{Color: k.Background, At: 0}, {Color: k.Background, At: coverWashStart}, {Color: k.Wash, At: 1},
-		}})
+		return style.Background(s.k.Background)
 	})
 }

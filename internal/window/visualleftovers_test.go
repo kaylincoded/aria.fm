@@ -349,8 +349,8 @@ func TestPaletteExitRowIsInsideTheLists52vh(t *testing.T) {
 
 // A palette row's artists are a `truncate` line (CommandPalette.tsx:580,
 // 656: `<span className="truncate text-xs …">` around ArtistLinks, after
-// "Album · " in an album's): the names that fit are drawn and the line
-// ends with an ellipsis, as a track row's does. Here the line sat in a row
+// "Album · " in an album's): the names that fit are drawn and the next
+// is cut with an ellipsis, as a track row's is (aria.fm-kw5t.10). Here the line sat in a row
 // beside the subtitle and was never narrower than all its names, so every
 // name was drawn and the row's edge cut the last one mid-letter.
 func TestPaletteArtistLineEndsWithAnEllipsis(t *testing.T) {
@@ -389,26 +389,35 @@ func TestPaletteArtistLineEndsWithAnEllipsis(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []struct{ kind, q, title string }{
-		{"a track", "wintering song", track.Name},
-		{"an album", "wintering album", album.Name},
+	// 360 wide: the panel is 331, and the first name fits beside the
+	// thumbnail. A track's buttons leave no room for any of the second; an
+	// album has none, and room for part of it.
+	for _, c := range []struct {
+		kind, q, title string
+		cut            bool
+	}{
+		{"a track", "wintering song", track.Name, false},
+		{"an album", "wintering album", album.Name, true},
 	} {
-		// 360 wide: the panel is 331, and the first name fits beside the
-		// thumbnail where the second does not.
 		tt := open(360, c.q)
 		shot(t, tt, "leftover-palette-artists-360-"+strings.Fields(c.kind)[1])
 		row := found(t, tt, c.title)
 		if !has(tt, first) {
 			t.Fatalf("%s's row: the first artist is gone: %q", c.kind, paletteTexts(tt))
 		}
-		for _, name := range []string{second, third} {
-			if r, ok := tt.Find(name); ok {
-				t.Errorf("%s's row: %q doesn't fit and is still drawn, from x=%.0f to %.0f in a row that ends at %.0f",
-					c.kind, name, r.X, r.X+r.W, row.X+row.W)
-			}
+		cut, drawn := tt.Find(second)
+		if drawn != c.cut {
+			t.Errorf("%s's row: the second artist drawn %v, want %v", c.kind, drawn, c.cut)
 		}
-		if !has(tt, "…") {
-			t.Errorf("%s's row: the cut artist line doesn't end with an ellipsis: %q", c.kind, paletteTexts(tt))
+		if drawn && cut.X+cut.W > row.X+row.W-8 {
+			t.Errorf("%s's row: %q runs to x=%.0f in a row that ends at %.0f", c.kind, second, cut.X+cut.W, row.X+row.W)
+		}
+		if has(tt, third) {
+			t.Errorf("%s's row: an artist after the one that didn't fit is drawn", c.kind)
+		}
+		// The cut name has its own ellipsis.
+		if has(tt, "…") == c.cut {
+			t.Errorf("%s's row: a lone ellipsis is %v, want %v: %q", c.kind, c.cut, !c.cut, paletteTexts(tt))
 		}
 		oneLine(tt, c.kind+"'s row, 360 wide", c.title)
 
@@ -422,6 +431,10 @@ func TestPaletteArtistLineEndsWithAnEllipsis(t *testing.T) {
 		}
 		if has(tt, "…") {
 			t.Errorf("%s's row, 1280 wide: every artist fits and the line still ends with an ellipsis", c.kind)
+		}
+		// A name narrower than its letters is drawn with an ellipsis.
+		if whole := found(t, tt, second); drawn && (cut.W >= whole.W || cut.W < artistCutMin) {
+			t.Errorf("%s's row, 360 wide: %q is %.0f wide and %.0f whole, want it cut and at least %d", c.kind, second, cut.W, whole.W, artistCutMin)
 		}
 	}
 }

@@ -64,10 +64,11 @@ func (a *artwork) palette(url string) *palette {
 			return nil, false
 		}
 		p, ok := albumPalette(img)
-		if !ok {
-			return nil, true
-		}
-		return func() { a.holdPalette(url, &p) }, true
+		return func() {
+			if ok {
+				a.holdPalette(url, &p)
+			}
+		}, true
 	})
 	return nil
 }
@@ -114,6 +115,41 @@ func (a *artwork) trimPalettes() {
 func (a *artwork) putImage(url string, img image.Image) {
 	a.put(url, ui.NewBitmap(img))
 	a.sources[url] = img
+}
+
+// print returns the cover at url printed high-key (highKey), or nil while it
+// is made or when it can't be.
+func (a *artwork) print(url string) *ui.Bitmap {
+	if url == "" {
+		return nil
+	}
+	key := "print:" + url
+	if bmp, ok := a.m[key]; ok {
+		if bmp == nil {
+			a.asking(key)
+		} else {
+			a.used(key)
+		}
+		return bmp
+	}
+	if img, ok := a.sources[url]; ok {
+		a.keep(key, highKey(img), false)
+		return a.m[key]
+	}
+	a.m[key] = nil
+	a.start(key, func() (func(), bool) {
+		data := a.bytes(url)
+		if data == nil {
+			return nil, false
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, false
+		}
+		bmp := highKey(img)
+		return func() { a.keep(key, bmp, false) }, true
+	})
+	return nil
 }
 
 // floor is the hero's palette floor for url (paletteGradient), made once

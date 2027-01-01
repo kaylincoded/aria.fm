@@ -195,6 +195,7 @@ func (s *Shell) view() {
 	s.focusTheme()
 	s.readLights()
 	root.Children(func() {
+		s.evenly(s.groundStops)
 		// Signed out the stage takes the whole window with no chrome
 		// (stages.go). Toasts live above App, so they survive, and zoom
 		// works before sign-in, its chords and its readout too: both are
@@ -380,7 +381,10 @@ func (s *Shell) pageStack() {
 					s.card("section").
 						Style(s.groundFill(), ui.LiveOpacity(fade)).
 						Hidden(s.when(func() bool { return s.nav.stack[0].key() != r.key() })).
-						Children(func() { s.page(r) })
+						Children(func() {
+							s.evenly(s.groundStops)
+							s.page(r)
+						})
 				})
 			})
 

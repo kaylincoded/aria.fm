@@ -1,7 +1,8 @@
-# Morning build: scrobbling and Discord presence
+# Connections: scrobbling and Discord presence
 
 Beads: aria.fm-becq.1 (Last.fm), aria.fm-becq.2 (ListenBrainz),
-aria.fm-o7x6 (Discord Rich Presence). Branch `feat/scrobble-presence`.
+aria.fm-o7x6 (Discord Rich Presence). Epic aria.fm-ku3x, branch
+`epic/connections`.
 
 Everything below has unit and harness tests (httptest servers for Last.fm
 and ListenBrainz, a fake IPC socket for Discord, the `internal/window`
@@ -12,7 +13,7 @@ saw in the close reason as `Proof:`.
 ## Before any of them
 
 ```bash
-cd <the worktree>
+cd ~/Projects/aria.fm.epic-connections
 bash scripts/fetch-librespot-ffi.sh          # if the cdylib is not staged
 go build -o build/bin/aria.fm ./cmd/aria.fm
 ```

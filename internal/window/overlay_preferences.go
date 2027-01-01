@@ -1034,7 +1034,7 @@ func (s *Shell) appearanceTab(p *prefs) {
 func (s *Shell) themeTile(p *prefs, choice themeChoice, active func() bool) {
 	k := &s.k
 	on := s.when(active)
-	b := ui.ButtonBase().Key("theme-" + choice.ref).Label(choice.name).Group()
+	b := ui.ButtonBase().Key("theme-" + choice.ref).Label(choice.label()).Group()
 	b.OnClick(s.act(func() {
 		s.chooseTheme(p, choice.ref)
 	}))

@@ -176,7 +176,7 @@ func (s *Shell) albumCard(a *types.Album, q string) {
 			ui.DynamicOn(bind(s, func() style.Color { return k.Foreground }), func(ink style.Color) {
 				textSM.on(emph(a.Name, q, ink, false)).Style(style.SingleLine(true), style.MinWidth(0), style.Margin(8, 0, 0, 0))
 			})
-			ui.DynamicOn(bind(s, func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }), func(ink style.Color) {
+			ui.DynamicOn(s.quietInk(0.8), func(ink style.Color) {
 				textXS.on(ui.Spans(albumLineSpans(a, q, ink))).Style(style.SingleLine(true), style.MinWidth(0))
 			})
 		})
