@@ -39,12 +39,7 @@ Queue five songs. Remove one with the × (hover) and one with Delete; drag the f
 second (or Alt+Up); Clear, Undo, Clear again. Your phone's queue should match after each
 step. While the phone plays, the panel should say to change the queue there.
 
-## 4. Crossfade and gapless (gate aria.fm-q23k)
-Preferences ▸ Playback ▸ Crossfade (last rows). Set 6 s, let two unrelated songs meet: an
-equal-power overlap. An album that flows track to track (a live album) should play straight
-through with no fade and no gap. Next during a fade cuts at once. EQ and mono still apply.
-
-## 5. Search without a Client ID (gate aria.fm-mg1o)
+## 4. Search without a Client ID (gate aria.fm-mg1o)
 Search goes through the playback session first and the Web API only
 behind it. Search a song, an artist, a podcast; open every tab, scroll past the first page,
 try the palette. `aria.log` says `search answered by=session` or `by=webapi`.

@@ -3,7 +3,6 @@ package window
 import (
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 
 	"aria.fm/internal/audio/eq"
@@ -148,19 +147,6 @@ func (f *fixture) SetNormalisation(mode string) error {
 	f.settings.Playback.Normalisation = mode
 	return nil
 }
-
-func (f *fixture) SetCrossfade(seconds int) error {
-	f.record("set-crossfade:" + strconv.Itoa(seconds))
-	if f.failSet {
-		return errFixtureSet
-	}
-	f.GetSettings()
-	f.settings.Playback.Crossfade = seconds
-	return nil
-}
-
-// CrossfadeNote is crossfadeNote, which a test sets: "" works.
-func (f *fixture) CrossfadeNote() string { return f.crossfadeNote }
 
 func (f *fixture) SetVolumeLevel(level string) error {
 	f.record("set-volume-level:" + level)

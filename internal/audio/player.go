@@ -16,7 +16,6 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"aria.fm/internal/audio/eq"
 )
@@ -38,8 +37,6 @@ type Player struct {
 	eq    *eq.Equalizer
 	// mono is whether Write folds the two channels into one (mono.go).
 	mono atomic.Bool
-	// mix crossfades one track into the next (crossfade.go).
-	mix *mixer
 
 	mu     sync.Mutex
 	closed bool
@@ -55,9 +52,7 @@ func New() (*Player, error) {
 		return nil, err
 	}
 	be.start()
-	p := &Player{be: be, pipeW: w, eq: eq.New(SampleRate)}
-	p.mix = newMixer(p.out)
-	return p, nil
+	return &Player{be: be, pipeW: w, eq: eq.New(SampleRate)}, nil
 }
 
 // Write pushes PCM bytes through the EQ (a bypass when all bands are flat)
@@ -65,54 +60,11 @@ func New() (*Player, error) {
 // enough space. Returns io.ErrClosedPipe after Close. Safe to call from any
 // goroutine.
 func (p *Player) Write(b []byte) (int, error) {
-	if p.mix == nil {
-		// A Player made without New has no crossfade.
-		if err := p.out(b); err != nil {
-			return 0, err
-		}
-		return len(b), nil
-	}
-	if err := p.mix.write(b); err != nil {
-		return 0, err
-	}
-	return len(b), nil
-}
-
-// out is the output after the crossfade: the EQ, mono, then the pipe. One
-// writer at a time: Write, or the crossfade's pump while it plays.
-func (p *Player) out(b []byte) error {
 	p.eq.ProcessS16LE(b)
 	if p.mono.Load() {
 		downmixS16LE(b)
 	}
-	_, err := p.pipeW.Write(b)
-	return err
-}
-
-// Mark tells the player where in the samples a track starts, ends or
-// jumps; called between two Writes, on the writer's thread.
-func (p *Player) Mark(m Mark) {
-	if p.mix != nil {
-		p.mix.mark(m)
-	}
-}
-
-// SetCrossfade sets how long one song fades into the next, 0 for not at
-// all, at most MaxCrossfade seconds. want says, near a song's end, whether
-// the next would fade in: one follows and is of another album.
-func (p *Player) SetCrossfade(d time.Duration, want func() bool) {
-	if p.mix != nil {
-		p.mix.setFade(d, want)
-	}
-}
-
-// Lead is how long until the song that started last starts sounding: a
-// crossfade under way starts the next song's position this early.
-func (p *Player) Lead() time.Duration {
-	if p.mix == nil {
-		return 0
-	}
-	return p.mix.lead()
+	return p.pipeW.Write(b)
 }
 
 // SetEQ applies per-band gains (dB, ordered low→high, see eq.BandFrequencies).

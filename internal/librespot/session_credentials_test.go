@@ -197,43 +197,6 @@ func TestSetQueueSendsOneEntryALineAndMapsCodes(t *testing.T) {
 	}
 }
 
-// PCM marks are optional: an engine without them installs nothing and
-// says so; one with them gets a callback that hands each mark, strings
-// copied, to the handler (aria.fm-0hrx.12).
-func TestPCMMarksAreOptionalAndReachTheHandler(t *testing.T) {
-	if (&Session{r: &raw{}}).RegisterPCMMarks(func(int, string, uint32, uint32) {}) {
-		t.Fatal("an engine without marks took a handler")
-	}
-	var registered uintptr
-	s := &Session{r: &raw{registerPCMMarks: func(cb uintptr) { registered = cb }}}
-	globalMu.Lock()
-	prev := global
-	global = s
-	globalMu.Unlock()
-	t.Cleanup(func() {
-		globalMu.Lock()
-		global = prev
-		globalMu.Unlock()
-	})
-	var got []PCMMark
-	keep := func(kind int, album string, dur, pos uint32) {
-		got = append(got, PCMMark{Kind: kind, Album: album, DurationMs: dur, PositionMs: pos})
-	}
-	if !s.RegisterPCMMarks(keep) || registered == 0 {
-		t.Fatal("marks were not registered")
-	}
-	uri, album := []byte("x:track:a\x00"), []byte("Dark Sun\x1fDayseeker\x00")
-	markTrampoline(MarkStart, unsafe.Pointer(&uri[0]), unsafe.Pointer(&album[0]), 225000, 0)
-	markTrampoline(MarkEnd, nil, nil, 0, 0)
-	want := []PCMMark{{Kind: MarkStart, Album: "Dark Sun\x1fDayseeker", DurationMs: 225000}, {Kind: MarkEnd}}
-	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("got %+v", got)
-	}
-	if !s.RegisterPCMMarks(nil) || registered != 0 {
-		t.Fatal("clearing did not reach the engine")
-	}
-}
-
 // AuthedRequest against a stub fn pointer (aria.fm-q0ea): the answer's
 // status and Retry-After must come through as themselves, because search
 // tells a retired hash (412) and a rate limit (429) apart by them.

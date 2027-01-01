@@ -823,11 +823,6 @@ func (s *Shell) playbackTab(p *prefs) {
 						func() error { return s.b.SetAllowExplicit(next) })
 				})
 			})
-
-		// Last, so the rows above stand where they stood before it
-		// (aria.fm-0hrx.12).
-		s.prefsRule("crossfade-rule")
-		s.crossfadeRows(p)
 	})
 }
 

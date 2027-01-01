@@ -112,9 +112,6 @@ type raw struct {
 	// line, and setting them, a uid or a uri a line.
 	queuedTracks func(outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	setQueue     func(entries string) int32
-	// registerPCMMarks is optional: where in the samples a track starts,
-	// ends or jumps (aria.fm-0hrx.12).
-	registerPCMMarks func(uintptr)
 }
 
 func bind(handle uintptr) *raw {
@@ -174,7 +171,6 @@ func bind(handle uintptr) *raw {
 	// queue cannot be changed here and draws no edit controls.
 	optionalBind(&r.queuedTracks, handle, "lrs_queued_tracks")
 	optionalBind(&r.setQueue, handle, "lrs_set_queue")
-	optionalBind(&r.registerPCMMarks, handle, "lrs_register_pcm_mark_callback")
 	// Signed requests with their status (aria.fm-q0ea). Absent, the reads
 	// that need it stay on the Web API.
 	optionalBind(&r.authedRequest, handle, "lrs_authed_request")

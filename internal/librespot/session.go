@@ -145,8 +145,6 @@ type Session struct {
 	mu         sync.Mutex
 	handler    EventHandler
 	pcmHandler PCMHandler
-	// markHandler takes PCM marks (pcm.go).
-	markHandler MarkHandler
 }
 
 // global is used so the C trampoline (which has no closure state) can

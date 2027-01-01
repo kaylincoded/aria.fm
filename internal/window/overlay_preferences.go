@@ -956,12 +956,6 @@ func (s *Shell) displayScaleRow() {
 
 func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd func() bool) {
 	c := ui.Current()
-	s.stepButton(key, glyph, label, atEnd, func() { s.zoomStep(direction, c.Now()) })
-}
-
-// stepButton is one end of a stepper (display scale, crossfade): a glyph
-// that steps the value, dimmed and taking no press at the end of its range.
-func (s *Shell) stepButton(key, glyph, label string, atEnd func() bool, step func()) {
 	k := &s.k
 	disabled := s.when(atEnd)
 	// px-2 py-1 around `.press`, which stands on the baseline of the
@@ -972,7 +966,7 @@ func (s *Shell) stepButton(key, glyph, label string, atEnd func() bool, step fun
 	b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
 	b.OnClick(s.act(func() {
 		if !atEnd() {
-			step()
+			s.zoomStep(direction, c.Now())
 		}
 	}))
 	b.Style(ui.LiveOpacity(func() float32 { return dim(disabled(), 0.3) })).Children(func() {

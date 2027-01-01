@@ -86,16 +86,11 @@ type HistorySettings struct {
 //     plays them, so older files need no migration and nothing changes
 //     for anyone who has not asked (aria.fm-0hrx.14). This is aria.fm's
 //     own switch, apart from the account's.
-//
-//   - Crossfade: seconds one song fades into the next, 0 (the zero value,
-//     so older files need no migration) for not at all, at most 12
-//     (aria.fm-0hrx.12).
 type PlaybackSettings struct {
 	Autoplay      string `json:"autoplay"`
 	Normalisation string `json:"normalisation"`
 	ExplicitOff   bool   `json:"explicit_off,omitempty"`
 	VolumeLevel   string `json:"volume_level,omitempty"`
-	Crossfade     int    `json:"crossfade,omitempty"`
 	// Soloist plays through the service's own player, for an account that
 	// is refused audio here (aria.fm-hlxw).
 	Soloist bool `json:"soloist,omitempty"`

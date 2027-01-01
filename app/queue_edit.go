@@ -47,7 +47,7 @@ func heldQueue(p player) ([]queuedTrack, error) {
 // listener, "" where there is nothing worth saying (nothing plays, or the
 // player build cannot edit at all).
 func (a *App) queueEditState() (player, string) {
-	p := a.engine()
+	p := a.librespot
 	if p == nil || !p.CanEditQueue() {
 		return nil, ""
 	}

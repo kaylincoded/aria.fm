@@ -132,11 +132,6 @@ type Backend interface {
 	Seek(positionMs int) error
 	SetAutoCheckUpdates(on bool) error
 	SetAutoplay(mode string) error
-	// SetCrossfade is how many seconds one song fades into the next, 0 for
-	// none; CrossfadeNote why it can't work here, "" when it can
-	// (aria.fm-0hrx.12).
-	SetCrossfade(seconds int) error
-	CrossfadeNote() string
 	SetEQ(enabled bool, preset string, gains []float64) error
 	SetHotkeyHints(mode string) error
 	// SetMonoAudio plays the mean of the two channels in both
