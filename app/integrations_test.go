@@ -315,6 +315,47 @@ func fakeLastFMServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// Every status read while Last.fm is approved and let go is whole: it once
+// said linked while it still waited for approval, with no name yet.
+func TestLastFMIsLinkedInOneStep(t *testing.T) {
+	t.Setenv("ARIA_LASTFM_API_KEY", "key")
+	t.Setenv("ARIA_LASTFM_SECRET", "secret")
+	old := lastfmPoll
+	lastfmPoll = time.Millisecond
+	t.Cleanup(func() { lastfmPoll = old })
+	srv := fakeLastFMServer(t)
+	r := newScrobbleRig(t)
+	r.a.intMu.Lock()
+	r.a.lastfm.lf.API = srv.URL + "/"
+	r.a.intMu.Unlock()
+
+	until := func(what string, linked bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+			st := r.a.IntegrationsStatus().LastFM
+			if st.Linked && (st.Connecting || st.User != "fmuser") || !st.Linked && st.User != "" {
+				t.Fatalf("%s, half done: %+v", what, st)
+			}
+			if st.Linked == linked {
+				return
+			}
+		}
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	for range 10 {
+		if _, err := r.a.ConnectLastFM(); err != nil {
+			t.Fatal(err)
+		}
+		until("linking", true)
+		gone := make(chan error, 1)
+		go func() { gone <- r.a.DisconnectScrobble(ServiceLastFM) }()
+		until("unlinking", false)
+		if err := <-gone; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLastFMSignInWaitsForApproval(t *testing.T) {
 	t.Setenv("ARIA_LASTFM_API_KEY", "key")
 	t.Setenv("ARIA_LASTFM_SECRET", "secret")

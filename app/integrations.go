@@ -424,9 +424,9 @@ func (a *App) IntegrationsStatus() IntegrationsStatus {
 	cfg := a.integrationSettings()
 	out := IntegrationsStatus{Recording: a.HistoryEnabled() && a.scrobblingOn()}
 	_, _, haveKey := lastfm.Credentials()
-	out.LastFM = a.scrobbleStatus(ServiceLastFM, cfg.LastFM)
+	out.LastFM = a.scrobbleStatus(ServiceLastFM)
 	out.LastFM.Available = haveKey
-	out.ListenBrainz = a.scrobbleStatus(ServiceListenBrainz, cfg.ListenBrainz)
+	out.ListenBrainz = a.scrobbleStatus(ServiceListenBrainz)
 	out.ListenBrainz.Available = true
 	if cfg.ListenBrainz.Server != "" && listenbrainz.NormalizeServer(cfg.ListenBrainz.Server) != listenbrainz.DefaultServer {
 		out.ListenBrainz.Server = listenbrainz.NormalizeServer(cfg.ListenBrainz.Server)
@@ -457,11 +457,14 @@ func (a *App) scrobblingOn() bool {
 	return a.scrobbling
 }
 
-func (a *App) scrobbleStatus(name string, cfg settings.ScrobbleSettings) ScrobbleStatus {
+// scrobbleStatus reads a service's sign-in and its settings under one hold of
+// intMu, as linking and unlinking write them: a status is from before the
+// change or after it, never linked with no name.
+func (a *App) scrobbleStatus(name string) ScrobbleStatus {
 	a.intMu.Lock()
-	lk := a.lastfm
+	lk, cfg := a.lastfm, a.integrationSettings().LastFM
 	if name == ServiceListenBrainz {
-		lk = a.lb
+		lk, cfg = a.lb, a.integrationSettings().ListenBrainz
 	}
 	if lk == nil {
 		a.intMu.Unlock()
@@ -563,9 +566,10 @@ func (a *App) awaitLastFM(lk *scrobbleLink, tok string, gen int) {
 				return
 			}
 			lk.lf.SessionKey = key
+			a.lastfmAuthURL, a.lastfmProblem = "", ""
+			a.recordLinkedLocked(ServiceLastFM, user, "")
 			a.intMu.Unlock()
-			a.markLinked(ServiceLastFM, user, "")
-			finish("")
+			a.startSending(lk)
 			scrobbleLog.Info("Last.fm connected", "user", user)
 			return
 		case errors.Is(err, lastfm.ErrNotApproved):
@@ -591,8 +595,9 @@ func (a *App) CancelLastFM() {
 	a.integrationsChanged()
 }
 
-// markLinked records the account linked and starts sending.
-func (a *App) markLinked(name, user, server string) {
+// recordLinkedLocked records the account linked, under the hold of intMu that
+// gives the service its credentials.
+func (a *App) recordLinkedLocked(name, user, server string) {
 	now := a.now().UnixMilli()
 	_ = a.updateSettings(func(s *settings.Settings) {
 		c := &s.Integrations.LastFM
@@ -606,10 +611,12 @@ func (a *App) markLinked(name, user, server string) {
 			c.LinkedAtMs, c.BackfillDone = now, false
 		}
 	})
-	if lk, err := a.link(name); err == nil {
-		lk.sender.Authorized()
-		lk.sender.SetPaused(false)
-	}
+}
+
+// startSending has a service just linked send what waits.
+func (a *App) startSending(lk *scrobbleLink) {
+	lk.sender.Authorized()
+	lk.sender.SetPaused(false)
 	a.integrationsChanged()
 }
 
@@ -636,14 +643,15 @@ func (a *App) ConnectListenBrainz(token, server string) (string, error) {
 	if err := a.secrets.Set(secretListenBrainz, probe.Token); err != nil {
 		return "", fmt.Errorf("the system keyring wouldn't keep the token: %w", err)
 	}
-	a.intMu.Lock()
-	lk.lbc.Server, lk.lbc.Token = probe.Server, probe.Token
-	a.intMu.Unlock()
 	keep := ""
 	if probe.Server != listenbrainz.DefaultServer {
 		keep = probe.Server
 	}
-	a.markLinked(ServiceListenBrainz, user, keep)
+	a.intMu.Lock()
+	lk.lbc.Server, lk.lbc.Token = probe.Server, probe.Token
+	a.recordLinkedLocked(ServiceListenBrainz, user, keep)
+	a.intMu.Unlock()
+	a.startSending(lk)
 	scrobbleLog.Info("ListenBrainz connected", "user", user, "server", probe.Server)
 	return user, nil
 }
@@ -671,10 +679,6 @@ func (a *App) DisconnectScrobble(name string) error {
 	if lk.lbc != nil {
 		lk.lbc.Token = ""
 	}
-	a.intMu.Unlock()
-	lk.sender.SetPaused(true)
-	lk.sender.Authorized() // forget a refused sign-in with the sign-in
-	_ = lk.box.Clear()
 	err = a.updateSettings(func(s *settings.Settings) {
 		if name == ServiceListenBrainz {
 			s.Integrations.ListenBrainz = settings.ScrobbleSettings{}
@@ -682,6 +686,10 @@ func (a *App) DisconnectScrobble(name string) error {
 			s.Integrations.LastFM = settings.ScrobbleSettings{}
 		}
 	})
+	a.intMu.Unlock()
+	lk.sender.SetPaused(true)
+	lk.sender.Authorized() // forget a refused sign-in with the sign-in
+	_ = lk.box.Clear()
 	a.integrationsChanged()
 	return err
 }
