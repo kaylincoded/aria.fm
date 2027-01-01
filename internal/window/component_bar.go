@@ -994,7 +994,7 @@ func stepSlider(v, d, step, lo, hi float64) float64 {
 // back as volume:local (and any that is still on its way from the notch
 // before) can't step the slider back to where it was (takeVolume).
 func (s *Shell) sendVolume() {
-	s.st.volumeTouched = time.Now()
+	s.st.volumeTouched = wallNow()
 	v := int(s.st.volume + 0.5)
 	s.runQuiet("volume", func() error { return s.b.SetVolume(v) })
 }
@@ -1057,13 +1057,13 @@ func (s *Shell) togglePlay() {
 }
 
 func (s *Shell) setShuffle(on bool) {
-	s.st.chooseShuffle(on, time.Now())
+	s.st.chooseShuffle(on, wallNow())
 	s.runQuiet("shuffle", func() error { return s.b.SetShuffle(on) })
 }
 
 func (s *Shell) cycleRepeat() {
 	next := nextRepeat(s.st.repeat)
-	s.st.chooseRepeat(next, time.Now())
+	s.st.chooseRepeat(next, wallNow())
 	s.runQuiet("repeat", func() error { return s.b.SetRepeat(next) })
 }
 

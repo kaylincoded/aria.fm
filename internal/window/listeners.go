@@ -67,7 +67,7 @@ func (e *emitter) Emit(ev app.Event) {
 		uiLog.Debug("no window listener", "event", ev.EventName())
 		return
 	}
-	at := time.Now()
+	at := wallNow()
 	// The event changes Shell state: the revision after it shows it, whatever
 	// update the emitter was given (aria.fm-gt8g).
 	e.update(func() {

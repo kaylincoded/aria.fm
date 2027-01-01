@@ -61,7 +61,7 @@ func playsTexts(tt *ui.Tester) []string {
 func TestAnArtistsPageSaysWhatYouHavePlayed(t *testing.T) {
 	_, tt := ownShell(t, 1280, dayseeker)
 	// The figures are the strip's under the name (aria.fm-0hrx.30).
-	stats := weekStats(time.Now())
+	stats := weekStats(testDay())
 	if !tt.HasText("your plays") || !tt.HasText("See in Stats") {
 		t.Fatalf("Dayseeker's page lacks its plays and its way to Stats: %q", tt.Texts())
 	}
@@ -87,7 +87,7 @@ func TestAnArtistsPageSaysWhatYouHavePlayed(t *testing.T) {
 
 func TestAnAlbumsPageSaysWhatYouHavePlayed(t *testing.T) {
 	_, tt := ownShell(t, 1280, creature)
-	line := weekLine(time.Now())
+	line := weekLine(testDay())
 	if !tt.HasText(line) || !tt.HasText("See in Stats") {
 		t.Fatalf("the album's page lacks %q and its way to Stats: %q", line, playsTexts(tt))
 	}
@@ -233,7 +233,7 @@ func TestSeeInStatsOpensYourPlaysOfIt(t *testing.T) {
 // the followers in the strip (aria.fm-9ry6).
 func TestPlaysAreReadAgainWhenAPageIsComeBackTo(t *testing.T) {
 	s, tt := ownShell(t, 1280, dayseeker)
-	now := time.Now()
+	now := testDay()
 	if got := after(t, tt, "followers", 1); got[0] != "3" {
 		t.Fatalf("no three plays to begin with: %q", got)
 	}
@@ -354,8 +354,8 @@ func TestALineThatDoesNotFitLosesItsLastParts(t *testing.T) {
 		for w := 340; w <= 620; w += 20 {
 			_, tt := ownShell(t, w, r)
 			got := playsTexts(tt)
-			if len(got) == 0 || !strings.HasPrefix(weekLine(time.Now()), got[0]) {
-				t.Fatalf("%s at %d: the line reads %q, want the first parts of %q", r.kind, w, got, weekLine(time.Now()))
+			if len(got) == 0 || !strings.HasPrefix(weekLine(testDay()), got[0]) {
+				t.Fatalf("%s at %d: the line reads %q, want the first parts of %q", r.kind, w, got, weekLine(testDay()))
 			}
 			line, link := place(t, tt, got[0]), place(t, tt, "See in Stats")
 			if link.X < line.X+line.W || link.X+link.W > float32(w)-libraryPadX(float32(w)) || link.Y+link.H < line.Y || link.Y > line.Y+line.H {

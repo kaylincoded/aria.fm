@@ -370,7 +370,7 @@ func TestARankingIsReadAgainOnEachVisit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: testDay().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:new", TrackName: "New", Artists: []history.Artist{{Ref: "fixture:artist:new", Name: "Newcomer"}},
 	}); err != nil || !added {
 		t.Fatalf("one more play: %v, %v", added, err)
@@ -392,7 +392,7 @@ func TestARankingIsInThePagesOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: testDay().Add(-time.Minute).UnixMilli(),
 		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: "fixture:artist:long", Name: "Longplayer"}},
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)

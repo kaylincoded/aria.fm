@@ -137,7 +137,7 @@ func TestExportWritesTheHistoryWhereTheListenerSays(t *testing.T) {
 	export(t, tt)
 	awaitCall(t, calls, "export-history:"+*to)
 	settle(tt)
-	if want := "aria.fm-history-" + time.Now().Format(time.DateOnly) + ".csv"; asked != want {
+	if want := "aria.fm-history-" + testDay().Format(time.DateOnly) + ".csv"; asked != want {
 		t.Errorf("the file was offered as %q, want %q", asked, want)
 	}
 	data, err := os.ReadFile(*to)
@@ -212,7 +212,7 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	if added, err := log.Record(history.Play{
-		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: time.Now().UnixMilli(),
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: testDay().UnixMilli(),
 		TrackRef: "fixture:track:one-more", TrackName: "One More",
 	}); err != nil || !added {
 		t.Fatalf("one more play: %v, %v", added, err)

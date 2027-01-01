@@ -37,7 +37,7 @@ func TestDatePickerShots(t *testing.T) {
 		tap(t, tt, "Custom")
 		settle(tt)
 		shot(t, tt, "dates-open-"+itoa(w))
-		today := dayNoon(time.Now())
+		today := dayNoon(testDay())
 		tap(t, tt, today.AddDate(0, 0, -1).Format("Mon, Jan 2"))
 		settle(tt)
 		shot(t, tt, "dates-one-"+itoa(w))
@@ -59,7 +59,7 @@ func openCustom(t *testing.T, tt *ui.Tester) *calendar {
 	if !tt.HasText("Choose the first day.") {
 		t.Fatalf("Custom opened no calendar: %q", tt.Texts())
 	}
-	return &calendar{t: t, tt: tt, shown: monthOf(dayNoon(time.Now()))}
+	return &calendar{t: t, tt: tt, shown: monthOf(dayNoon(testDay()))}
 }
 
 // turn steps the calendar to day's month.
@@ -93,7 +93,7 @@ func (cal *calendar) pick(day time.Time) {
 }
 
 // ago is noon of the day n days before today.
-func ago(n int) time.Time { return dayNoon(time.Now()).AddDate(0, 0, -n) }
+func ago(n int) time.Time { return dayNoon(testDay()).AddDate(0, 0, -n) }
 
 // A period is two days: the first starts it, the second ends it, and Show
 // makes it the Overview's. statsWeek has three plays on the two days from
