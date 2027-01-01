@@ -2,6 +2,7 @@ package window
 
 import (
 	"image"
+	"math"
 	"testing"
 	"time"
 
@@ -126,12 +127,43 @@ func TestLightHeroStaysWhenScrolled(t *testing.T) {
 	}
 }
 
-// On a light theme a card stands over its page and the frame sits under it
-// (aria.fm-4vgw.4), and the secondary text on a track panel reads over the
+// On a light theme the frame, the page and what stands in front of it are
+// three planes told apart at a glance (aria.fm-4vgw.4, aria.fm-4vgw.5): in
+// order is not enough, as 3.5 of CIELAB's 100 between them, on every theme,
+// read as one shade. And the secondary text on a track panel reads over the
 // darkest photo frosted through it.
 func TestLightSurfacesHaveDepth(t *testing.T) {
-	light := func(c style.Color) float64 { return theme.RgbToOklch(themeRGB(c)).L }
-	for slug, k := range lightPalettes(t) {
+	light := func(c style.Color) float64 {
+		return 116*math.Cbrt(luminance(themeRGB(c))) - 16
+	}
+	palettes := lightPalettes(t)
+	palettes["aria-light"] = theme.AriaLightTokens
+	for name, hex := range map[string][2]string{
+		"pale": {"#e8d8c8", "#c08850"}, "blue": {"#89b3f5", "#89b3f5"}, "green": {"#afdaa3", "#3cc060"},
+		"orange": {"#fe5e12", "#fe5e12"}, "dark": {"#30201a", "#a04020"}, "purple": {"#5b4a86", "#7050c0"},
+	} {
+		mean, c := theme.ParseHex(hex[0]), theme.ParseHex(hex[1])
+		k, ok := theme.CoverTokens(theme.AriaLightTokens, theme.Cover{Base: theme.ParseHex("#101512"), Vibrant: c, Light: c, Mean: mean})
+		if !ok {
+			t.Fatalf("%s gives no palette", name)
+		}
+		palettes["aria-light under "+name] = k
+	}
+	for slug, k := range palettes {
+		page := light(k.Background)
+		if d := page - light(k.Chrome); d < 5.5 {
+			t.Errorf("%s: the page is %.1f lighter than the frame, want 5.5", slug, d)
+		}
+		if d := light(k.Bar) - light(k.Chrome); d < 8 {
+			t.Errorf("%s: the bar is %.1f lighter than the frame, want 8", slug, d)
+		}
+		// The foot of a page under a cover is its wash.
+		if d := light(k.Wash) - light(k.Chrome); d < 1.5 {
+			t.Errorf("%s: the page's foot is %.1f lighter than the frame, want 1.5", slug, d)
+		}
+		if c := theme.Contrast(themeRGB(k.MutedForeground), themeRGB(k.Chrome)); c < 4.5 {
+			t.Errorf("%s: secondary text on the frame is %.2f:1, want 4.5:1", slug, c)
+		}
 		if !(light(k.Card) > light(k.Background) && light(k.Background) > light(k.Chrome)) {
 			t.Errorf("%s: card %v, page %v, frame %v: want each lighter than the next", slug, k.Card, k.Background, k.Chrome)
 		}
@@ -160,7 +192,7 @@ func TestLightSurfacesHaveDepth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if k.Chrome != k.Card || k.Card != style.Hex(derived["card"]) {
+		if k.Chrome != k.Card || k.Bar != k.Card || k.Card != style.Hex(derived["card"]) {
 			t.Errorf("%s: a dark theme's card is %v and its frame %v, want both the derived %s", e.Doc.Slug, k.Card, k.Chrome, derived["card"])
 		}
 	}

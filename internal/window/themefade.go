@@ -116,6 +116,7 @@ func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
 		Foreground:      lerpColor(a.Foreground, b.Foreground, t),
 		Card:            lerpColor(a.Card, b.Card, t),
 		Chrome:          lerpColor(a.Chrome, b.Chrome, t),
+		Bar:             lerpColor(a.Bar, b.Bar, t),
 		CardFg:          lerpColor(a.CardFg, b.CardFg, t),
 		Popover:         lerpColor(a.Popover, b.Popover, t),
 		PopoverFg:       lerpColor(a.PopoverFg, b.PopoverFg, t),

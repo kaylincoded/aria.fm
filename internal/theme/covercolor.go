@@ -50,8 +50,10 @@ const (
 	// hue: white has none to give either.
 	coverGroundLight = 0.948
 	// The wash's far end sits this much lighter (darker on a light ground)
-	// than the ground, at this chroma, toward the accent's hue.
-	coverWashLift                             = 0.05
+	// than the ground, at this chroma, toward the accent's hue. A light
+	// one stays clear of the frame under the page: as dark as it, the foot of
+	// the page ran into the sidebar (aria.fm-4vgw.5).
+	coverWashLift, coverWashDropLight         = 0.05, 0.03
 	coverWashChromaDark, coverWashChromaLight = 0.06, 0.058
 	// coverAccentChroma caps the accent: past it a neon cover's accent
 	// shouts over the whole window.
@@ -90,6 +92,9 @@ const (
 	// a mark and a control's fill: WCAG 1.4.11's 3:1. As text the page has
 	// its ink (PrimaryInk), held to AA.
 	coverBrandLight = 3.0
+	// coverBrandFrame is what it keeps on the frame (aria.fm-4vgw.5), about
+	// the middle of what the other light themes' frames give it.
+	coverBrandFrame = 2.75
 )
 
 // CoverTokens returns the palette base wears under cover, and whether the
@@ -246,12 +251,14 @@ func inGamut(c oklch) oklch {
 // there left no tint at all, it keeps coverBrandLight and its ink AA.
 func brandReads(base, k Tokens, light bool) bool {
 	if light {
-		for _, on := range []style.Color{k.Background, k.Card, k.Chrome, k.Secondary} {
+		for _, on := range []style.Color{k.Background, k.Card, k.Secondary} {
 			if contrastColors(base.Primary, on) < coverBrandLight || contrastColors(base.PrimaryInk, on) < coverAA {
 				return false
 			}
 		}
-		return true
+		// The frame has the rose's marks on it and none of its text. It is
+		// deep to stand apart from the page, so they keep a little less.
+		return contrastColors(base.Primary, k.Chrome) >= coverBrandFrame
 	}
 	for _, on := range [][2]style.Color{{k.Background, base.Background}, {k.Card, base.Card}, {k.Chrome, base.Chrome}, {k.Secondary, base.Secondary}} {
 		for _, ink := range []style.Color{base.Primary, base.PrimaryInk} {
@@ -343,7 +350,7 @@ func coverWash(k, base Tokens, room coverRoomColor, gL float64, light bool, hue 
 	rose := min(coverAA, contrastColors(base.Primary, base.Background)-coverBrandSlack)
 	step, chroma := coverWashLift, coverWashChromaDark
 	if light {
-		step, chroma, rose = -coverWashLift*room.strength(), coverWashChromaLight, coverBrandLight
+		step, chroma, rose = -coverWashDropLight*room.strength(), coverWashChromaLight, coverBrandLight
 	} else {
 		chroma *= muddyDamp(hue)
 	}
@@ -371,8 +378,9 @@ func coverGlow(k Tokens, room coverRoomColor, accent style.Color, hue float64, l
 	w, a := RgbToOklch(rgbOfColor(k.Wash)), RgbToOklch(rgbOfColor(accent))
 	lift, chroma := coverGlowLift, coverGlowChromaDark
 	if light {
-		// Lighter, if anything: dark text over it gains contrast.
-		lift, chroma = 0.02, coverGlowChromaLight
+		// Hardly lighter than the wash: higher, there is no room for the
+		// color.
+		lift, chroma = 0.008, coverGlowChromaLight
 	}
 	chroma = min(chroma, a.C)
 	for i := 0; i <= 20; i++ {
@@ -434,14 +442,14 @@ func coverAccent(k Tokens, vib oklch, light bool) (accent, fg, hover style.Color
 
 // TokensHex is a palette's themeable tokens as hex, the shape derive
 // returns and the validator reads. The ramp's card is the one derive made:
-// on a light ground that is the frame's (raiseLight).
+// on a light ground neither the card nor the frame is (raiseLight).
 func TokensHex(k Tokens) map[string]string {
 	out := make(map[string]string, len(TokenFields))
 	for name, field := range TokenFields {
 		out[name] = hexOfColor(*field(&k))
 	}
 	if RgbToOklch(rgbOfColor(k.Background)).L > 0.5 {
-		out["card"], out["popover"] = hexOfColor(k.Chrome), hexOfColor(k.Chrome)
+		out["card"], out["popover"] = hexOfColor(k.ramp), hexOfColor(k.ramp)
 	}
 	return out
 }

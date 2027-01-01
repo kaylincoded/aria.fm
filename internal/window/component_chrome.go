@@ -70,7 +70,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 			}))
 		case rail:
 			b := ui.ButtonBase().Key("expand").Style(style.Width(32), style.Height(32), style.Radius(roundMD),
-				s.chromeFill(nil, func() style.Color { return k.Secondary })).Label("Expand sidebar")
+				s.chromeFill(nil, func() style.Color { return s.frameFill(k.Secondary, 0.55) })).Label("Expand sidebar")
 			s.tip(b, "Expand sidebar", true)
 			b.OnClick(s.act(func() {
 				if s.sidebarMode != "expanded" {
@@ -101,7 +101,7 @@ func (s *Shell) sidebarIn(rail, drawer bool) {
 			})
 		default:
 			b := ui.ButtonBase().Key("collapse").Style(style.Width(28), style.Height(28), style.Radius(roundMD),
-				s.chromeFill(nil, func() style.Color { return k.Secondary })).Label("Collapse sidebar").Tooltip("Collapse sidebar").Group()
+				s.chromeFill(nil, func() style.Color { return s.frameFill(k.Secondary, 0.55) })).Label("Collapse sidebar").Tooltip("Collapse sidebar").Group()
 			b.OnClick(s.act(func() {
 				s.sidebarMode = "rail"
 				s.saveUIPrefs()
@@ -230,6 +230,16 @@ func (s *Shell) chromeFill(rest, hover func() style.Color) style.Attr {
 	}))
 }
 
+// frameFill is a fill on the frame, the sidebar or a side panel: dark on a
+// dark ground, and on a light one, whose frame is as deep as the ramp's
+// fills, the card's near-white at alpha a (aria.fm-4vgw.5).
+func (s *Shell) frameFill(dark style.Color, a float32) style.Color {
+	if s.lightGround() {
+		return theme.WithAlpha(s.k.Card, a)
+	}
+	return dark
+}
+
 // groupInk is a text color that moves with the theme, rest and the one it
 // takes while the group around it (Element.Group) is hovered.
 func (s *Shell) groupInk(rest, hover func() style.Color) style.Attr {
@@ -297,9 +307,13 @@ func (s *Shell) navRow(label, glyph string, caps shortcutID, rail bool, active, 
 	}
 	b.Style(style.Dynamic(bind(s, func() style.Attr {
 		if active() {
-			return style.Background(k.Accent)
+			fill := style.Background(s.frameFill(k.Accent, 1))
+			if s.lightGround() {
+				return style.Of(fill, style.Shadow(tileShadow))
+			}
+			return fill
 		}
-		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(k.Secondary)))
+		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(s.frameFill(k.Secondary, 0.55))))
 	})), style.Opacity(func() float32 { return dim(!signedIn(), 0.3) }))
 	ink := style.Dynamic(bind(s, func() style.Attr {
 		if active() || ancestor() {

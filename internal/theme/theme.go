@@ -16,15 +16,18 @@ import (
 // themeable fields with derive's output and leaves the brand alone
 // (aria.fm-dxxs).
 //
-// Chrome is the ground of what frames the page: the sidebar, the player bar
-// and the side panels. On a dark ground it is Card itself. On a light one
-// the two part (raiseLight, aria.fm-4vgw.4): the frame sits a step under the
-// page and a card a step over it.
+// Chrome is the ground of what frames the page, the sidebar and the side
+// panels, and Bar the player bar's. On a dark ground both are Card itself.
+// On a light one they part (raiseLight, aria.fm-4vgw.5): the frame sits well
+// under the page, and the bar stands in front of it, as a card does.
 type Tokens struct {
-	Background      style.Color
-	Foreground      style.Color
-	Card            style.Color
-	Chrome          style.Color
+	Background style.Color
+	Foreground style.Color
+	Card       style.Color
+	Chrome     style.Color
+	Bar        style.Color
+	// ramp is the card derive made, which the validator reads (TokensHex).
+	ramp            style.Color
 	CardFg          style.Color
 	Popover         style.Color
 	PopoverFg       style.Color
@@ -112,6 +115,7 @@ var AriaTokens = Tokens{
 	Foreground:      HSL(0, 0, 98),
 	Card:            HSL(0, 0, 6),
 	Chrome:          HSL(0, 0, 6),
+	Bar:             HSL(0, 0, 6),
 	CardFg:          HSL(0, 0, 98),
 	Popover:         HSL(0, 0, 6),
 	PopoverFg:       HSL(0, 0, 98),
@@ -253,11 +257,11 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 	k.StatStrip = WithAlpha(k.Background, statStripAlpha)
 	k.Wash, k.Glow = k.Background, k.Background
 	k.Playing = k.Primary
-	k.Chrome = k.Card
+	k.Chrome, k.Bar, k.ramp = k.Card, k.Card, k.Card
 	if DerivedIsLight(derived) {
+		k.PrimaryInk = primaryInkLight
 		raiseLight(&k)
 		k.StatStrip = WithAlpha(k.Card, statStripAlphaLight)
-		k.PrimaryInk = primaryInkLight
 		// The brand rose is 2.8:1 on a light card; the ring needs 3:1
 		// (WCAG 1.4.11, aria.fm-sqdo), so it takes the rose's light ink
 		// (aria.fm-4vgw).
@@ -278,15 +282,28 @@ const lightRaise, lightRaiseChroma = 0.8, 0.45
 // toward the light and on a light one sinks it: cards, dialogs and menus
 // all came out grayer than the page they lay on, as the sidebar did, and
 // nothing stood in front of anything. So on a light ground the derived card
-// goes on as the frame's (Chrome) and the card itself rises toward white. A
-// document that authored a card lighter than its page keeps it, and its
-// frame takes the next step down the ramp.
+// goes under as the frame's and the card itself rises toward white. A
+// document that authored a card lighter than its page keeps it.
 func raiseLight(k *Tokens) {
-	if luma := func(c style.Color) float64 { return RgbToOklch(rgbOfColor(c)).L }; luma(k.Card) > luma(k.Background) {
-		k.Chrome = k.Muted
-		return
-	}
 	g := RgbToOklch(rgbOfColor(k.Background))
-	k.Card = colorOfRGB(OklchToRgb(oklch{L: g.L + (1-g.L)*lightRaise, C: g.C * lightRaiseChroma, H: g.H}))
-	k.Popover = k.Card
+	if RgbToOklch(rgbOfColor(k.Card)).L <= g.L {
+		k.Card = colorOfRGB(OklchToRgb(oklch{L: g.L + (1-g.L)*lightRaise, C: g.C * lightRaiseChroma, H: g.H}))
+		k.Popover = k.Card
+	}
+	k.Bar = k.Card
+	// derive's own step down is one a dark ground shows and a light one
+	// hides: 3.5 of CIELAB's 100, on every theme, and the sidebar, the page
+	// and the bar read as one shade (aria.fm-4vgw.5). The secondary text
+	// deepens to read on the frame.
+	k.Chrome = colorOfRGB(OklchToRgb(inGamut(oklch{L: g.L - lightFrameDrop, C: min(g.C*lightFrameChroma, lightFrameMaxC), H: g.H})))
+	m := RgbToOklch(rgbOfColor(k.MutedForeground))
+	for ; m.L > 0 && contrastColors(k.MutedForeground, k.Chrome) < coverAA; m.L -= 0.005 {
+		k.MutedForeground = colorOfRGB(OklchToRgb(m))
+	}
 }
+
+// lightFrameDrop is how far under a light page its frame sits, in OKLCH
+// lightness; the frame holds lightFrameChroma times the page's color, up to
+// lightFrameMaxC, so that it is a deeper shade of the page and not a grayer
+// one.
+const lightFrameDrop, lightFrameChroma, lightFrameMaxC = 0.07, 1.25, 0.045

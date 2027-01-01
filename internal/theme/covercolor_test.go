@@ -396,8 +396,13 @@ func TestTheLightPageIsTintedAndNotPainted(t *testing.T) {
 		for name, got := range map[string]float64{
 			"page": deltaE(l.Background, AriaLightTokens.Background), "frame": deltaE(l.Chrome, AriaLightTokens.Chrome),
 		} {
+			// The frame is the deepest plane of a light window and carries
+			// the most of the cover (aria.fm-4vgw.5).
+			if name == "frame" {
+				most += 2
+			}
 			if got > most {
-				t.Errorf("%s: the light %s moves %.1f, the dark frame %.1f: painted", m.name, name, got, most-5)
+				t.Errorf("%s: the light %s moves %.1f, the dark frame %.1f: painted", m.name, name, got, deltaE(d.Chrome, AriaTokens.Chrome))
 			}
 			if got < m.least {
 				t.Errorf("%s: the light %s moves %.1f, want at least %.1f to be seen", m.name, name, got, m.least)
