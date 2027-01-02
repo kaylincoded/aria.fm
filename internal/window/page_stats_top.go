@@ -49,9 +49,17 @@ const (
 	// four, five and six cards. A row of another count can end a page
 	// short until the next page is in (aria.fm-0hrx.34).
 	statsTopSize = 60
+	// statsTopRanks is the ranking a rank's cell is at least wide enough
+	// for: five figures, so the cell is the same in a period of forty
+	// tracks and one of sixteen thousand (aria.fm-p61s).
+	statsTopRanks = 99999
 	// statsTopAhead is how many lines from the end the list asks for more.
 	statsTopAhead = 4
 )
+
+// statsTopRanked is the length a page's rank cell is made for, of a
+// ranking n long.
+func statsTopRanked(n int) int { return max(n, statsTopRanks) }
 
 // statsRankings are the rankings, in the Overview's order.
 var statsRankings = []struct {
@@ -199,7 +207,10 @@ func (s *Shell) statsTopPage(r route) {
 		if st.kind != history.KindGenres {
 			return statsGenreList{}
 		}
-		return statsGenreListOf(read().items, v.by, s.statsGenreCell(per()))
+		l := statsGenreListOf(read().items, v.by, s.statsGenreCell(per()))
+		// In line with the tracks' ranks, whichever period is shown.
+		l.rank = max(l.rank, statsRankWidth(statsTopRanks))
+		return l
 	}))
 	// Play is the period's top tracks, whichever ranking is shown.
 	tracks := bind(s, func() []history.TopItem {
@@ -304,9 +315,11 @@ func (s *Shell) statsTopPage(r route) {
 			from, by := l.from, l.by
 			switch l.kind {
 			case history.KindTracks:
-				// The rank's cell is as wide as the ranking's last rank, not
-				// the last read so far, so it does not move as more is read.
-				total := max(ui.Untrack(func() int { return st.total }), len(items))
+				// The rank's cell is as wide in every period, so the rows do
+				// not move across as the period changes; and as wide as the
+				// ranking's last rank, not the last read so far, where that
+				// is longer still.
+				total := statsTopRanked(max(ui.Untrack(func() int { return st.total }), len(items)))
 				s.statsTrackItem(items, statsTrackURIs(items), from, total, by, func(id string) []types.Image {
 					return s.statsCoversAt(items, from)[id]
 				})

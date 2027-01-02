@@ -256,6 +256,13 @@ func TestARankingChangesItsKind(t *testing.T) {
 	if two.X != one.X || three.X != one.X || two.Y <= one.Y || three.Y <= two.Y {
 		t.Errorf("tracks one to three are at %+v, %+v, %+v", one, two, three)
 	}
+	// The rows stand as far in whichever period is shown: the rank's cell
+	// does not follow how long the period's ranking is.
+	tap(t, tt, "All time")
+	if all := place(t, tt, "Track 000"); all.X != one.X || top(s).total != 130 {
+		t.Errorf("the first track is at %+v of %d tracks, and at %+v of 100", all, top(s).total, one)
+	}
+	tap(t, tt, "4 weeks")
 	tap(t, tt, "Albums")
 	if !shows(tt, "Top albums") || !shows(tt, "Album 00") || shows(tt, "Track 000") || top(s).total != 50 {
 		t.Fatalf("Albums: %d: %q", top(s).total, tt.Texts())
@@ -441,6 +448,12 @@ func TestARanksCellHoldsTheLongestRank(t *testing.T) {
 		if got := statsRankWidth(n); wide > got {
 			t.Errorf("rank %d is %.1f wide in a cell of %.0f", n, wide, got)
 		}
+	}
+	// On the ranking's page the cell is the same for a period of forty
+	// tracks and one of sixteen thousand: the rows do not move across
+	// with the period.
+	if few, many := statsRankWidth(statsTopRanked(40)), statsRankWidth(statsTopRanked(16175)); few != many {
+		t.Errorf("the page's rank cell is %.0f for 40 tracks and %.0f for 16175", few, many)
 	}
 	if statsRankWidth(99) != 18 || statsRankWidth(100) != 24 {
 		t.Errorf("the cells of two and three figures are %.0f and %.0f, want 18 and 24", statsRankWidth(99), statsRankWidth(100))
