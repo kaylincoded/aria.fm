@@ -652,7 +652,8 @@ func TestTheRankingOfGenres(t *testing.T) {
 	if st := top(s); st.kind != history.KindGenres || st.total != g.Total || len(st.items) != g.Total || !shows(tt, "Top genres") {
 		t.Fatalf("the genres' ranking has %d of %d, the log %d: %q", len(top(s).items), top(s).total, g.Total, tt.Texts())
 	}
-	// Two to a line, each bar against the first.
+	// One to a line (aria.fm-p61s; two to a line read across before it),
+	// each bar against the first.
 	most := statsGenreValue(&g.Items[0], history.ByCount)
 	var first ui.Rect
 	for i := range g.Items {
@@ -661,7 +662,7 @@ func TestTheRankingOfGenres(t *testing.T) {
 		if i == 0 {
 			first = row
 		}
-		if row.Y != first.Y+float32(i/2)*statsGenreRow || (i%2 == 0) != (row.X == first.X) {
+		if row.Y != first.Y+float32(i)*statsGenreRow || row.X != first.X {
 			t.Errorf("genre %d, %s, is at %+v; the first at %+v", i+1, it.Name, row, first)
 		}
 		whole, fill := genreBar(t, s, tt, row, name)

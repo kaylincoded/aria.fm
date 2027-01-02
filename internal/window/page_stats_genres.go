@@ -68,10 +68,7 @@ type statsGenreList struct {
 
 // statsGenreListOf measures a list of genres whose rows are cell wide.
 func statsGenreListOf(items []history.TopItem, by history.Order, cell float32) statsGenreList {
-	l := statsGenreList{rank: 18, name: statsGenreName, stat: 64}
-	if len(items) > 99 {
-		l.rank = 24
-	}
+	l := statsGenreList{rank: statsRankWidth(len(items)), name: statsGenreName, stat: 64}
 	// The name gives way on a narrow row, so the bar keeps some room.
 	l.name = min(statsGenreName, max(96, float32(math.Round(float64(cell)*0.42))))
 	// The numbers are in a font of one width: the longest is the widest.

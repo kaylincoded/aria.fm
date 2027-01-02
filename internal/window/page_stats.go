@@ -1385,7 +1385,7 @@ func (s *Shell) statsTracks(items []history.TopItem, n int, by history.Order) {
 			return 0
 		}), style.GapY(2), style.Align(style.Center)).Children(func() {
 		for i := range n {
-			s.statsTrackItem(items, uris, i, by)
+			s.statsTrackItem(items, uris, i, len(items), by, nil)
 		}
 	})
 }
@@ -1404,29 +1404,38 @@ type statsTrackRowKey struct {
 	current, playing, pending, cover bool
 }
 
-// statsTrackItem is items[i] of a ranking of tracks, behind its rank. A
-// row plays uris from itself.
-func (s *Shell) statsTrackItem(items []history.TopItem, uris []string, i int, by history.Order) {
-	k := &s.k
-	// As wide as the longest rank the ranking reaches.
-	rank := float32(18)
-	if len(items) > 99 {
-		rank = 24
+// statsRankWidth is how wide the rank's cell is in a ranking n long: as
+// wide as its longest rank, which is in a font of one width (18 and 24
+// for two and three figures, and 6 more a figure, aria.fm-p61s).
+func statsRankWidth(n int) float32 {
+	w := float32(18)
+	for n > 99 {
+		w += 6
+		n /= 10
 	}
+	return w
+}
+
+// statsTrackItem is items[i] of a ranking of tracks n long, behind its
+// rank. A row plays uris from itself, and wears the cover images gives
+// its album; nil is the album's own read.
+func (s *Shell) statsTrackItem(items []history.TopItem, uris []string, i, n int, by history.Order, images func(id string) []types.Image) {
+	k := &s.k
+	rank := statsRankWidth(n)
 	it := &items[i]
 	ui.Row().Key(i).Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-		text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.NoShrink(true))
+		text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.NoShrink(true), style.NoWrap(true))
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-			s.statsTrackRow("stats-track-"+itoa(i), it, by, func(uri string) { s.playTrackList(uris, uri) })
+			s.statsTrackRow("stats-track-"+itoa(i), it, by, images, func(uri string) { s.playTrackList(uris, uri) })
 		})
 	})
 }
 
 // statsTrackRow is a top track as a track row, made anew as it starts or
 // stops playing and as its cover arrives.
-func (s *Shell) statsTrackRow(key string, it *history.TopItem, by history.Order, play func(uri string)) {
+func (s *Shell) statsTrackRow(key string, it *history.TopItem, by history.Order, images func(id string) []types.Image, play func(uri string)) {
 	ui.DynamicOn(bind(s, func() statsTrackRowKey {
-		t := statsTrack(s, it)
+		t := statsTrackOf(s, it, images)
 		cur := ""
 		if s.st.track != nil {
 			cur = s.st.track.URI
@@ -1438,7 +1447,7 @@ func (s *Shell) statsTrackRow(key string, it *history.TopItem, by history.Order,
 			cover:   len(t.Album.Images) > 0,
 		}
 	}), func(rk statsTrackRowKey) {
-		t := ui.Untrack(func() *types.Track { return statsTrack(s, it) })
+		t := ui.Untrack(func() *types.Track { return statsTrackOf(s, it, images) })
 		s.trackRow(key, t, trackRowOpts{
 			current:   fixed(rk.current),
 			playing:   fixed(rk.playing),
@@ -1453,16 +1462,67 @@ func (s *Shell) statsTrackRow(key string, it *history.TopItem, by history.Order,
 // statsTrack is a top track as the track row takes one. Its cover is its
 // album's, which the album page's cache has or fetches. It reads the
 // Shell, so it is called in a binding or a handler.
-func statsTrack(s *Shell, it *history.TopItem) *types.Track {
+func statsTrack(s *Shell, it *history.TopItem) *types.Track { return statsTrackOf(s, it, nil) }
+
+// statsTrackOf is statsTrack with the cover images gives the album, where
+// a list reads its rows' covers together.
+func statsTrackOf(s *Shell, it *history.TopItem, images func(id string) []types.Image) *types.Track {
 	t := &types.Track{ID: refID(it.Ref), URI: it.Ref, Name: it.Name, DurationMs: int(it.DurationMs)}
 	for _, a := range it.Artists {
 		t.Artists = append(t.Artists, types.Artist{ID: refID(a.Ref), URI: a.Ref, Name: a.Name})
 	}
 	t.Album = types.Album{ID: refID(it.AlbumRef), URI: it.AlbumRef, Name: it.AlbumName}
-	if al := s.statsAlbum(t.Album.ID); al != nil {
+	if images != nil {
+		t.Album.Images = images(t.Album.ID)
+	} else if al := s.statsAlbum(t.Album.ID); al != nil {
 		t.Album.Images = al.Images
 	}
 	return t
+}
+
+// statsCoverChunk is how many rows of a long ranking have their albums
+// read together: as many as the service answers in one request.
+const statsCoverChunk = 20
+
+// statsCoverRetry is how long after each refusal a chunk of covers is
+// asked for again, before its rows are left without.
+var statsCoverRetry = []time.Duration{3 * time.Second, 10 * time.Second, 30 * time.Second}
+
+// statsCoversAt is the covers of the albums of the chunk of items that
+// items[i] is in, by album id, once they are read. A long ranking read an
+// album a row, and the service refused them (429) a few hundred rows down,
+// which left those rows without covers (aria.fm-p61s). It reads the
+// Shell, so it is called in a binding.
+func (s *Shell) statsCoversAt(items []history.TopItem, i int) map[string][]types.Image {
+	from := i - i%statsCoverChunk
+	var ids []string
+	for j := from; j < min(from+statsCoverChunk, len(items)); j++ {
+		if id := refID(items[j].AlbumRef); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	got, _, _ := load(s, "stats:covers:"+strings.Join(ids, ","), func(b Backend) (map[string][]types.Image, error) {
+		var albums []types.Album
+		var err error
+		for try := 0; ; try++ {
+			if albums, err = b.GetAlbums(ids); err == nil || try == len(statsCoverRetry) {
+				break
+			}
+			time.Sleep(statsCoverRetry[try])
+		}
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string][]types.Image, len(albums))
+		for i := range albums {
+			out[albums[i].ID] = albums[i].Images
+		}
+		return out, nil
+	})
+	return got
 }
 
 // statsCharts are the three cards on when the listening happened: the hour

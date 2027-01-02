@@ -6,12 +6,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
+	"aria.fm/pkg/types"
 )
 
 // A ranking as a page (aria.fm-wl67.19).
@@ -247,9 +250,10 @@ func TestARankingChangesItsKind(t *testing.T) {
 	if !shows(tt, "Top tracks") || shows(tt, "Top artists") || !shows(tt, "Track 000") || top(s).total != 100 {
 		t.Fatalf("Tracks: %d: %q", top(s).total, tt.Texts())
 	}
-	// Two to a line, read across, each behind its rank.
+	// One to a line, each behind its rank: the ranking is numbered down
+	// (aria.fm-p61s; two to a line read across before it).
 	one, two, three := place(t, tt, "Track 000"), place(t, tt, "Track 001"), place(t, tt, "Track 002")
-	if two.Y != one.Y || two.X <= one.X || three.X != one.X || three.Y <= one.Y {
+	if two.X != one.X || three.X != one.X || two.Y <= one.Y || three.Y <= two.Y {
 		t.Errorf("tracks one to three are at %+v, %+v, %+v", one, two, three)
 	}
 	tap(t, tt, "Albums")
@@ -425,5 +429,107 @@ func TestARankingChangedIsReadFromItsTop(t *testing.T) {
 	}
 	if !slices.ContainsFunc(st.items, func(it history.TopItem) bool { return it.Name == "Track 059" }) || len(st.items) != statsTopSize {
 		t.Errorf("the ranking holds %d tracks after the change, want its first page", len(st.items))
+	}
+}
+
+// A rank's cell holds the longest rank of its ranking on one line: past
+// 999 a rank broke over two (aria.fm-p61s).
+func TestARanksCellHoldsTheLongestRank(t *testing.T) {
+	RegisterFonts()
+	for _, n := range []int{9, 99, 100, 999, 1000, 9999, 16175, 99999} {
+		wide := ui.ShapeText(itoa(n), style.Of(style.Font(fontMono), style.FontSize(text11.px)), 0).Width
+		if got := statsRankWidth(n); wide > got {
+			t.Errorf("rank %d is %.1f wide in a cell of %.0f", n, wide, got)
+		}
+	}
+	if statsRankWidth(99) != 18 || statsRankWidth(100) != 24 {
+		t.Errorf("the cells of two and three figures are %.0f and %.0f, want 18 and 24", statsRankWidth(99), statsRankWidth(100))
+	}
+}
+
+// covers is the fixture counting how albums are asked for, whose albums
+// of statsMany have covers, and which refuses the first refuse reads of
+// several albums as the service refuses a burst.
+type covers struct {
+	*fixture
+	mu      sync.Mutex
+	alone   []string
+	several [][]string
+	refuse  int
+}
+
+func (b *covers) GetAlbum(id string) (*types.Album, error) {
+	b.mu.Lock()
+	b.alone = append(b.alone, id)
+	b.mu.Unlock()
+	return b.fixture.GetAlbum(id)
+}
+
+func (b *covers) GetAlbums(ids []string) ([]types.Album, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.several = append(b.several, ids)
+	if b.refuse > 0 {
+		b.refuse--
+		return nil, errors.New("spotify 429: API rate limit exceeded")
+	}
+	var out []types.Album
+	for _, id := range ids {
+		out = append(out, types.Album{ID: id, Images: []types.Image{{URL: "https://covers.test/" + id, Width: 640, Height: 640}}})
+	}
+	return out, nil
+}
+
+// A ranking of tracks reads its rows' covers a chunk at a time, not an
+// album a row, which the service refused a few hundred rows down; and a
+// chunk it refuses is asked for again (aria.fm-p61s).
+func TestARankingOfTracksReadsItsCoversTogether(t *testing.T) {
+	was := statsCoverRetry
+	statsCoverRetry = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { statsCoverRetry = was })
+	RegisterFonts()
+	discardUpdates()
+	f := newFixture()
+	b := &covers{fixture: f, refuse: 1}
+	newFlight()
+	s := newShell(b, func(fn func()) { testUpdates <- fn })
+	testShell = s
+	settlesFor(t)
+	tt, start := newTesterNow(t, s.view, 1600, 900)
+	fixtureOn(s, start, false)
+	settle(tt)
+	checksReactivity(t, tt)
+	f.stats.plays, f.stats.end = statsMany, start
+	poke(s, func() { s.nav.reset("stats") })
+	arrive(tt)
+	b.mu.Lock()
+	b.alone = nil
+	b.mu.Unlock()
+	poke(s, func() { s.navigate(route{kind: "stats-top", id: "tracks"}) })
+	arrive(tt)
+	if !shows(tt, "Track 000") {
+		t.Fatalf("no ranking of tracks: %q", tt.Texts())
+	}
+	shot(t, tt, "top-tracks-covers")
+	b.mu.Lock()
+	if len(b.alone) > 0 {
+		t.Errorf("the ranking asked for %d albums alone: %v", len(b.alone), b.alone)
+	}
+	if len(b.several) < 2 {
+		b.mu.Unlock()
+		t.Fatalf("the ranking asked for its covers %d times, want the refused read made again", len(b.several))
+	}
+	for _, ids := range b.several {
+		if len(ids) > statsCoverChunk {
+			t.Errorf("one read asked for %d albums, more than the %d the service takes", len(ids), statsCoverChunk)
+		}
+	}
+	b.mu.Unlock()
+	// The first chunk is the first twenty tracks, two to an album.
+	var first map[string][]types.Image
+	poke(s, func() { first = s.statsCoversAt(top(s).items, 0) })
+	settle(tt)
+	if len(first) != 10 || len(first["l00"]) == 0 || len(first["l09"]) == 0 {
+		t.Errorf("the first chunk's covers after a refusal: %v", first)
 	}
 }

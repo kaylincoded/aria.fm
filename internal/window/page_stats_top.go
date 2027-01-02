@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
+	"aria.fm/pkg/types"
 )
 
 func init() { registerPage("stats-top", (*Shell).statsTopPage) }
@@ -14,8 +15,8 @@ func init() { registerPage("stats-top", (*Shell).statsTopPage) }
 // A whole ranking as a page (aria.fm-wl67.19), after panel E of the Dates
 // frame the owner approved on 2026-12-11. "Show all" at the end of one of
 // the Overview's top lists opens it on that list: artists and albums
-// continue the Overview's cards in complete rows, tracks continue its
-// rows, and the ranks run on. The header stays while the ranking scrolls:
+// continue the Overview's cards in complete rows, tracks and genres
+// continue its rows one to a line (aria.fm-p61s), and the ranks run on. The header stays while the ranking scrolls:
 // which ranking, the period and Plays or Time, as the Overview left them,
 // and changing them here changes them there. The list reads on as it is
 // scrolled; there are no pages to turn. It is a detail page, so the bar
@@ -173,12 +174,13 @@ func (s *Shell) statsTopPage(r route) {
 		}
 		return ""
 	})
-	// Cards stand as many to a line as the Overview's, tracks as its rows
-	// do. A page is whole lines at every width, so only the ranking's
-	// last line can be short.
+	// Cards stand as many to a line as the Overview's. Tracks and genres
+	// stand one to a line (aria.fm-p61s): a ranking is numbered down, as
+	// the Overview's is (aria.fm-38dv), and one read on as it is scrolled
+	// has no second column to number down.
 	per := func() int {
 		if st.kind == history.KindTracks || st.kind == history.KindGenres {
-			return statsTracksPer(s.layoutW())
+			return 1
 		}
 		return s.statsColumns()
 	}
@@ -302,17 +304,11 @@ func (s *Shell) statsTopPage(r route) {
 			from, by := l.from, l.by
 			switch l.kind {
 			case history.KindTracks:
-				uris := statsTrackURIs(items)
-				ui.Row().Key(from).Style(style.Gap(40), style.Align(style.Center)).Children(func() {
-					for i := from; i < from+l.per; i++ {
-						if i >= len(items) {
-							ui.Column().Key(i).Style(style.Grow(1), style.Basis(0))
-							continue
-						}
-						ui.Row().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-							s.statsTrackItem(items, uris, i, by)
-						})
-					}
+				// The rank's cell is as wide as the ranking's last rank, not
+				// the last read so far, so it does not move as more is read.
+				total := max(ui.Untrack(func() int { return st.total }), len(items))
+				s.statsTrackItem(items, statsTrackURIs(items), from, total, by, func(id string) []types.Image {
+					return s.statsCoversAt(items, from)[id]
 				})
 			case history.KindGenres:
 				s.statsGenreLine(items, from, l.per, genres.Get, by)

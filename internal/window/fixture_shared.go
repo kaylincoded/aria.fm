@@ -30,6 +30,18 @@ func (f *fixture) GetAlbum(id string) (*types.Album, error) {
 	return f.albumTrackAlbum(id)
 }
 
+// GetAlbums answers each of ids as GetAlbum does, and leaves out one it
+// does not have, as the service does.
+func (f *fixture) GetAlbums(ids []string) ([]types.Album, error) {
+	var out []types.Album
+	for _, id := range ids {
+		if a, err := f.GetAlbum(id); err == nil && a != nil {
+			out = append(out, *a)
+		}
+	}
+	return out, nil
+}
+
 // ActiveAutoplay: nothing the fixture plays was picked by autoplay.
 func (f *fixture) ActiveAutoplay() (on bool, name string) { return false, "" }
 
