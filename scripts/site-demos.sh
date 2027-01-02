@@ -9,13 +9,14 @@
 # 2720x1700 into a temporary directory (about 1.5 GB, removed after); this
 # encodes them at the site's width, 1700:
 #
-#   demo-tabs, demo-palette, demo-artist,
+#   demo-color, demo-themes, demo-palette,
 #   demo-stats, demo-nowplaying, demo-remote   .av1.mp4 AV1, the page's first
 #                                          choice, in MP4 so Safari keeps to its
 #                                          MP4 player (the site's f21dfda);
 #                                          .mp4 H.264, for what can't decode AV1
-#   shot-library, shot-albums, shot-palette, shot-artist,
-#   shot-stats, shot-nowplaying, shot-remote   .webp
+#   shot-color, shot-themes, shot-palette,
+#   shot-stats, shot-nowplaying, shot-remote   .webp, each its demo's last
+#                                          frame
 #
 # The two videos are held to about the same quality (SSIM ~0.997 against
 # the lossless frames, aria.fm-0gzu.4): AV1 tuned for how it looks (tune=0)
@@ -40,12 +41,11 @@ cd "$(dirname "$0")/.."
 frames=$(mktemp -d)
 trap 'rm -rf "$frames"' EXIT INT TERM
 
-ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -run '^TestSiteDemos$' ./internal/window
+ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -timeout 40m -run '^TestSiteDemos$' ./internal/window
 
 mkdir -p "$out"
-# The caret's loop after the palette's demo is the site's CSS (its a659653).
-demos=(demo-tabs demo-palette demo-artist demo-stats demo-nowplaying demo-remote)
-stills=(shot-library shot-albums shot-palette shot-artist shot-stats shot-nowplaying shot-remote)
+demos=(demo-color demo-themes demo-palette demo-stats demo-nowplaying demo-remote)
+stills=(shot-color shot-themes shot-palette shot-stats shot-nowplaying shot-remote)
 # 2720x1700 to 1700 wide; 4:2:0 video wants an even height, so 1062.
 scale=scale=1700:-2:flags=lanczos
 exact=(-fflags +bitexact -flags:v +bitexact -an -pix_fmt yuv420p)

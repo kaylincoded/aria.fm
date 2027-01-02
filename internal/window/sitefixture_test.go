@@ -500,6 +500,7 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	// the site: the snapshot has none, so the Library has no Podcasts tab
 	// (aria.fm-i1wl.5).
 	f.noPodcasts = true
+	quietCover(f.fixture, false)
 	if tracks, err := snap.statsTracks(); err != nil {
 		t.Fatal(err)
 	} else if tracks != nil {
@@ -789,12 +790,22 @@ func (f *siteFixture) GetLyrics(string) (*types.Lyrics, error) {
 	return &types.Lyrics{Provider: "musixmatch", SyncType: "LINE_SYNCED", Lines: fixtureSyncedLines}, nil
 }
 
-// GetTrackCredits is the snapshot's credits for the song, else none: the
-// canned fixture's are another song's, and a public page showing them
-// would be a false record (aria.fm-i1wl.1).
+// GetTrackCredits is the snapshot's credits for the song. For a song it
+// has none for, the credits are its performers alone, who are the artists
+// the song is by: true of any song, and all that is known of these without
+// their liner notes. The canned fixture's credits are another song's, and
+// a public page showing them would be a false record (aria.fm-i1wl.1).
 func (f *siteFixture) GetTrackCredits(uri string) (*types.TrackCredits, error) {
 	if c := f.snap.Credits[uri[strings.LastIndexByte(uri, ':')+1:]]; c != nil {
 		return c, nil
 	}
-	return nil, nil
+	t, ok := f.track(uri)
+	if !ok || len(t.Artists) == 0 {
+		return nil, nil
+	}
+	by := types.CreditRole{Title: "Performers"}
+	for _, a := range t.Artists {
+		by.Artists = append(by.Artists, types.CreditArtist{Name: a.Name, URI: a.URI})
+	}
+	return &types.TrackCredits{TrackTitle: t.Name, TrackURI: t.URI, Roles: []types.CreditRole{by}}, nil
 }
