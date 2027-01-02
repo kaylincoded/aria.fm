@@ -9,12 +9,12 @@
 # 2720x1700 into a temporary directory (about 1.5 GB, removed after); this
 # encodes them at the site's width, 1700:
 #
-#   demo-color, demo-themes, demo-palette,
+#   demo-color, demo-recap, demo-picker, demo-palette,
 #   demo-stats, demo-nowplaying, demo-remote   .av1.mp4 AV1, the page's first
 #                                          choice, in MP4 so Safari keeps to its
 #                                          MP4 player (the site's f21dfda);
 #                                          .mp4 H.264, for what can't decode AV1
-#   shot-color, shot-themes, shot-palette,
+#   shot-color, shot-recap, shot-picker, shot-palette,
 #   shot-stats, shot-nowplaying, shot-remote   .webp, each its demo's last
 #                                          frame
 #
@@ -44,8 +44,8 @@ trap 'rm -rf "$frames"' EXIT INT TERM
 ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -timeout 40m -run '^TestSiteDemos$' ./internal/window
 
 mkdir -p "$out"
-demos=(demo-color demo-themes demo-palette demo-stats demo-nowplaying demo-remote)
-stills=(shot-color shot-themes shot-palette shot-stats shot-nowplaying shot-remote)
+demos=(demo-color demo-recap demo-picker demo-palette demo-stats demo-nowplaying demo-remote)
+stills=(shot-color shot-recap shot-picker shot-palette shot-stats shot-nowplaying shot-remote)
 # 2720x1700 to 1700 wide; 4:2:0 video wants an even height, so 1062.
 scale=scale=1700:-2:flags=lanczos
 exact=(-fflags +bitexact -flags:v +bitexact -an -pix_fmt yuv420p)
@@ -55,9 +55,12 @@ for demo in "${demos[@]}"; do
   ffmpeg -loglevel error -y -i "$frames/$demo.mkv" -vf "$scale" \
     -c:v libx264 -preset slow -crf 22 -movflags +faststart "${exact[@]}" "$out/$demo.mp4"
 done
-# Stills as tools/capture-mkt.ts wrote them: 1700x1063, quality 88.
+# Stills at the videos' own 1700x1062, quality 88: each is its demo's last
+# frame and the page fades between the two, so a still a row taller (1063,
+# which a plain 1700-wide resize gives) sat a fraction of a pixel off its
+# video and the picture moved at every fade (aria.fm-i1wl.6).
 for still in "${stills[@]}"; do
-  magick "$frames/$still.png" -resize 1700x -quality 88 -strip "$out/$still.webp"
+  magick "$frames/$still.png" -resize '1700x1062!' -quality 88 -strip "$out/$still.webp"
 done
 
 for f in "${demos[@]/%/.av1.mp4}" "${demos[@]/%/.mp4}" "${stills[@]/%/.webp}"; do

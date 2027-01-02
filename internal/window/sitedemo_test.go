@@ -761,11 +761,18 @@ func TestSiteDemos(t *testing.T) {
 	t.Run("color", func(t *testing.T) {
 		order := []int{5, 4, 8, 7, 5} // blue, gold, red, green, blue
 		s, tt := open(t)
-		play(s, tt, order[0])
 		s.update(func() { s.showPanel(panelNowPlaying) })
-		settle(tt)
-		tt.Advance(2 * time.Second)
-		settle(tt)
+		// Each song is played once before the first frame, as songs a
+		// listener has played before are: the panel's cover and the
+		// artist's picture are then in memory, and a change shows them at
+		// once. Unseen, each faded in from an empty square as it loaded,
+		// which in a film of four changes read as a fault.
+		for _, i := range order {
+			play(s, tt, i)
+			settle(tt)
+			tt.Advance(2 * time.Second)
+			settle(tt)
+		}
 		r := newDemoReel(t, tt, filepath.Join(out, "demo-color.mkv"))
 		r.blur = lyricsBlur(tt)
 		r.rest(r.center("Next"))
@@ -783,31 +790,111 @@ func TestSiteDemos(t *testing.T) {
 		t.Logf("demo-color.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
-	// The themes: Stats under aria.fm's own two, which wear the cover, and
-	// four of the ten that keep their own colors, each fading to the next
-	// as picking one in Preferences does (themefade.go), and back to the
-	// first.
-	t.Run("themes", func(t *testing.T) {
+	// The themes, where they are picked: Preferences, Appearance, framed
+	// on the dialog from the first frame. Four of the twelve are chosen, the
+	// window fading to each as it does (themefade.go), then the list is
+	// scrolled to the desktop's own, which is offered where Omarchy is
+	// found (omarchy.go). The desktop here is a made-up state directory
+	// holding Omarchy's Kanagawa, so the film is the same on every machine.
+	t.Run("picker", func(t *testing.T) {
+		const desktop = "Omarchy: Kanagawa"
+		state := t.TempDir()
+		dir := filepath.Join(state, "omarchy", "current")
+		if err := os.MkdirAll(filepath.Join(dir, "theme"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		colors := "mode = \"dark\"\naccent = \"#dcd7ba\"\nbackground = \"#1f1f28\"\nforeground = \"#dcd7ba\"\n"
+		if err := os.WriteFile(filepath.Join(dir, "theme", "colors.toml"), []byte(colors), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "theme.name"), []byte("kanagawa\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("XDG_STATE_HOME", state)
 		s, tt := open(t)
 		play(s, tt, 5)
-		s.update(func() { s.navigate(route{kind: "stats"}) })
-		settle(tt)
+		s.update(func() {
+			s.preferencesOpen = true
+			s.openPreferences(s.prefs())
+			s.prefs().tab = "appearance"
+		})
+		// The desktop's theme is read beside the main thread.
+		for i := 0; i < 50 && s.theme().ctx.omarchy == nil; i++ {
+			time.Sleep(20 * time.Millisecond)
+			settle(tt)
+		}
+		if s.theme().ctx.omarchy == nil {
+			t.Fatal("demo: the desktop's theme wasn't read")
+		}
 		tt.Advance(2 * time.Second)
 		settle(tt)
-		r := newDemoReel(t, tt, filepath.Join(out, "demo-themes.mkv"))
-		r.rest(1300, 800) // out of the frame
-		r.cut(ui.Rect{X: 0, Y: 0, W: 1000, H: 625}, 0)
-		r.wait(1600 * time.Millisecond)
-		for _, ref := range []string{nativeLightTheme, "builtin:nord", "builtin:dracula", "builtin:catppuccin-mocha", "builtin:gruvbox-dark", nativeTheme} {
-			s.update(func() { s.fadeTheme(ref) })
-			r.wait(1700 * time.Millisecond)
+		box, ok := tt.Find("Preferences")
+		if !ok {
+			t.Fatal("demo: Preferences isn't showing")
+		}
+		r := newDemoReel(t, tt, filepath.Join(out, "demo-picker.mkv"))
+		x, y := r.center("aria.fm")
+		r.rest(x+40, y+20)
+		r.cut(box, 18)
+		r.wait(1300 * time.Millisecond)
+		pick := func(label, ref string) {
+			x, y := r.center(label)
+			r.glide(x, y, 550*time.Millisecond)
+			r.wait(150 * time.Millisecond)
+			r.click(80 * time.Millisecond)
+			r.wait(1250 * time.Millisecond)
 			if s.theme().ref != ref {
 				t.Fatalf("demo: the window wears %s, want %s", s.theme().ref, ref)
 			}
 		}
-		r.still(filepath.Join(out, "shot-themes.png"))
+		pick("aria.fm, light", nativeLightTheme)
+		pick("Nord", "builtin:nord")
+		pick("Dracula", "builtin:dracula")
+		pick("Gruvbox Dark", "builtin:gruvbox-dark")
+		r.scrollAt(r.x, r.y, 400, 900*time.Millisecond)
+		r.waitFor(desktop, 2*time.Second, 300*time.Millisecond)
+		pick(desktop, "omarchy")
+		r.wait(1200 * time.Millisecond)
+		r.still(filepath.Join(out, "shot-picker.png"))
 		r.close()
-		t.Logf("demo-themes.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+		t.Logf("demo-picker.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+	})
+
+	// The recap, the whole window: last week's, then back to the week
+	// before it, and down to its days. It opens on a finished week, reached
+	// before the first frame: the running one is a day or two old for most
+	// of any week.
+	t.Run("recap", func(t *testing.T) {
+		s, tt := open(t)
+		s.update(func() { s.navigate(route{kind: "stats"}) })
+		settle(tt)
+		tt.Advance(2 * time.Second)
+		settle(tt)
+		for _, label := range []string{"Recap", "Earlier"} {
+			if err := tt.Click(label); err != nil {
+				t.Fatalf("demo: %v", err)
+			}
+			settle(tt)
+			tt.Advance(2 * time.Second)
+			settle(tt)
+		}
+		r := newDemoReel(t, tt, filepath.Join(out, "demo-recap.mkv"))
+		r.rest(560, 95) // beside the title, over nothing that shows a tooltip
+		r.wait(2600 * time.Millisecond)
+		x, y := r.center("Earlier")
+		r.glide(x, y, 700*time.Millisecond)
+		r.wait(150 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		r.wait(2600 * time.Millisecond)
+		r.glide(700, 470, 500*time.Millisecond)
+		r.scroll(420, 1400*time.Millisecond)
+		r.wait(2600 * time.Millisecond)
+		if !tt.HasText("Day by day") {
+			t.Error("demo: the recap doesn't show its days")
+		}
+		r.still(filepath.Join(out, "shot-recap.png"))
+		r.close()
+		t.Logf("demo-recap.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
 	// The palette, open: "bohemian" is typed, a query
