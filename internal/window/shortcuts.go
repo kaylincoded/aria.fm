@@ -129,14 +129,17 @@ func (s *Shell) keymap() {
 		}))
 	}
 	s.dialogKeys(on)
-	// Alt+Left goes back, but not while an overlay hides the page.
-	on([]keyPress{{ui.Alt, ui.KeyLeft}}, func() {
+	// Alt+Left goes back, but not while an overlay hides the page. So does
+	// KeyBack, which is a mouse's back side button and a keyboard's own Back
+	// key (aria.fm-e0u8).
+	on([]keyPress{{ui.Alt, ui.KeyLeft}, {0, ui.KeyBack}}, func() {
 		if s.nav.canBack() && !s.overlaid() {
 			s.nav.back()
 		}
 	})
-	// Alt+Right goes forward again, under the same rule (aria.fm-0hrx.11).
-	on([]keyPress{{ui.Alt, ui.KeyRight}}, func() {
+	// Alt+Right goes forward again, under the same rule (aria.fm-0hrx.11),
+	// and KeyForward with it: the forward side button (aria.fm-e0u8).
+	on([]keyPress{{ui.Alt, ui.KeyRight}, {0, ui.KeyForward}}, func() {
 		if s.nav.canForward() && !s.overlaid() {
 			s.nav.forward()
 		}

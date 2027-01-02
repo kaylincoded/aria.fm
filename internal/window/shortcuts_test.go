@@ -586,3 +586,45 @@ func TestPreferencesChordTogglesOncePerPress(t *testing.T) {
 		t.Error("⌘+, didn't close Preferences")
 	}
 }
+
+// A mouse's side buttons are the strip's Back and Forward: MyGo sends
+// them as KeyBack and KeyForward, as it does a keyboard's own Back and
+// Forward keys, and they wait for an overlay as Alt+Left and Alt+Right do
+// (aria.fm-e0u8).
+func TestSideButtonsGoBackAndForward(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.update(func() { s.navAlbum("al-1") })
+	settle(tt)
+	tt.Key(0, ui.KeyBack)
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "library" || !s.nav.canForward() {
+		t.Fatalf("the back button left %+v, ahead %+v", got, s.nav.ahead)
+	}
+	tt.Key(0, ui.KeyForward)
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "album" || got.id != "al-1" || s.nav.canForward() {
+		t.Fatalf("the forward button opened %+v", got)
+	}
+	// With nowhere to go they do nothing, as the dimmed buttons do.
+	tt.Key(0, ui.KeyForward)
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "album" {
+		t.Errorf("the forward button with nothing ahead opened %+v", got)
+	}
+	// Preferences hides the page: neither button moves it from under.
+	edit(s, tt, func() { s.preferencesOpen = true })
+	tt.Key(0, ui.KeyBack)
+	settle(tt)
+	if got := s.nav.current(); got.kind != "album" {
+		t.Errorf("the back button under Preferences opened %+v", got)
+	}
+	edit(s, tt, func() { s.preferencesOpen = false })
+	tt.Key(0, ui.KeyBack)
+	settleMotion(tt)
+	edit(s, tt, func() { s.preferencesOpen = true })
+	tt.Key(0, ui.KeyForward)
+	settle(tt)
+	if got := s.nav.current(); got.kind != "library" {
+		t.Errorf("the forward button under Preferences opened %+v", got)
+	}
+}
